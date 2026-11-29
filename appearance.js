@@ -8,23 +8,27 @@
     settingsBgColor: '#1e1e1e', settingsPanelColor: '#2b2b2b', settingsAccentColor: '#ffffff',
     settingsPatternSpacing: 16, settingsPatternOpacity: 11, settingsPatternEnabled: true
   });
+  const COLOR_KEYS = Object.freeze(['accentColor','bgColor','settingsBgColor','settingsPanelColor','settingsAccentColor','dockBorderColor']);
+  const ACCENT_MODES = Object.freeze(['minimal','normal','strong']);
+  const HEX_COLOR_RE = /^#[0-9a-f]{6}$/i;
   const ranges = {borderRadius:[0,24], dockButtonSize:[30,42], dockOpacity:[0,100],
     dockBlur:[0,24], dockShadow:[0,48], dockShadowSoftness:[0,80], dockShadowDirection:[0,360], dockShadowDistance:[0,40], dockBorderWidth:[0,6], dockBorderOpacity:[0,100], settingsPatternSpacing:[8,64], settingsPatternOpacity:[0,30]};
-  const rgb = hex => [1,3,5].map(i => parseInt(hex.slice(i,i+2),16));
+  const RANGE_ENTRIES = Object.freeze(Object.entries(ranges));
+  const rgb = hex => [parseInt(hex.slice(1,3),16), parseInt(hex.slice(3,5),16), parseInt(hex.slice(5,7),16)];
   const foreground = hex => {
     const [r,g,b] = rgb(hex).map(c => {c/=255; return c<=.04045 ? c/12.92 : ((c+.055)/1.055)**2.4;});
     return .2126*r+.7152*g+.0722*b > .179 ? '#16161d' : '#ffffff';
   };
   function normalize(raw = {}) {
     const s = {...defaults, ...raw};
-    for (const key of ['accentColor','bgColor','settingsBgColor','settingsPanelColor','settingsAccentColor','dockBorderColor']) {
-      if (!/^#[0-9a-f]{6}$/i.test(s[key])) s[key] = defaults[key];
+    for (const key of COLOR_KEYS) {
+      if (!HEX_COLOR_RE.test(s[key])) s[key] = defaults[key];
     }
-    for (const [key,[min,max]] of Object.entries(ranges)) {
+    for (const [key,[min,max]] of RANGE_ENTRIES) {
       const value = s[key] == null || s[key] === '' ? NaN : Number(s[key]);
       s[key] = Number.isFinite(value) ? Math.min(max,Math.max(min,value)) : defaults[key];
     }
-    if (!['minimal','normal','strong'].includes(s.accentMode)) s.accentMode = defaults.accentMode;
+    if (!ACCENT_MODES.includes(s.accentMode)) s.accentMode = defaults.accentMode;
     s.settingsPatternEnabled = s.settingsPatternEnabled !== false;
     return s;
   }

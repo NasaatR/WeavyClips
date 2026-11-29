@@ -135,6 +135,8 @@ function getDefaultDockCssFromSettings(settings = {}) {
   return css;
 }
 
+let storageWriteQueue = Promise.resolve();
+
 async function applyDefaultDockToOpenWeavyTabs() {
   const tabs = await chrome.tabs.query({ url: '*://app.weavy.ai/*' });
   if (!tabs.length) return { success: false, error: 'No Weavy tabs', tabs: 0 };
@@ -176,7 +178,6 @@ async function applyDefaultDockToOpenWeavyTabs() {
   return { success: true, tabs: tabs.length, immediate };
 }
 
-let storageWriteQueue = Promise.resolve();
 function patchClips(operations) {
   const write=storageWriteQueue.then(async()=>{
     if(!Array.isArray(operations)||operations.length>100000)throw new Error('Invalid clip operations');

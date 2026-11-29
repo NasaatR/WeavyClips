@@ -122,23 +122,22 @@ function renderClipsList(){
   if(!clipsView)clipsView=new WeavyUI.VirtualList(root,{rowHeight:()=>root.clientWidth<620?92:64,render:clipRowMarkup,bind:bindClipRows,empty:'No matching clips. Save a clip in Weavy to get started.'});
   clipsView.set(filtered);
 }
-function clipRowMarkup(c){return `<div class="clip-item ${c.locked?'locked':''}" draggable="true" data-clip-id="${esc(c.id)}">
-    <button type="button" class="clip-icon-btn" data-icon-for="${esc(c.id)}" title="Change icon"><span class="wc-glyph">${esc(c.icon||'📦')}</span></button>
+function clipRowMarkup(c){const pinLabel=c.pinned?'Unpin · hide from dock':'Pin · show on dock',lockLabel=c.locked?'Unlock · allow updates and deletion':'Lock · protect content and deletion';return `<div class="clip-item ${c.locked?'locked':''}" draggable="true" data-clip-id="${esc(c.id)}">
+    <button type="button" class="clip-icon-btn" data-icon-for="${esc(c.id)}" title="Change icon" aria-label="Change icon"><span class="wc-glyph">${esc(c.icon||'📦')}</span></button>
     <div class="clip-info"><div class="clip-title-row"><button type="button" class="clip-name-text" data-name-for="${esc(c.id)}" title="Rename clip">${esc(c.name)}</button></div><div class="clip-meta">${fmt(c.updatedAt||c.createdAt)}${c.group?` · ${esc(c.group)}`:''}</div></div>
     <div class="clip-actions">
-      <button type="button" class="btn-icon ${c.pinned?'active':''}" data-action="pin" data-id="${esc(c.id)}" title="${c.pinned?'Unpin · hide from dock':'Pin · show on dock'}">${c.pinned?'📌':'📍'}</button>
-      <button type="button" class="btn-icon ${c.locked?'active':''}" data-action="lock" data-id="${esc(c.id)}" title="${c.locked?'Unlock · allow updates and deletion':'Lock · protect content and deletion'}">${c.locked?'🔒':'🔓'}</button>
-      <button type="button" class="btn-icon" data-action="group" data-id="${esc(c.id)}" title="Edit group">🏷️</button>
-      <button type="button" class="btn-icon" data-action="copy" data-id="${esc(c.id)}" title="Copy">📋</button>
-      <button type="button" class="btn-icon" data-action="update" data-id="${esc(c.id)}" title="Update">🔄</button>
-      <button type="button" class="btn-icon" data-action="history" data-id="${esc(c.id)}" title="Version history">🕘</button>
-      <button type="button" class="btn-icon clip-delete" data-action="delete" data-id="${esc(c.id)}" title="Delete">🗑️</button>
+      <button type="button" class="btn-icon ${c.pinned?'active':''}" data-action="pin" data-id="${esc(c.id)}" title="${pinLabel}" aria-label="${pinLabel}"><span class="wc-glyph" aria-hidden="true">${c.pinned?'📌':'📍'}</span></button>
+      <button type="button" class="btn-icon ${c.locked?'active':''}" data-action="lock" data-id="${esc(c.id)}" title="${lockLabel}" aria-label="${lockLabel}"><span class="wc-glyph" aria-hidden="true">${c.locked?'🔒':'🔓'}</span></button>
+      <button type="button" class="btn-icon" data-action="group" data-id="${esc(c.id)}" title="Edit group" aria-label="Edit group"><span class="wc-glyph" aria-hidden="true">🏷️</span></button>
+      <button type="button" class="btn-icon" data-action="copy" data-id="${esc(c.id)}" title="Copy" aria-label="Copy"><span class="wc-glyph" aria-hidden="true">📋</span></button>
+      <button type="button" class="btn-icon" data-action="update" data-id="${esc(c.id)}" title="Update" aria-label="Update"><span class="wc-glyph" aria-hidden="true">🔄</span></button>
+      <button type="button" class="btn-icon" data-action="history" data-id="${esc(c.id)}" title="Version history" aria-label="Version history"><span class="wc-glyph" aria-hidden="true">🕘</span></button>
+      <button type="button" class="btn-icon clip-delete" data-action="delete" data-id="${esc(c.id)}" title="Delete" aria-label="Delete"><span class="wc-glyph" aria-hidden="true">🗑️</span></button>
     </div></div>`;}
 function bindClipRows(root){
-  root.querySelectorAll('.btn-icon').forEach(button=>{if(!button.children.length){const span=document.createElement('span');span.className='wc-glyph';span.textContent=button.textContent;button.textContent='';button.appendChild(span);}});
   root.querySelectorAll('[data-name-for]').forEach(el=>el.onclick=()=>startRename(el.dataset.nameFor,el));
   root.querySelectorAll('[data-icon-for]').forEach(el=>el.onclick=e=>openIconPicker(el.dataset.iconFor,el,e));
-  root.querySelectorAll('[data-action]').forEach(b=>{b.onclick=handleClipAction;b.setAttribute('aria-label',b.title)});
+  root.querySelectorAll('[data-action]').forEach(b=>{b.onclick=handleClipAction});
 
   root.querySelectorAll('.clip-item').forEach(row=>{
     row.addEventListener('dragstart',e=>{if(e.target.closest('input,button')){e.preventDefault();return;}row.classList.add('wc-dragging');state.draggedId=row.dataset.clipId;e.dataTransfer.setData('text/plain',state.draggedId)});
@@ -210,14 +209,19 @@ const EXTRA_APPEARANCE={
   'dock-border-width':['dockBorderWidth','px'],'dock-border-color':['dockBorderColor',''],'dock-border-opacity':['dockBorderOpacity','%']
 };
 function renderExtraAppearance(){for(const [id,[key,unit]] of Object.entries(EXTRA_APPEARANCE)){document.getElementById(id).value=state.settings[key];document.getElementById(id+'-value').textContent=state.settings[key]+unit;}}
-let customPresets=[],selectedPreset='';
+let customPresets=[],selectedPreset='',presetsOptionSignature=null;
+const APPEARANCE_KEY_SET=new Set(WeavyAppearance.keys);
 const allPresets=()=>[...WeavyAppearance.presets,...customPresets];
 function applySelectedPreset(){const p=allPresets().find(p=>p.id===selectedPreset);if(!p)return;Object.assign(state.settings,p.values);saveSettings();renderSettings();}
 function renderPresets(){
   const list=allPresets();let selected=list.find(p=>p.id===selectedPreset);
   if(!selected){selected=list.find(p=>WeavyAppearance.equal(p.values,state.settings));selectedPreset=selected?.id||'';}
   const select=document.getElementById('appearance-preset');
-  select.innerHTML='<option value="" disabled>Custom appearance</option><optgroup label="Built-in">'+WeavyAppearance.presets.map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join('')+'</optgroup>'+(customPresets.length?'<optgroup label="My presets">'+customPresets.map(p=>`<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')+'</optgroup>':'');
+  const optSig=customPresets.map(p=>`${p.id}\0${p.name}`).join('\n');
+  if(optSig!==presetsOptionSignature){
+    presetsOptionSignature=optSig;
+    select.innerHTML='<option value="" disabled>Custom appearance</option><optgroup label="Built-in">'+WeavyAppearance.presets.map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join('')+'</optgroup>'+(customPresets.length?'<optgroup label="My presets">'+customPresets.map(p=>`<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')+'</optgroup>':'');
+  }
   select.value=selectedPreset;
   const own=!!selected?.id.startsWith('custom-');
   document.getElementById('preset-apply').disabled=!selected;
@@ -323,9 +327,11 @@ function initNavigation() {
   window.addEventListener('pagehide',()=>observer.disconnect(),{once:true});
   updateTopbarOffset();
 }
+let topbarEl=null,previewStageEl=null,lastStageBgPos='';
+function getTopbar(){return topbarEl?.isConnected?topbarEl:(topbarEl=document.querySelector('.settings-topbar'));}
 function updateSectionNavigation() {
   if (!sectionLinks.length) return;
-  const bar = document.querySelector('.settings-topbar');
+  const bar = getTopbar();
   if (!bar) return;
   const top = bar.getBoundingClientRect().bottom+20;
   let active = sectionLinks[0];
@@ -343,17 +349,27 @@ function refreshVisibleSections() {
   }
 }
 function updateTopbarOffset(){
-  const bar=document.querySelector('.settings-topbar');
+  const bar=getTopbar();
   if(!bar)return;
   document.documentElement.style.setProperty('--settings-topbar-offset',Math.ceil(bar.getBoundingClientRect().height+12)+'px');
 }
-let previewFrame=0;
+let previewFrame=0,resizeFrame=0;
 function updatePreviewAlignment(){
   if(previewFrame)return;
-  previewFrame=requestAnimationFrame(()=>{previewFrame=0;updateSectionNavigation();const stage=document.querySelector('.preview-stage');if(!stage)return;const r=stage.getBoundingClientRect();stage.style.backgroundPosition=`${-r.left}px ${-r.top}px`;});
+  previewFrame=requestAnimationFrame(()=>{
+    previewFrame=0;updateSectionNavigation();
+    const stage=previewStageEl?.isConnected?previewStageEl:(previewStageEl=document.querySelector('.preview-stage'));
+    if(!stage)return;
+    const r=stage.getBoundingClientRect(),pos=`${-r.left}px ${-r.top}px`;
+    if(pos!==lastStageBgPos){lastStageBgPos=pos;stage.style.backgroundPosition=pos;}
+  });
+}
+function onWindowResize(){
+  if(resizeFrame)return;
+  resizeFrame=requestAnimationFrame(()=>{resizeFrame=0;updatePreviewAlignment();updatePositionPreview();scheduleClipsRender();});
 }
 window.addEventListener('scroll',updatePreviewAlignment,{passive:true});
-window.addEventListener('resize',updatePreviewAlignment);
+window.addEventListener('resize',onWindowResize,{passive:true});
 
 function renderSettings(){
   document.getElementById('settings-open-mode').value=state.settings.settingsOpenMode;
@@ -417,7 +433,7 @@ function updatePositionPreview(){
   dock.style.left=x+'px';dock.style.top=y+'px';
 }
 
-function bindSetting(id,key,type='value',after){const e=document.getElementById(id);if(!e)return;e.addEventListener(type==='checked'?'change':'input',()=>{let v=type==='checked'?e.checked:e.value;if(e.type==='number'||e.type==='range')v=Number(v);state.settings[key]=v;saveSettings();after?.();renderPresets();});}
+function bindSetting(id,key,type='value',after){const e=document.getElementById(id);if(!e)return;const affectsPreset=APPEARANCE_KEY_SET.has(key);e.addEventListener(type==='checked'?'change':'input',()=>{let v=type==='checked'?e.checked:e.value;if(e.type==='number'||e.type==='range')v=Number(v);state.settings[key]=v;saveSettings();after?.();if(affectsPreset)renderPresets();});}
 function attachListeners(){
   for(const [id,[key]] of Object.entries(EXTRA_APPEARANCE)) bindSetting(id,key,'value',()=>{renderExtraAppearance();updateAppearancePreview()});
   bindSetting('dock-auto-hide','dockAutoHide','checked');
@@ -532,7 +548,8 @@ async function copyDiagnostics(){
     notify('Could not copy diagnostics');
   }
 }
-function notify(message,undo){document.querySelector('.toast')?.remove();const t=document.createElement('div');t.className='toast';t.setAttribute('role','status');const text=document.createElement('span');text.textContent=message;t.appendChild(text);if(undo){const button=document.createElement('button');button.textContent='Undo';button.onclick=()=>{undo();t.remove()};t.appendChild(button)}document.body.appendChild(t);setTimeout(()=>t.remove(),undo?6000:2200)}
+let notifyTimer=0;
+function notify(message,undo){clearTimeout(notifyTimer);document.querySelector('.toast')?.remove();const t=document.createElement('div');t.className='toast';t.setAttribute('role','status');const text=document.createElement('span');text.textContent=message;t.appendChild(text);if(undo){const button=document.createElement('button');button.textContent='Undo';button.onclick=()=>{clearTimeout(notifyTimer);undo();t.remove()};t.appendChild(button)}document.body.appendChild(t);notifyTimer=setTimeout(()=>t.remove(),undo?6000:2200)}
 function renderUI(){renderSettings();renderClipsList()}
 async function init(){await chrome.runtime.sendMessage({action:'initializeDefaults'});chrome.storage.local.get(['clips','clipsRevision','settings','appearancePresets'],r=>{state.clips=r.clips||[];clipStore.reset(state.clips,r.clipsRevision);customPresets=WeavyAppearance.sanitizePresets(r.appearancePresets);state.settings=normalizeSettings(r.settings||{});settingsSnapshot={...state.settings};document.querySelectorAll('[data-version]').forEach(el=>el.textContent='v'+chrome.runtime.getManifest().version);normalizeClips();renderUI();attachListeners();initNavigation();updatePreviewAlignment()})}
 chrome.storage.onChanged.addListener((ch,area)=>{
@@ -553,6 +570,12 @@ chrome.storage.onChanged.addListener((ch,area)=>{
 window.addEventListener('pagehide',()=>{
   clipStore.flush();
   if (settingsJobs.length > 1) chrome.runtime.sendMessage({action:'patchSettings',patch:Object.assign({},...settingsJobs)}).catch(()=>{});
+  clearTimeout(notifyTimer);
+  if(previewFrame){cancelAnimationFrame(previewFrame);previewFrame=0;}
+  if(clipsRenderFrame){cancelAnimationFrame(clipsRenderFrame);clipsRenderFrame=0;}
+  if(resizeFrame){cancelAnimationFrame(resizeFrame);resizeFrame=0;}
+  closeIconPicker();
+  document.getElementById('clip-history-overlay')?._close?.();
+  clipsView?.destroy();
 });
-window.addEventListener('resize',()=>{updatePositionPreview();scheduleClipsRender()});
 init();

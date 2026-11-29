@@ -1,7 +1,8 @@
 // Shared, dependency-free UI helpers; no clipboard data leaves the extension.
 (() => {
   const reducedMotion = () => typeof matchMedia==='function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const escape = value => String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const ESCAPE_MAP = {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'};
+  const escape = value => String(value??'').replace(/[&<>"']/g,c=>ESCAPE_MAP[c]);
   const searchCache=new WeakMap();
   const dateFormatter=new Intl.DateTimeFormat(undefined,{dateStyle:'short',timeStyle:'short'});
   function formatDate(timestamp){const n=Number(timestamp),date=new Date(n);return n>0&&Number.isFinite(date.getTime())?dateFormatter.format(date):'—';}
@@ -40,7 +41,7 @@
       this.onScroll=()=>{if(!this.frame)this.frame=requestAnimationFrame(()=>{this.frame=0;this.draw();});};
       root.addEventListener('scroll',this.onScroll,{passive:true});
       this.onFocusOut=()=>queueMicrotask(()=>this.draw());root.addEventListener('focusout',this.onFocusOut);
-      this.observer=new ResizeObserver(()=>this.draw());this.observer.observe(root);
+      this.observer=new ResizeObserver(this.onScroll);this.observer.observe(root);
     }
     set(items,{reset=false}={}) {this.items=items;if(reset)this.root.scrollTop=0;this.signature='';this.draw(true);}
     draw(force=false) {
@@ -56,7 +57,7 @@
       this.root.scrollTop=top;this.bind(this.root);lazyImages(this.root,this.image);
     }
     scrollToIndex(index) {const h=typeof this.rowHeight==='function'?this.rowHeight():this.rowHeight;this.root.scrollTop=Math.max(0,index*h);this.draw(true);}
-    destroy(){this.observer.disconnect();this.root._wcImageObserver?.disconnect();this.root.removeEventListener('scroll',this.onScroll);this.root.removeEventListener('focusout',this.onFocusOut);if(this.frame)cancelAnimationFrame(this.frame);}
+    destroy(){this.observer.disconnect();this.root._wcImageObserver?.disconnect();this.root._wcImageObserver=null;this.root.removeEventListener('scroll',this.onScroll);this.root.removeEventListener('focusout',this.onFocusOut);if(this.frame){cancelAnimationFrame(this.frame);this.frame=0;}}
   }
   function positions(root,selector='[data-clip-id]') {
     const result=new Map();root?.querySelectorAll(selector).forEach(el=>{if(!result.has(el.dataset.clipId))result.set(el.dataset.clipId,el.getBoundingClientRect());});return result;
@@ -74,12 +75,20 @@
     let matches=[],selected=0;
     function close(){if(dialog.open)dialog.close();dialog.remove();previous?.focus?.({preventScroll:true});}
     function choose(index){const item=matches[index];if(!item)return;close();onChoose(item);}
-    function select(){results.querySelectorAll('[role="option"]').forEach((el,i)=>el.setAttribute('aria-selected',String(i===selected)));const active=results.querySelector('[aria-selected="true"]');if(active){input.setAttribute('aria-activedescendant',active.id);active.scrollIntoView({block:'nearest'});}else input.removeAttribute('aria-activedescendant');}
+    function select(){
+      const options=results.children;let active=null;
+      for(let i=0;i<options.length;i++){
+        const el=options[i];if(el.getAttribute('role')!=='option')continue;
+        const isSelected=i===selected;el.setAttribute('aria-selected',String(isSelected));
+        if(isSelected)active=el;
+      }
+      if(active){input.setAttribute('aria-activedescendant',active.id);active.scrollIntoView({block:'nearest'});}else input.removeAttribute('aria-activedescendant');
+    }
     function render(){matches=searchClips(clips(),input.value,60);selected=Math.min(selected,Math.max(0,matches.length-1));
       results.innerHTML=matches.map((c,i)=>`<button type="button" tabindex="-1" id="wc-command-option-${i}" role="option" aria-selected="${i===selected}" data-index="${i}"><span class="wc-glyph">${escape(c.icon||'📦')}</span><span>${escape(c.name)}<small>${escape(c.group||c.type)}</small></span></button>`).join('')||'<p class="wc-palette-empty">No matching clips.</p>';
-      results.querySelectorAll('button').forEach(b=>b.onclick=()=>choose(Number(b.dataset.index)));
       select();
     }
+    results.addEventListener('click',e=>{const btn=e.target.closest('button[data-index]');if(btn)choose(Number(btn.dataset.index));});
     input.oninput=()=>{selected=0;render()};
     input.addEventListener('keydown',e=>{if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();selected=Math.max(0,Math.min(matches.length-1,selected+(e.key==='ArrowDown'?1:-1)));select()}else if(e.key==='Enter'){e.preventDefault();choose(selected)}});
     dialog.addEventListener('cancel',e=>{e.preventDefault();close()});dialog.querySelector('.wc-palette-head button').onclick=close;
