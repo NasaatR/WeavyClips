@@ -11,7 +11,7 @@
 <body>
   <div class="container">
     <div class="settings-topbar">
-      <header class="compact-header"><span class="product-label">Weavy Clips <span data-version=""></span></span><div class="header-actions"><a class="help-link" href="help.html" target="_blank" rel="noopener">Help</a><button aria-label="Search clips (Alt+K)" id="quick-find-btn" class="btn-ghost" title="Search clips (Alt+K)">Search clips <kbd>Alt K</kbd></button></div><div class="save-status"><span id="settings-save-status" role="status" aria-live="polite">All changes saved</span><span id="clips-save-status" role="status" hidden></span><button id="retry-clips-btn" class="btn-ghost" hidden>Retry clip save</button></div></header>
+      <header class="compact-header"><span class="product-label">Weavy Clips <span data-version=""></span></span><div class="header-actions"><a class="help-link" href="help.html" target="_blank" rel="noopener">Help</a><button aria-label="Search clips (Alt+K)" id="quick-find-btn" class="btn-ghost" title="Search clips (Alt+K)">Search clips <kbd>Alt K</kbd></button></div><div class="save-status"><span id="settings-save-status" data-state="saved" role="status" aria-live="polite">All changes saved</span><span id="clips-save-status" role="status" aria-live="polite" hidden></span><button id="retry-clips-btn" class="btn-ghost" hidden>Retry clip save</button></div></header>
       <nav id="settings-nav" aria-label="Settings sections"></nav>
     </div>
 
@@ -79,7 +79,7 @@
             <label class="field"><span>Vertical offset</span><div class="number-unit"><input id="default-dock-y" type="number" step="1"><span>px</span></div></label>
           </div>
           <small>For edge anchors, positive values are insets. With Center, +X moves right and +Y moves down.</small>
-          <div class="nudge-row"><span>Nudge dock</span><div><button class="nudge-btn" data-target="dock" data-dir="left">←</button><button class="nudge-btn" data-target="dock" data-dir="up">↑</button><button class="nudge-btn" data-target="dock" data-dir="down">↓</button><button class="nudge-btn" data-target="dock" data-dir="right">→</button><select id="dock-nudge-step"><option value="1">1 px</option><option value="5" selected>5 px</option><option value="10">10 px</option><option value="25">25 px</option></select></div></div>
+          <div class="nudge-row"><span>Nudge dock</span><div><button type="button" class="nudge-btn" data-target="dock" data-dir="left" aria-label="Nudge dock left" title="Nudge left">←</button><button type="button" class="nudge-btn" data-target="dock" data-dir="up" aria-label="Nudge dock up" title="Nudge up">↑</button><button type="button" class="nudge-btn" data-target="dock" data-dir="down" aria-label="Nudge dock down" title="Nudge down">↓</button><button type="button" class="nudge-btn" data-target="dock" data-dir="right" aria-label="Nudge dock right" title="Nudge right">→</button><select id="dock-nudge-step" aria-label="Nudge step size"><option value="1">1 px</option><option value="5" selected>5 px</option><option value="10">10 px</option><option value="25">25 px</option></select></div></div>
         </div>
       </div><div class="position-overview"><div class="position-preview-label">Position preview</div><div id="position-preview" class="position-preview"><div id="position-preview-dock" class="position-preview-dock">⠿ <span>💾</span><span>⚙️</span><span>≡</span><span>📦</span></div></div><div id="current-dock-position" class="section-help top-gap">Current dock: open Weavy to read position.</div></div></div>
       

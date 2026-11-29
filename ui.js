@@ -76,7 +76,7 @@
     function choose(index){const item=matches[index];if(!item)return;close();onChoose(item);}
     function select(){results.querySelectorAll('[role="option"]').forEach((el,i)=>el.setAttribute('aria-selected',String(i===selected)));const active=results.querySelector('[aria-selected="true"]');if(active){input.setAttribute('aria-activedescendant',active.id);active.scrollIntoView({block:'nearest'});}else input.removeAttribute('aria-activedescendant');}
     function render(){matches=searchClips(clips(),input.value,60);selected=Math.min(selected,Math.max(0,matches.length-1));
-      results.innerHTML=matches.map((c,i)=>`<button type="button" tabindex="-1" id="wc-command-option-${i}" role="option" aria-selected="${i===selected}" data-index="${i}"><span class="wc-glyph">${escape(c.icon||'📦')}</span><span>${escape(c.name)}<small>${escape(c.group||c.type)}</small></span></button>`).join('')||'<p>No matching clips.</p>';
+      results.innerHTML=matches.map((c,i)=>`<button type="button" tabindex="-1" id="wc-command-option-${i}" role="option" aria-selected="${i===selected}" data-index="${i}"><span class="wc-glyph">${escape(c.icon||'📦')}</span><span>${escape(c.name)}<small>${escape(c.group||c.type)}</small></span></button>`).join('')||'<p class="wc-palette-empty">No matching clips.</p>';
       results.querySelectorAll('button').forEach(b=>b.onclick=()=>choose(Number(b.dataset.index)));
       select();
     }

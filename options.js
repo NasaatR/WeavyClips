@@ -54,6 +54,7 @@ async function drainSettings() {
   if (savingSettings || !settingsJobs.length) return;
   savingSettings = true;
   const status = document.getElementById('settings-save-status');
+  status.dataset.state = 'saving';
   status.textContent = 'Saving…';
   try {
     while (settingsJobs.length) {
@@ -62,8 +63,10 @@ async function drainSettings() {
       acknowledgedRevision = Math.max(acknowledgedRevision,Number(response.revision)||0);
       settingsJobs.shift();
     }
+    status.dataset.state = 'saved';
     status.textContent = 'All changes saved';
   } catch (error) {
+    status.dataset.state = 'error';
     status.textContent = 'Save failed · change a setting to retry';
     console.error('[WeavyClips]',error);
   } finally { savingSettings = false; }
@@ -165,11 +168,11 @@ function closeIconPicker(){
 function openIconPicker(id,anchor,e){
   e.stopPropagation(); closeIconPicker();
   const c=state.clips.find(x=>x.id===id);if(!c)return;
-  const p=document.createElement('div');p.id='icon-picker';p.className='icon-picker';
-  p.innerHTML=`<div style="display:grid;grid-template-columns:repeat(8,1fr);gap:6px">${PRESET_ICONS.map(i=>`<button type="button" data-i="${esc(i)}" class="btn-icon">${esc(i)}</button>`).join('')}</div><input id="custom-icon" class="search-input" style="width:100%;margin-top:9px" maxlength="8" placeholder="Emoji or short text">`;
+  const p=document.createElement('div');p.id='icon-picker';p.className='icon-picker';p.setAttribute('role','dialog');p.setAttribute('aria-label','Choose clip icon');
+  p.innerHTML=`<div class="icon-picker-grid">${PRESET_ICONS.map(i=>`<button type="button" data-i="${esc(i)}" class="btn-icon" aria-label="Use icon ${esc(i)}">${esc(i)}</button>`).join('')}</div><input id="custom-icon" class="search-input" maxlength="8" aria-label="Custom icon" placeholder="Emoji or short text">`;
   document.body.appendChild(p);const r=anchor.getBoundingClientRect();const left=Math.min(innerWidth-p.offsetWidth-8,Math.max(8,r.left));const top=r.bottom+8+p.offsetHeight>innerHeight?Math.max(8,r.top-p.offsetHeight-8):r.bottom+8;p.style.left=left+'px';p.style.top=top+'px';
   p.querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>{c.icon=b.dataset.i;saveClips(true);closeIconPicker();renderClipsList()});
-  const ci=p.querySelector('#custom-icon');
+  const ci=p.querySelector('#custom-icon');ci.focus();
   ci.onkeydown=ev=>{if(ev.key==='Enter'&&ci.value.trim()){c.icon=ci.value.trim();saveClips(true);closeIconPicker();renderClipsList()}else if(ev.key==='Escape'){ev.preventDefault();closeIconPicker();}};
   const outside=ev=>{if(!p.contains(ev.target))closeIconPicker();};
   const onKeydown=ev=>{if(ev.key==='Escape')closeIconPicker();};
@@ -187,7 +190,20 @@ async function handleClipAction(e){ const c=state.clips.find(x=>x.id===e.current
   if(a==='delete'){if(c.locked){notify('Unlock clip before deleting');return;}if(state.settings.showDeleteConfirm&&!confirm(`Delete "${c.name}"?`))return;const idx=state.clips.indexOf(c);if(idx<0)return;state.clips.splice(idx,1);saveClips(true);renderClipsList();notify('Clip deleted',()=>{if(state.clips.some(x=>x.id===c.id))return;state.clips.splice(Math.min(idx,state.clips.length),0,c);state.clips.forEach((item,i)=>item.sortOrder=i);saveClips(true);renderClipsList();});}
 }
 
-function openHistory(c){ document.getElementById('clip-history-overlay')?.remove(); const versions=[...ensureVersions(c)].sort((a,b)=>b.savedAt-a.savedAt); const o=document.createElement('div');o.id='clip-history-overlay';o.className='history-overlay';o.innerHTML=`<div class="history-modal"><div class="history-header"><div><strong>${esc(c.name)}</strong><div class="clip-meta">${versions.length} previous versions</div></div><button class="history-close">×</button></div><div class="history-current"><strong>Current</strong> · ${fmt(c.updatedAt||c.createdAt)}<div class="history-preview">${c.type==='image'?'[Image]':esc(preview(c.content))}</div></div>${versions.map((v,i)=>`<div class="history-item"><div><strong>Version ${versions.length-i}</strong> · ${fmt(v.savedAt)} · ${esc(v.type)}<div class="history-preview">${v.type==='image'?'[Image]':esc(preview(v.content))}</div><div class="history-diff">${esc(diffSummary(v.type,v.content,c.type,c.content))}</div></div><button class="btn-secondary" data-restore="${esc(v.id)}">Restore</button></div>`).join('')||'<div class="empty-state">No previous versions.</div>'}</div>`;document.body.appendChild(o);o.querySelector('.history-close').onclick=()=>o.remove();o.onclick=e=>{if(e.target===o)o.remove()};o.querySelectorAll('[data-restore]').forEach(b=>b.onclick=()=>{if(c.locked){notify('Unlock clip before restoring');return;}const v=c.versions.find(x=>x.id===b.dataset.restore);if(v&&restoreVersion(c,v)){o.remove();renderClipsList();notify('Version restored')}}); }
+function openHistory(c){
+  const existing=document.getElementById('clip-history-overlay');existing?._close?.();existing?.remove();
+  const previousFocus=document.activeElement;
+  const versions=[...ensureVersions(c)].sort((a,b)=>b.savedAt-a.savedAt);
+  const o=document.createElement('div');o.id='clip-history-overlay';o.className='history-overlay';
+  o.innerHTML=`<div class="history-modal" role="dialog" aria-modal="true" aria-label="Version history"><div class="history-header"><div><strong>${esc(c.name)}</strong><div class="clip-meta">${versions.length} previous version${versions.length===1?'':'s'}</div></div><button type="button" class="history-close" aria-label="Close version history">×</button></div><div class="history-current"><strong>Current</strong> · ${fmt(c.updatedAt||c.createdAt)}<div class="history-preview">${c.type==='image'?'[Image]':esc(preview(c.content))}</div></div>${versions.map((v,i)=>`<div class="history-item"><div><strong>Version ${versions.length-i}</strong> · ${fmt(v.savedAt)} · ${esc(v.type)}<div class="history-preview">${v.type==='image'?'[Image]':esc(preview(v.content))}</div><div class="history-diff">${esc(diffSummary(v.type,v.content,c.type,c.content))}</div></div><button type="button" class="btn-secondary" data-restore="${esc(v.id)}">Restore</button></div>`).join('')||'<div class="empty-state">No previous versions.</div>'}</div>`;
+  const close=()=>{document.removeEventListener('keydown',onKeydown);o.remove();previousFocus?.focus?.({preventScroll:true});};
+  const onKeydown=e=>{if(e.key==='Escape'){e.preventDefault();close();}};
+  o._close=close;document.addEventListener('keydown',onKeydown);
+  document.body.appendChild(o);
+  const closeBtn=o.querySelector('.history-close');closeBtn.onclick=close;closeBtn.focus();
+  o.onclick=e=>{if(e.target===o)close()};
+  o.querySelectorAll('[data-restore]').forEach(b=>b.onclick=()=>{if(c.locked){notify('Unlock clip before restoring');return;}const v=c.versions.find(x=>x.id===b.dataset.restore);if(v&&restoreVersion(c,v)){close();renderClipsList();notify('Version restored')}});
+}
 
 const EXTRA_APPEARANCE={
   'dock-shadow-softness':['dockShadowSoftness','px'],'dock-shadow-direction':['dockShadowDirection','°'],'dock-shadow-distance':['dockShadowDistance','px'],
