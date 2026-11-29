@@ -1,0 +1,52 @@
+name: Check extension
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Install dev dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Validate manifest and script syntax
+        run: |
+          node -e "
+            const assert = require('node:assert/strict');
+            const fs = require('node:fs');
+            const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+            const manifest = JSON.parse(fs.readFileSync('manifest.json', 'utf8'));
+            assert.equal(manifest.manifest_version, 3);
+            assert.equal(manifest.version, pkg.version);
+            assert.ok(fs.existsSync(manifest.background.service_worker));
+            assert.ok(fs.existsSync(manifest.options_page));
+            assert.ok(fs.existsSync(manifest.side_panel.default_path));
+            for (const cs of manifest.content_scripts || []) {
+              for (const f of [...(cs.js || []), ...(cs.css || [])]) {
+                assert.ok(fs.existsSync(f), f);
+              }
+            }
+          "
+          for f in *.js; do node --check "$f"; done
+
+      - name: Run test suite
+        run: npm test
