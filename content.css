@@ -100,7 +100,7 @@
   position: fixed;
   bottom: 80px;
   left: 50%;
-  transform: translateX(-50%);
+  transform: translate(-50%, 6px);
   background: var(--wc-accent, #faffc7);
   color: #212126;
   font-weight: 500;
@@ -109,13 +109,14 @@
   font-size: 14px;
   z-index: 1000001;
   opacity: 0;
-  transition: opacity 0.3s ease;
+  transition: opacity 0.18s ease, transform 0.18s cubic-bezier(.16, 1, .3, 1);
   pointer-events: none;
   box-shadow: 0 4px 16px rgba(0,0,0,0.3);
 }
 
 .wc-toast.visible {
   opacity: 1;
+  transform: translate(-50%, 0);
 }
 
 
@@ -293,6 +294,7 @@
   align-items: center;
   justify-content: center;
   font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  animation: wc-backdrop-enter .14s ease-out;
 }
 
 .wc-history-modal {
@@ -306,7 +308,7 @@
   border: var(--wc-border-width, 1px) solid var(--wc-border-color, color-mix(in srgb, var(--wc-on-bg, #fff) 14%, transparent));
   border-radius: calc(var(--wc-radius, 11px) + 2px);
   box-shadow: 0 18px 64px rgba(0, 0, 0, 0.52);
-  animation: wc-panel-enter .14s ease-out;
+  animation: wc-panel-enter .16s cubic-bezier(.16, 1, .3, 1);
 }
 
 .wc-history-header {
@@ -333,11 +335,14 @@
   font-size: 18px;
   line-height: 1;
   cursor: pointer;
-  transition: background-color .14s ease, color .14s ease;
+  transition: background-color .14s ease, color .14s ease, transform .14s cubic-bezier(.2, 0, 0, 1);
 }
 .wc-history-close:hover {
   background: color-mix(in srgb, var(--wc-on-bg, #fff) 14%, transparent);
   color: var(--wc-on-bg, #fff);
+}
+.wc-history-close:active {
+  transform: scale(.92);
 }
 .wc-history-close:focus-visible,
 .wc-history-restore:focus-visible {
@@ -368,10 +373,11 @@
   background: color-mix(in srgb, var(--wc-on-bg, #fff) 4%, transparent);
   border: 1px solid color-mix(in srgb, var(--wc-on-bg, #fff) 9%, transparent);
   border-radius: 8px;
-  transition: background-color .14s ease;
+  transition: background-color .14s ease, border-color .14s ease;
 }
 .wc-history-item:hover {
   background: color-mix(in srgb, var(--wc-on-bg, #fff) 7%, transparent);
+  border-color: color-mix(in srgb, var(--wc-on-bg, #fff) 18%, transparent);
 }
 
 .wc-history-info { flex: 1; min-width: 0; font-size: 12px; }
@@ -406,26 +412,31 @@
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
-  transition: background-color .14s ease, color .14s ease, border-color .14s ease;
+  transition: background-color .14s ease, color .14s ease, border-color .14s ease, transform .14s cubic-bezier(.2, 0, 0, 1);
 }
 .wc-history-restore:hover {
   background: var(--wc-accent, #fff);
   border-color: var(--wc-accent, #fff);
   color: var(--wc-on-accent, #16161d);
+  transform: translateY(-1px);
+}
+.wc-history-restore:active {
+  transform: translateY(0) scale(.96);
 }
 
 
 /* Dense Library rows: icon, name/date and a stable action strip. */
-#wc-library-panel .wc-lib-item{box-sizing:border-box;display:grid;grid-template-columns:32px minmax(0,1fr) auto;align-items:center;gap:8px;padding:7px 8px;margin:0;background:color-mix(in srgb,var(--wc-on-bg,#fff) 4%,transparent);border-radius:var(--wc-button-radius,10px);cursor:grab;transition:background-color .12s ease}
-#wc-library-panel .wc-lib-item:hover{background:color-mix(in srgb,var(--wc-on-bg,#fff) 8%,transparent)}
+#wc-library-panel .wc-lib-item{box-sizing:border-box;display:grid;grid-template-columns:32px minmax(0,1fr) auto;align-items:center;gap:8px;padding:7px 8px;margin:0;background:color-mix(in srgb,var(--wc-on-bg,#fff) 4%,transparent);border:1px solid transparent;border-radius:var(--wc-button-radius,10px);cursor:grab;transition:background-color .14s ease,border-color .14s ease,box-shadow .14s ease}
+#wc-library-panel .wc-lib-item:hover{background:color-mix(in srgb,var(--wc-on-bg,#fff) 8%,transparent);border-color:color-mix(in srgb,var(--wc-on-bg,#fff) 12%,transparent)}
 #wc-library-panel .wc-lib-info{min-width:0;display:flex;flex-direction:column;justify-content:center;gap:2px}
 #wc-library-panel .wc-lib-name{box-sizing:border-box;display:block;min-width:0;min-height:22px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0;border:0;border-radius:3px;background:transparent;color:var(--wc-on-bg,#fff);font:600 12px/1.35 system-ui;text-align:left;cursor:text}
 #wc-library-panel .wc-lib-name:hover{text-decoration:underline;text-underline-offset:3px}
 #wc-library-panel .wc-lib-date{color:var(--wc-on-bg,#fff);opacity:.6;font:10px/1.3 system-ui;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#wc-library-panel .wc-lib-icon-btn{box-sizing:border-box;display:grid;place-items:center;width:32px;height:32px;padding:0;overflow:hidden;border:1px solid color-mix(in srgb,var(--wc-on-bg,#fff) 12%,transparent);border-radius:var(--wc-button-radius,10px);background:color-mix(in srgb,var(--wc-on-bg,#fff) 7%,transparent);color:var(--wc-on-bg,#fff);font:16px/1 system-ui;cursor:pointer;transition:background-color .14s ease,color .14s ease,border-color .14s ease}
+#wc-library-panel .wc-lib-icon-btn{box-sizing:border-box;display:grid;place-items:center;width:32px;height:32px;padding:0;overflow:hidden;border:1px solid color-mix(in srgb,var(--wc-on-bg,#fff) 12%,transparent);border-radius:var(--wc-button-radius,10px);background:color-mix(in srgb,var(--wc-on-bg,#fff) 7%,transparent);color:var(--wc-on-bg,#fff);font:16px/1 system-ui;cursor:pointer;transition:background-color .14s ease,color .14s ease,border-color .14s ease,transform .14s cubic-bezier(.2,0,0,1)}
 #wc-library-panel .wc-lib-actions{display:flex;align-items:center;justify-content:flex-end;gap:4px}
-#wc-library-panel .wc-lib-action{box-sizing:border-box;width:26px;height:28px;min-width:26px;padding:0;display:grid;place-items:center;border:0;border-radius:var(--wc-button-radius,10px);background:color-mix(in srgb,var(--wc-on-bg,#fff) 7%,transparent);color:var(--wc-on-bg,#fff);font:12px/1 system-ui;cursor:pointer;transition:background-color .14s ease,color .14s ease}
-#wc-library-panel :is(.wc-lib-action,.wc-lib-icon-btn):hover{background:var(--wc-accent,#fff);color:var(--wc-on-accent,#16161d)}
+#wc-library-panel .wc-lib-action{box-sizing:border-box;width:26px;height:28px;min-width:26px;padding:0;display:grid;place-items:center;border:0;border-radius:var(--wc-button-radius,10px);background:color-mix(in srgb,var(--wc-on-bg,#fff) 7%,transparent);color:var(--wc-on-bg,#fff);font:12px/1 system-ui;cursor:pointer;transition:background-color .14s ease,color .14s ease,transform .14s cubic-bezier(.2,0,0,1)}
+#wc-library-panel :is(.wc-lib-action,.wc-lib-icon-btn):hover{background:var(--wc-accent,#fff);color:var(--wc-on-accent,#16161d);transform:translateY(-1px)}
+#wc-library-panel :is(.wc-lib-action,.wc-lib-icon-btn):active{transform:scale(.92)}
 #wc-library-panel .wc-lib-delete:hover{background:color-mix(in srgb,#e54855 82%,var(--wc-bg,#1e1e1e));color:#fff}
 #wc-library-panel .wc-lib-action[aria-pressed=true]{box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--wc-accent,#fff) 45%,transparent)}
 #wc-library-panel :is(button,input):focus-visible{outline:2px solid var(--wc-accent,#fff);outline-offset:2px}
@@ -529,9 +540,9 @@
 #wc-dock button{cursor:pointer}
 #wc-dock .wc-clip-btn{cursor:grab}
 #wc-library-panel .wc-glyph{display:block;line-height:1;transform:translateY(-1px);pointer-events:none;font-family:"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",system-ui}
-#wc-library-panel{box-sizing:border-box;display:flex;flex-direction:column;overflow:hidden!important;max-height:min(560px,calc(100vh - 32px))!important;animation:wc-panel-enter .15s ease-out}
+#wc-library-panel{box-sizing:border-box;display:flex;flex-direction:column;overflow:hidden!important;max-height:min(560px,calc(100vh - 32px))!important;animation:wc-panel-enter .16s cubic-bezier(.16,1,.3,1)}
 #wc-lib-list{height:min(410px,calc(100vh - 140px));min-height:90px;overflow:auto}
-#wc-dock[data-auto-hide=true]{transition:clip-path .16s ease}
+#wc-dock[data-auto-hide=true]{transition:clip-path .16s cubic-bezier(.2,0,0,1)}
 .wc-context-menu,#wc-tooltip{
   box-sizing:border-box;position:fixed;max-width:calc(100vw - 16px);
   background:var(--wc-bg,#1e1e1e);color:var(--wc-on-bg,#fff);
@@ -539,39 +550,49 @@
   border-radius:var(--wc-radius,11px);box-shadow:var(--wc-shadow,none);
   backdrop-filter:var(--wc-blur,none);font:12px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;
 }
-.wc-context-menu{z-index:1000002;min-width:172px;padding:5px;max-height:calc(100vh - 16px);overflow:auto;animation:wc-panel-enter .12s ease-out}
-.wc-context-menu .wc-context-item{box-sizing:border-box;display:flex;align-items:center;gap:9px;width:100%;min-height:30px;padding:6px 9px;margin:0;border:0;border-radius:max(0px,calc(var(--wc-radius,11px) - 4px));background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer;white-space:nowrap;transition:background-color .12s ease,color .12s ease}
+.wc-context-menu{z-index:1000002;min-width:172px;padding:5px;max-height:calc(100vh - 16px);overflow:auto;animation:wc-panel-enter .13s cubic-bezier(.16,1,.3,1)}
+.wc-context-menu .wc-context-item{box-sizing:border-box;display:flex;align-items:center;gap:9px;width:100%;min-height:30px;padding:6px 9px;margin:0;border:0;border-radius:max(0px,calc(var(--wc-radius,11px) - 4px));background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer;white-space:nowrap;transition:background-color .12s ease,color .12s ease,transform .12s cubic-bezier(.2,0,0,1)}
 .wc-context-menu .wc-context-item:is(:hover,:focus-visible):not(:disabled){background:var(--wc-accent,#fff);color:var(--wc-on-accent,#16161d);outline:none}
+.wc-context-menu .wc-context-item:active:not(:disabled){transform:scale(.98)}
 .wc-context-menu .wc-context-danger{color:color-mix(in srgb,#e54855 82%,var(--wc-on-bg,#fff))}
+.wc-context-menu .wc-context-danger:is(:hover,:focus-visible):not(:disabled){background:color-mix(in srgb,#e54855 84%,var(--wc-bg,#1e1e1e));color:#fff}
 .wc-context-menu .wc-context-item:disabled{opacity:.4;cursor:not-allowed}
 .wc-context-menu .wc-menu-glyph{display:inline-flex;align-items:center;justify-content:center;width:18px;flex:0 0 18px;line-height:1;transform:translateY(-1px);font-family:"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",system-ui}
 .wc-context-menu .wc-context-divider{margin:4px 5px;background:color-mix(in srgb,var(--wc-on-bg,#fff) 12%,transparent)}
 .wc-context-menu .wc-context-editor{padding:3px}
 .wc-context-menu .wc-rename-input{box-sizing:border-box;width:100%;min-width:140px;padding:6px 8px;border:1px solid var(--wc-accent,#fff);border-radius:var(--wc-button-radius,10px);background:var(--wc-bg,#1e1e1e);color:var(--wc-on-bg,#fff);font:inherit;outline:2px solid color-mix(in srgb,var(--wc-accent,#fff) 25%,transparent);outline-offset:1px}
-#wc-tooltip{z-index:1000000;width:max-content;max-width:min(280px,calc(100vw - 16px));padding:9px 12px;margin:0;white-space:normal;transition:opacity .12s ease;pointer-events:none}
+#wc-tooltip{z-index:1000000;width:max-content;max-width:min(280px,calc(100vw - 16px));padding:9px 12px;margin:0;white-space:normal;transition:opacity .14s ease;pointer-events:none}
 #wc-tooltip .wc-tooltip-name{color:inherit;font-size:12px;font-weight:600;line-height:1.35;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 #wc-tooltip .wc-tooltip-date{display:block;margin-top:4px;color:inherit;opacity:.6;font-size:10px;line-height:1.4}
 #wc-library-panel{background:var(--wc-bg,#1e1e1e)!important;border:var(--wc-border-width,1px) solid var(--wc-border-color,#ffffff24)!important;border-radius:var(--wc-radius,11px)!important;box-shadow:var(--wc-shadow,none)!important}
-#wc-library-panel .wc-lib-search{box-sizing:border-box;width:100%;height:32px;margin:0 0 10px;padding:0 10px;border-radius:7px;border:1px solid color-mix(in srgb,var(--wc-on-bg,#fff) 18%,transparent);background:color-mix(in srgb,var(--wc-on-bg,#fff) 6%,transparent);color:var(--wc-on-bg,#fff);font:12px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;transition:border-color .14s ease}
+#wc-library-panel .wc-lib-search{box-sizing:border-box;width:100%;height:32px;margin:0 0 10px;padding:0 10px;border-radius:7px;border:1px solid color-mix(in srgb,var(--wc-on-bg,#fff) 18%,transparent);background:color-mix(in srgb,var(--wc-on-bg,#fff) 6%,transparent);color:var(--wc-on-bg,#fff);font:12px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;transition:border-color .14s ease,box-shadow .14s ease,background-color .14s ease}
+#wc-library-panel .wc-lib-search:hover{border-color:color-mix(in srgb,var(--wc-on-bg,#fff) 30%,transparent)}
 #wc-library-panel .wc-lib-search::placeholder{color:color-mix(in srgb,var(--wc-on-bg,#fff) 50%,transparent)}
-#wc-library-panel .wc-lib-search:focus{border-color:var(--wc-accent,#fff);outline:none}
+#wc-library-panel .wc-lib-search:focus{border-color:var(--wc-accent,#fff);box-shadow:0 0 0 3px color-mix(in srgb,var(--wc-accent,#fff) 18%,transparent);outline:none}
 #wc-library-panel .wc-lib-header{border-bottom-color:color-mix(in srgb,var(--wc-on-bg,#fff) 12%,transparent)}
-#wc-library-panel .wc-lib-header-btn{color:var(--wc-on-bg,#fff);background:color-mix(in srgb,var(--wc-on-bg,#fff) 8%,transparent);border-radius:var(--wc-button-radius,10px)}
+#wc-library-panel .wc-lib-header-btn{color:var(--wc-on-bg,#fff);background:color-mix(in srgb,var(--wc-on-bg,#fff) 8%,transparent);border-radius:var(--wc-button-radius,10px);transition:background-color .14s ease,color .14s ease,transform .14s cubic-bezier(.2,0,0,1)}
 #wc-library-panel .wc-lib-header-btn:is(:hover,:focus-visible){background:var(--wc-accent,#fff);color:var(--wc-on-accent,#16161d);outline:2px solid var(--wc-accent,#fff);outline-offset:2px}
-#wc-icon-picker{box-sizing:border-box;position:fixed;z-index:1000001;width:260px;max-width:calc(100vw - 16px);padding:10px;background:var(--wc-bg,#1e1e1e);color:var(--wc-on-bg,#fff);border:var(--wc-border-width,1px) solid var(--wc-border-color,color-mix(in srgb,var(--wc-on-bg,#fff) 16%,transparent));border-radius:var(--wc-radius,11px);box-shadow:0 12px 36px rgba(0,0,0,.45);font:12px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;animation:wc-panel-enter .12s ease-out}
+#wc-library-panel .wc-lib-header-btn:active{transform:scale(.92)}
+#wc-icon-picker{box-sizing:border-box;position:fixed;z-index:1000001;width:260px;max-width:calc(100vw - 16px);padding:10px;background:var(--wc-bg,#1e1e1e);color:var(--wc-on-bg,#fff);border:var(--wc-border-width,1px) solid var(--wc-border-color,color-mix(in srgb,var(--wc-on-bg,#fff) 16%,transparent));border-radius:var(--wc-radius,11px);box-shadow:0 12px 36px rgba(0,0,0,.45);font:12px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;animation:wc-panel-enter .13s cubic-bezier(.16,1,.3,1)}
 #wc-icon-picker .wc-icon-grid{display:grid;grid-template-columns:repeat(8,1fr);gap:5px;margin-bottom:9px}
-#wc-icon-picker .wc-icon-option{box-sizing:border-box;width:26px;height:26px;padding:0;display:inline-flex;align-items:center;justify-content:center;border:1px solid transparent;border-radius:6px;background:color-mix(in srgb,var(--wc-on-bg,#fff) 7%,transparent);color:inherit;font-size:14px;cursor:pointer;transition:background-color .14s ease,border-color .14s ease}
-#wc-icon-picker .wc-icon-option:hover{background:var(--wc-accent,#fff);color:var(--wc-on-accent,#16161d)}
-#wc-icon-picker .wc-icon-input{box-sizing:border-box;width:100%;height:30px;padding:0 9px;border:1px solid color-mix(in srgb,var(--wc-on-bg,#fff) 18%,transparent);border-radius:7px;background:color-mix(in srgb,var(--wc-on-bg,#fff) 6%,transparent);color:var(--wc-on-bg,#fff);font:inherit;transition:border-color .14s ease}
+#wc-icon-picker .wc-icon-option{box-sizing:border-box;width:26px;height:26px;padding:0;display:inline-flex;align-items:center;justify-content:center;border:1px solid transparent;border-radius:6px;background:color-mix(in srgb,var(--wc-on-bg,#fff) 7%,transparent);color:inherit;font-size:14px;cursor:pointer;transition:background-color .14s ease,border-color .14s ease,transform .14s cubic-bezier(.2,0,0,1)}
+#wc-icon-picker .wc-icon-option:hover{background:var(--wc-accent,#fff);color:var(--wc-on-accent,#16161d);transform:scale(1.1)}
+#wc-icon-picker .wc-icon-option:active{transform:scale(.92)}
+#wc-icon-picker .wc-icon-input{box-sizing:border-box;width:100%;height:30px;padding:0 9px;border:1px solid color-mix(in srgb,var(--wc-on-bg,#fff) 18%,transparent);border-radius:7px;background:color-mix(in srgb,var(--wc-on-bg,#fff) 6%,transparent);color:var(--wc-on-bg,#fff);font:inherit;transition:border-color .14s ease,box-shadow .14s ease}
+#wc-icon-picker .wc-icon-input:hover{border-color:color-mix(in srgb,var(--wc-on-bg,#fff) 30%,transparent)}
 #wc-icon-picker .wc-icon-input::placeholder{color:color-mix(in srgb,var(--wc-on-bg,#fff) 50%,transparent)}
-#wc-icon-picker .wc-icon-input:focus{border-color:var(--wc-accent,#fff);outline:none}
+#wc-icon-picker .wc-icon-input:focus{border-color:var(--wc-accent,#fff);box-shadow:0 0 0 3px color-mix(in srgb,var(--wc-accent,#fff) 18%,transparent);outline:none}
 #wc-icon-picker :focus-visible{outline:2px solid var(--wc-accent,#fff);outline-offset:2px}
-#wc-toast{box-sizing:border-box;position:fixed;z-index:9999999;max-width:calc(100vw - 24px);background:var(--wc-bg,#1e1e1e);color:var(--wc-on-bg,#fff);border:var(--wc-border-width,1px) solid var(--wc-border-color,color-mix(in srgb,var(--wc-on-bg,#fff) 16%,transparent));border-radius:var(--wc-radius,11px);padding:8px 14px;font:500 12px/1.35 system-ui,-apple-system,"Segoe UI",sans-serif;white-space:nowrap;box-shadow:0 8px 28px rgba(0,0,0,.42);transition:opacity .16s ease}
+#wc-toast{box-sizing:border-box;position:fixed;z-index:9999999;max-width:calc(100vw - 24px);background:var(--wc-bg,#1e1e1e);color:var(--wc-on-bg,#fff);border:var(--wc-border-width,1px) solid var(--wc-border-color,color-mix(in srgb,var(--wc-on-bg,#fff) 16%,transparent));border-radius:var(--wc-radius,11px);padding:8px 14px;font:500 12px/1.35 system-ui,-apple-system,"Segoe UI",sans-serif;white-space:nowrap;box-shadow:0 8px 28px rgba(0,0,0,.42);transition:opacity .16s ease;animation:wc-panel-enter .16s cubic-bezier(.16,1,.3,1)}
 #wc-toast.wc-toast-undo{display:flex;align-items:center;gap:10px;padding:6px 8px 6px 13px;pointer-events:auto}
-#wc-toast #wc-undo-btn{border:0;border-radius:6px;background:var(--wc-accent,#fff);color:var(--wc-on-accent,#16161d);padding:5px 10px;font:600 11px/1.2 system-ui,-apple-system,"Segoe UI",sans-serif;cursor:pointer;transition:opacity .14s ease}
+#wc-toast #wc-undo-btn{border:0;border-radius:6px;background:var(--wc-accent,#fff);color:var(--wc-on-accent,#16161d);padding:5px 10px;font:600 11px/1.2 system-ui,-apple-system,"Segoe UI",sans-serif;cursor:pointer;transition:opacity .14s ease,transform .14s cubic-bezier(.2,0,0,1)}
 #wc-toast #wc-undo-btn:hover{opacity:.88}
+#wc-toast #wc-undo-btn:active{transform:scale(.95)}
 #wc-toast #wc-undo-btn:focus-visible{outline:2px solid var(--wc-accent,#fff);outline-offset:2px}
-@media(prefers-reduced-motion:reduce){.wc-context-menu,.wc-history-modal,#wc-icon-picker{animation:none}.wc-context-menu .wc-context-item,#wc-tooltip,#wc-toast,.wc-history-close,.wc-history-item,.wc-history-restore,#wc-icon-picker .wc-icon-option,#wc-library-panel .wc-lib-action,#wc-library-panel .wc-lib-icon-btn{transition:none}}
 #wc-dock[data-auto-hide=true].wc-idle{clip-path:inset(0 calc(100% - 34px) 0 0 round var(--wc-radius))}
 #wc-dock[data-auto-hide=true].wc-idle button,#wc-dock[data-auto-hide=true].wc-idle #wc-clips-row{visibility:hidden}
-@media(prefers-reduced-motion:reduce){#wc-library-panel{animation:none}#wc-dock[data-auto-hide=true]{transition:none}}
+@media(prefers-reduced-motion:reduce){
+  #wc-library-panel,.wc-context-menu,.wc-history-overlay,.wc-history-modal,#wc-icon-picker,#wc-toast{animation:none}
+  #wc-dock[data-auto-hide=true],.wc-toast,.wc-context-menu .wc-context-item,#wc-tooltip,#wc-toast,#wc-toast #wc-undo-btn,.wc-history-close,.wc-history-item,.wc-history-restore,#wc-icon-picker .wc-icon-option,#wc-icon-picker .wc-icon-input,#wc-library-panel .wc-lib-item,#wc-library-panel .wc-lib-search,#wc-library-panel .wc-lib-header-btn,#wc-library-panel .wc-lib-action,#wc-library-panel .wc-lib-icon-btn{transition:none}
+  .wc-history-close:active,.wc-history-restore:hover,.wc-history-restore:active,.wc-context-menu .wc-context-item:active,#wc-icon-picker .wc-icon-option:hover,#wc-icon-picker .wc-icon-option:active,#wc-library-panel .wc-lib-header-btn:hover,#wc-library-panel .wc-lib-header-btn:active,#wc-library-panel :is(.wc-lib-action,.wc-lib-icon-btn):hover,#wc-library-panel :is(.wc-lib-action,.wc-lib-icon-btn):active,#wc-toast #wc-undo-btn:active{transform:none}
+}

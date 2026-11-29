@@ -24,22 +24,34 @@
   border: 0; border-radius: var(--wc-button-radius, 8px);
   background: color-mix(in srgb, var(--wc-on-bg, #fff) 7%, transparent);
   color: var(--wc-on-bg, #fff);
-  transition: background-color .14s ease, transform .14s ease;
+  transition: background-color .14s ease, color .14s ease, box-shadow .14s ease, filter .14s ease, transform .14s cubic-bezier(.2, 0, 0, 1);
 }
 :is(#wc-dock, #dock-preview-box) button:hover {
   background: color-mix(in srgb, var(--wc-on-bg, #fff) 15%, transparent);
   transform: translateY(-1px);
 }
-:is(#wc-dock, #dock-preview-box) button:active {transform: scale(.95)}
+:is(#wc-dock, #dock-preview-box) button:active {transform: scale(.94)}
 :is(#wc-dock, #dock-preview-box) button:focus-visible {
   outline: 2px solid var(--wc-accent); outline-offset: 2px;
 }
 :is(#wc-dock, #dock-preview-box) [data-wc-role="save"] {
   background: var(--wc-accent) !important; color: var(--wc-on-accent) !important; filter: none;
 }
+:is(#wc-dock, #dock-preview-box) [data-wc-role="save"]:hover {
+  filter: brightness(1.06);
+  box-shadow: 0 3px 10px color-mix(in srgb, var(--wc-accent) 32%, transparent);
+}
+:is(#wc-dock, #dock-preview-box) [data-wc-role="save"]:active {
+  filter: brightness(.96);
+  box-shadow: none;
+}
 :is(#wc-dock, #dock-preview-box)[data-accent-mode="minimal"] [data-wc-role="save"] {
   background: transparent !important; color: var(--wc-accent) !important;
   box-shadow: inset 0 0 0 1px var(--wc-accent);
+}
+:is(#wc-dock, #dock-preview-box)[data-accent-mode="minimal"] [data-wc-role="save"]:hover {
+  background: color-mix(in srgb, var(--wc-accent) 14%, transparent) !important;
+  box-shadow: inset 0 0 0 1px var(--wc-accent), 0 2px 8px color-mix(in srgb, var(--wc-accent) 22%, transparent);
 }
 :is(#wc-dock, #dock-preview-box)[data-accent-mode="strong"] button:not([data-wc-role="save"]) {
   background: rgba(var(--wc-accent-rgb), .2);
@@ -48,10 +60,11 @@
   background: var(--wc-accent) !important; color: var(--wc-on-accent) !important;
 }
 :is(#wc-dock, #dock-preview-box) svg {display:block;width:18px;height:18px;flex:none;margin:0;pointer-events:none}
-#wc-drag-handle {color:inherit;opacity:.55}
+#wc-drag-handle {color:inherit;opacity:.55;transition:opacity .14s ease}
+#wc-drag-handle:hover {opacity:.9}
 @media (prefers-reduced-motion: reduce) {
-  :is(#wc-dock, #dock-preview-box) button {transition:none!important}
-  :is(#wc-dock, #dock-preview-box) button:hover {transform:none}
+  :is(#wc-dock, #dock-preview-box) button, #wc-drag-handle {transition:none!important}
+  :is(#wc-dock, #dock-preview-box) button:hover, :is(#wc-dock, #dock-preview-box) button:active {transform:none}
 }
 
 /* Same font and line box as centerGlyphs(), isolated from host span styles. */
