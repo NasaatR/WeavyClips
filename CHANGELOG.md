@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.7.0 — 2026-11-30
+
+- Upgrade `Alt+K` Quick Clip Search into a toggleable split-pane command palette with type/pinned filter chips (`All`, `Pinned`, `Text`, `JSON`, `Images`), `PageUp`/`PageDown` navigation, and a live preview pane (pretty-printed JSON/text and active image preview) with direct `Paste`/`Copy`/`Pin`/`Inspect` actions.
+- Add Clips Manager sort selector (`Custom order`, `Recently updated`, `Most used`, `Name (A–Z)`) alongside group and type filters, clearly disabling reorder controls outside `Custom order`.
+- Add an inline Pre-flight Diff preview (`setting: current → incoming`, including color chips and explicit `0`/`off`/`Unlimited` states) inside the Paste/Import Settings Snapshot dialog.
+- Harden edge cases across real Chromium rendering and inputs: bottom-edge viewport clamping and resize-safe bounds for the color popover and icon picker, scrollable `#wc-clips-row` flex constraint at `dockOverflowMode: "scroll"`, CSS4 space-separated `rgb(r g b)` / `hsl(h s% l%)` parsing, `-0` normalization, `Enter`/`Escape` commit/revert on numeric and inline color fields, offset blur restoration, `Tab` focus trapping in version history modals, and `touch-action: manipulation`.
+- Expand regression (`57`), LinkeDOM integration (`94`), unit (`38`), and live headless Chromium CDP stress checks across `1440px`, `390px`, and `320px`.
+
 ## 2.6.0 — 2026-11-30
 
 - Enforce strict `R=G=B` neutral monochrome tokens (`#161616`, `#1e1e1e`, `#262626`, `#2b2b2b`, `#ffffff`) across dock, library, settings, popovers, dialogs and help.

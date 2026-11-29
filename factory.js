@@ -193,12 +193,14 @@
     if (key === 'maxVersions') {
       if (rawValue === '' || rawValue == null || typeof rawValue === 'boolean') return { valid: false, reason: 'invalid count' };
       const num = Number(rawValue);
-      return Number.isFinite(num) && num >= 0 ? { valid: true, value: Math.round(num) } : { valid: false, reason: 'must be >= 0' };
+      if (!Number.isFinite(num) || num < 0) return { valid: false, reason: 'must be >= 0' };
+      const rounded = Math.round(num);
+      return { valid: true, value: rounded === 0 ? 0 : rounded };
     }
     if (key === 'defaultDockHorizontalOffset' || key === 'defaultDockVerticalOffset') {
       if (rawValue === '' || rawValue == null || typeof rawValue === 'boolean') return { valid: false, reason: 'invalid offset' };
       const num = Number(rawValue);
-      return Number.isFinite(num) ? { valid: true, value: num } : { valid: false, reason: 'invalid number' };
+      return Number.isFinite(num) ? { valid: true, value: num === 0 ? 0 : num } : { valid: false, reason: 'invalid number' };
     }
     if (key === 'dockMaxWidth') {
       if (rawValue === '' || rawValue == null || typeof rawValue === 'boolean') return { valid: false, reason: 'invalid width' };
@@ -214,7 +216,7 @@
         const rangeLabel = Number.isFinite(spec.max) ? `${spec.min}..${spec.max}` : `>= ${spec.min}`;
         return { valid: false, reason: `must be ${rangeLabel}` };
       }
-      return { valid: true, value: num };
+      return { valid: true, value: num === 0 ? 0 : num };
     }
     return { valid: false, reason: 'unsupported' };
   }

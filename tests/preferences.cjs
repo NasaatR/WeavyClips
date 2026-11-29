@@ -69,3 +69,8 @@ test('settings snapshot creation, validation, default promotion and backup build
  const defBackup=w.c.WeavyDefaults.buildDefaultBackup({borderRadius:18});
  assert.equal(defBackup.schemaVersion,3);assert.equal(defBackup.clips.length,0);assert.equal(defBackup.settings.borderRadius,18);
 });
+test('parseSnapshot supports CSS4 color syntax and normalizes negative zero',()=>{
+ const w=worker({settings:{settingsSchemaVersion:8},clips:[]});
+ const css4=w.c.WeavyDefaults.parseSnapshot(JSON.stringify({borderRadius:-0,accentColor:'rgb(10 20 30)',bgColor:'hsl(0 0% 12%)'}));
+ assert.equal(Object.is(css4.values.borderRadius,0),true);assert.equal(css4.values.accentColor,'#0a141e');assert.equal(css4.values.bgColor,'#1f1f1f');
+});

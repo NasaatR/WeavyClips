@@ -66,16 +66,51 @@
     if(reducedMotion())return;
     root?.querySelectorAll(selector).forEach(el=>{const old=before.get(el.dataset.clipId);if(!old)return;const next=el.getBoundingClientRect();const x=old.left-next.left,y=old.top-next.top;if((x||y)&&el.animate)el.animate([{transform:`translate(${x}px,${y}px)`},{transform:'translate(0,0)'}],{duration:150,easing:'ease-out'});});
   }
-  function palette({clips,onChoose,onCopy}) {
+  function trapModalFocus(container,event){
+    if(event.key!=='Tab'||!container)return;
+    const focusable=[...container.querySelectorAll('a[href],button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),[tabindex]:not([tabindex="-1"])')].filter(el=>!el.hidden&&!el.closest?.('[hidden]'));
+    if(!focusable.length){event.preventDefault();return;}
+    const first=focusable[0],last=focusable[focusable.length-1];
+    if(event.shiftKey&&(document.activeElement===first||!container.contains(document.activeElement))){event.preventDefault();last.focus();}
+    else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first.focus();}
+  }
+  function palette({clips,onChoose,onCopy,onInspect,onTogglePin}) {
     document.getElementById('wc-command-palette')?.remove();
     const previous=document.activeElement;
     const dialog=document.createElement('dialog');dialog.id='wc-command-palette';dialog.setAttribute('aria-label','Quick clip search');
     const helpText=onCopy?'↑ ↓ choose · Enter paste · Shift+Enter copy · Esc close':'↑ ↓ choose · Enter copy · Esc close';
-    dialog.innerHTML=`<div class="wc-palette-head"><input id="wc-command-query" type="search" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="true" aria-controls="wc-command-results" aria-label="Search clips" placeholder="Search clips…"><button type="button" aria-label="Close search">×</button></div><div id="wc-command-results" class="wc-palette-results" role="listbox" aria-label="Matching clips"></div><div class="wc-palette-help"><span>${helpText}</span><kbd>Alt K</kbd></div>`;
-    document.body.appendChild(dialog);const input=dialog.querySelector('input'),results=dialog.querySelector('.wc-palette-results');
-    let matches=[],selected=0;
+    dialog.innerHTML=`<div class="wc-palette-head"><input id="wc-command-query" type="search" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="true" aria-controls="wc-command-results" aria-label="Search clips" placeholder="Search clips…"><button type="button" aria-label="Close search">×</button></div><div class="wc-palette-filters" role="group" aria-label="Filter clips"><button type="button" data-palette-filter="all" aria-pressed="true">All</button><button type="button" data-palette-filter="pinned" aria-pressed="false">Pinned</button><button type="button" data-palette-filter="text" aria-pressed="false">Text</button><button type="button" data-palette-filter="json" aria-pressed="false">JSON</button><button type="button" data-palette-filter="image" aria-pressed="false">Images</button><span class="wc-palette-count" id="wc-command-count" aria-live="polite"></span></div><div class="wc-palette-body"><div id="wc-command-results" class="wc-palette-results" role="listbox" aria-label="Matching clips"></div><div id="wc-command-preview" class="wc-palette-preview" aria-label="Selected clip preview"></div></div><div class="wc-palette-help"><span>${helpText}</span><kbd>Alt K</kbd></div>`;
+    document.body.appendChild(dialog);
+    const input=dialog.querySelector('input'),results=dialog.querySelector('.wc-palette-results'),previewEl=dialog.querySelector('.wc-palette-preview'),countEl=dialog.querySelector('#wc-command-count'),filterButtons=[...dialog.querySelectorAll('[data-palette-filter]')];
+    let matches=[],selected=0,activeFilter='all';
     function close(){if(dialog.open)dialog.close();dialog.remove();previous?.focus?.({preventScroll:true});}
+    dialog._close=close;
     function choose(index,copyOnly=false){const item=matches[index];if(!item)return;close();if(copyOnly&&onCopy)onCopy(item);else onChoose(item);}
+    const typeLabel=t=>t==='json'?'JSON':t==='image'?'Image':'Text';
+    function renderPreview(){
+      if(!previewEl)return;
+      const item=matches[selected];
+      if(!item){previewEl.innerHTML='<div class="wc-palette-preview-empty">No clip selected.</div>';return;}
+      const meta=[typeLabel(item.type),item.group||'',item.pinned?'Pinned':'',item.locked?'Locked':''].filter(Boolean).join(' · ');
+      const stamp=formatDate(item.updatedAt||item.createdAt);
+      const usage=`Used ${Number(item.usageCount)||0}×`;
+      let bodyHtml='';
+      if(item.type==='image'){
+        const validImg=typeof item.content==='string'&&/^data:image\/(png|jpe?g|webp|gif|avif|bmp);base64,/i.test(item.content);
+        bodyHtml=validImg?`<div class="wc-palette-preview-img-wrap"><img class="wc-palette-preview-img" alt="${escape(item.name)}" src="${item.content}"></div>`:'<div class="wc-palette-preview-empty">Invalid image data.</div>';
+      }else{
+        let raw=typeof item.content==='string'?item.content:JSON.stringify(item.content??'');
+        if(item.type==='json'&&raw.length<=24000){try{raw=JSON.stringify(JSON.parse(raw),null,2);}catch{}}
+        const snippet=raw.length>3000?raw.slice(0,3000)+'\n…':raw;
+        bodyHtml=`<pre class="wc-palette-preview-code">${escape(snippet||'(empty)')}</pre>`;
+      }
+      const actions=[];
+      actions.push(`<button type="button" class="wc-palette-act wc-palette-act-primary" data-preview-action="choose">${onCopy?'Paste':'Copy'}</button>`);
+      if(onCopy)actions.push('<button type="button" class="wc-palette-act" data-preview-action="copy">Copy</button>');
+      if(onTogglePin)actions.push(`<button type="button" class="wc-palette-act" data-preview-action="pin">${item.pinned?'Unpin':'Pin'}</button>`);
+      if(onInspect)actions.push('<button type="button" class="wc-palette-act" data-preview-action="inspect">Inspect…</button>');
+      previewEl.innerHTML=`<div class="wc-palette-preview-head"><div class="wc-palette-preview-title"><span class="wc-glyph">${escape(item.icon||'📦')}</span><strong>${escape(item.name)}</strong></div><div class="wc-palette-preview-meta">${escape(meta)} · ${escape(stamp)} · ${escape(usage)}</div></div><div class="wc-palette-preview-body">${bodyHtml}</div><div class="wc-palette-preview-actions">${actions.join('')}</div>`;
+    }
     function select(){
       const options=results.children;let active=null;
       for(let i=0;i<options.length;i++){
@@ -84,17 +119,50 @@
         if(isSelected)active=el;
       }
       if(active){input.setAttribute('aria-activedescendant',active.id);active.scrollIntoView({block:'nearest'});}else input.removeAttribute('aria-activedescendant');
+      renderPreview();
     }
-    const typeLabel=t=>t==='json'?'JSON':t==='image'?'Image':'Text';
-    function render(){matches=searchClips(clips(),input.value,60);selected=Math.min(selected,Math.max(0,matches.length-1));
+    function matchesFilter(c){
+      if(activeFilter==='all')return true;
+      if(activeFilter==='pinned')return !!c.pinned;
+      return c.type===activeFilter;
+    }
+    function render(){
+      const source=clips().filter(matchesFilter);
+      matches=searchClips(source,input.value,60);
+      selected=Math.min(selected,Math.max(0,matches.length-1));
+      if(countEl)countEl.textContent=`${matches.length}${source.length>60&&matches.length===60?'+':''} of ${source.length}`;
       results.innerHTML=matches.map((c,i)=>{const meta=c.group?`${c.group} · ${typeLabel(c.type)}`:typeLabel(c.type);return `<button type="button" tabindex="-1" id="wc-command-option-${i}" role="option" aria-selected="${i===selected}" data-index="${i}"><span class="wc-glyph">${escape(c.icon||'📦')}</span><span>${escape(c.name)}<small>${escape(meta)}</small></span></button>`;}).join('')||'<p class="wc-palette-empty">No matching clips.</p>';
       select();
     }
+    filterButtons.forEach((btn,idx)=>{
+      btn.addEventListener('click',()=>{
+        activeFilter=btn.dataset.paletteFilter||'all';
+        filterButtons.forEach(b=>b.setAttribute('aria-pressed',String(b===btn)));
+        selected=0;render();input.focus({preventScroll:true});
+      });
+      btn.addEventListener('keydown',e=>{
+        if(e.key==='ArrowRight'){e.preventDefault();filterButtons[(idx+1)%filterButtons.length]?.focus();}
+        else if(e.key==='ArrowLeft'){e.preventDefault();filterButtons[(idx-1+filterButtons.length)%filterButtons.length]?.focus();}
+      });
+    });
+    previewEl?.addEventListener('click',e=>{
+      const actBtn=e.target.closest('[data-preview-action]');if(!actBtn)return;
+      const item=matches[selected];if(!item)return;
+      const act=actBtn.dataset.previewAction;
+      if(act==='choose')choose(selected,false);
+      else if(act==='copy')choose(selected,true);
+      else if(act==='pin'&&onTogglePin){onTogglePin(item);render();}
+      else if(act==='inspect'&&onInspect){close();onInspect(item,previous);}
+    });
     results.addEventListener('click',e=>{const btn=e.target.closest('button[data-index]');if(btn)choose(Number(btn.dataset.index),e.shiftKey);});
     input.oninput=()=>{selected=0;render()};
-    input.addEventListener('keydown',e=>{if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();selected=Math.max(0,Math.min(matches.length-1,selected+(e.key==='ArrowDown'?1:-1)));select()}else if(e.key==='Enter'){e.preventDefault();choose(selected,e.shiftKey)}});
+    input.addEventListener('keydown',e=>{
+      if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();selected=Math.max(0,Math.min(matches.length-1,selected+(e.key==='ArrowDown'?1:-1)));select();}
+      else if(e.key==='PageDown'||e.key==='PageUp'){e.preventDefault();selected=Math.max(0,Math.min(matches.length-1,selected+(e.key==='PageDown'?6:-6)));select();}
+      else if(e.key==='Enter'){e.preventDefault();choose(selected,e.shiftKey);}
+    });
     dialog.addEventListener('cancel',e=>{e.preventDefault();close()});dialog.querySelector('.wc-palette-head button').onclick=close;
     dialog.addEventListener('click',e=>{if(e.target===dialog)close()});dialog.showModal();render();input.focus();return dialog;
   }
-  globalThis.WeavyUI={VirtualList,virtualRange,lazyImages,positions,animatePositions,palette,escape,searchClips,formatDate};
+  globalThis.WeavyUI={VirtualList,virtualRange,lazyImages,positions,animatePositions,palette,trapModalFocus,escape,searchClips,formatDate};
 })();

@@ -104,6 +104,11 @@ function context(doc){const c=vm.createContext({...base,document:doc,chrome:clie
  check(dock.style['--wc-border-width']==='0px','outline completely off at zero width');
  input('dock-border-color','#ff6600');input('dock-border-opacity',100);input('dock-border-width',3);await drain();
  check(dock.style['--wc-border-color']==='rgba(255, 102, 0, 1)'&&dock.style['--wc-border-width']==='3px','outline color, thickness and opacity');
+ check(A.parseColor('rgb(10 20 30)')==='#0a141e'&&A.parseColor('hsl(120 100% 50%)')==='#00ff00','CSS4 space-separated rgb() and hsl() parse cleanly');
+ check(A.parseColor('rgb(256 0 0)')===null&&A.parseColor('hsl(0 101% 50%)')===null,'out-of-range CSS4 colors rejected');
+ check(Object.is(A.normalize({borderRadius:-0,dockShadowDirection:-45}).borderRadius,0)&&A.normalize({dockShadowDirection:-45}).dockShadowDirection===-45,'negative zero normalizes to +0 while negative angles remain valid');
+ input('dock-shadow-direction-num','-45');await drain();check(store.settings.dockShadowDirection===-45&&doc.getElementById('dock-shadow-direction').min==='-45','negative shadow direction extends slider min');
+ const dx=doc.getElementById('default-dock-x');dx.value='222';dx.dispatch('input');await drain();dx.value='';dx.dispatch('blur');check(dx.value==='222','clearing dock X offset and blurring restores saved number');
  check(A.defaults.accentColor==='#ffffff'&&A.defaults.bgColor==='#1e1e1e'&&A.defaults.borderRadius===11&&A.defaults.dockBlur===5&&A.defaults.dockOpacity===0&&A.defaults.dockShadow===41&&A.defaults.settingsPatternSpacing===16,'current backup appearance defaults');
  check(A.presets.length===4&&A.presets.every(p=>A.keys.every(k=>k in p.values)),'four complete built-in presets');
  const created=await vm.runInContext("mutatePreset({operation:'create',name:'Ocean',values:{accentColor:'#00ccff'}})",worker);

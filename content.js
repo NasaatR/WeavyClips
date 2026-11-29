@@ -1193,7 +1193,11 @@ function showClipHistory(clip) {
   overlay.innerHTML=`<div class="wc-history-modal" role="dialog" aria-modal="true" aria-label="Version history"><div class="wc-history-header"><div><div class="wc-history-title">🕘 ${escapeHtml(clip.name)} ${clip.locked?'🔒':''}</div><div class="wc-history-subtitle">${versions.length} previous version${versions.length===1?'':'s'}</div></div><button type="button" class="wc-history-close" aria-label="Close version history">&times;</button></div>
     <div class="wc-history-current"><strong>Current</strong> · ${formatDate(clip.updatedAt||clip.createdAt)} · ${String(clip.type).toUpperCase()}<div class="wc-history-preview">${clip.type==='image'?'[Image]':escapeHtml(getClipPreview(clip.content))}</div></div>
     <div class="wc-history-list">${versions.length?versions.map((version,index)=>`<div class="wc-history-item"><div class="wc-history-info"><div><strong>Version ${versions.length-index}</strong> · ${formatDate(version.savedAt)} · ${escapeHtml(String(version.type).toUpperCase())}</div><div class="wc-history-preview">${version.type==='image'?'[Image]':escapeHtml(getClipPreview(version.content))}</div><div class="wc-history-diff">${escapeHtml(versionDiffSummary(version,clip))}</div></div><button type="button" class="wc-history-restore" data-version-id="${escapeHtml(version.id)}">Restore</button></div>`).join(''):'<div class="wc-history-empty">No previous versions yet.</div>'}</div></div>`;
-  const onKeydown = e => { if (e.key === 'Escape') { e.preventDefault(); closeClipHistory(); } };
+  const modalEl = overlay.querySelector('.wc-history-modal');
+  const onKeydown = e => {
+    if (e.key === 'Escape') { e.preventDefault(); closeClipHistory(); }
+    else WeavyUI.trapModalFocus?.(modalEl, e);
+  };
   overlay._onKeydown = onKeydown;
   overlay._previousFocus = previousFocus;
   document.addEventListener('keydown', onKeydown);
@@ -1309,10 +1313,13 @@ window.addEventListener('resize', scheduleClampDock, { passive: true });
 document.addEventListener('keydown', (event) => {
   if (event.altKey && !event.ctrlKey && !event.metaKey && event.code === 'KeyK') {
     event.preventDefault();event.stopPropagation();
+    const existing=document.getElementById('wc-command-palette');
+    if(existing){existing._close?.();return;}
     WeavyUI.palette({
       clips:()=>getOrderedClips(),
       onChoose:clip=>pasteClip(clip),
-      onCopy:async clip=>{try{await writeClipToClipboard(clip);showToast('📋 Copied: '+clip.name)}catch{showToast('❌ Copy failed')}}
+      onCopy:async clip=>{try{await writeClipToClipboard(clip);showToast('📋 Copied: '+clip.name)}catch{showToast('❌ Copy failed')}},
+      onTogglePin:clip=>{clip.pinned=!clip.pinned;saveClips(true);renderDock();if(state.libraryModal)refreshLibraryModal(clip.id);showToast(clip.pinned?'📌 Pinned':'📌 Unpinned');}
     });
     return;
   }

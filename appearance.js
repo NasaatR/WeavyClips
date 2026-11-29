@@ -12,8 +12,10 @@
   const ACCENT_MODES = Object.freeze(['minimal','normal','strong']);
   const HEX_COLOR_RE = /^#[0-9a-f]{6}$/i;
   const SHORT_HEX_RE = /^#[0-9a-f]{3}$/i;
-  const RGB_RE = /^rgb\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*\)$/i;
-  const HSL_RE = /^hsl\(\s*(-?\d+(?:\.\d+)?)\s*(?:deg)?\s*,\s*(\d+(?:\.\d+)?)%\s*,\s*(\d+(?:\.\d+)?)%\s*\)$/i;
+  const RGB_COMMA_RE = /^rgb\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*\)$/i;
+  const RGB_SPACE_RE = /^rgb\(\s*(\d{1,3})\s+(\d{1,3})\s+(\d{1,3})\s*\)$/i;
+  const HSL_COMMA_RE = /^hsl\(\s*(-?\d+(?:\.\d+)?)\s*(?:deg)?\s*,\s*(\d+(?:\.\d+)?)%\s*,\s*(\d+(?:\.\d+)?)%\s*\)$/i;
+  const HSL_SPACE_RE = /^hsl\(\s*(-?\d+(?:\.\d+)?)\s*(?:deg)?\s+(\d+(?:\.\d+)?)%\s+(\d+(?:\.\d+)?)%\s*\)$/i;
   const FIELD_SPECS = Object.freeze({
     borderRadius:           Object.freeze({ rail: [0, 24],  min: 0,         max: Infinity, step: 1,    unit: 'px' }),
     dockButtonSize:         Object.freeze({ rail: [30, 42], min: 20,        max: 128,      step: 1,    unit: 'px' }),
@@ -81,13 +83,13 @@
     const text = raw.trim();
     if (HEX_COLOR_RE.test(text)) return text.toLowerCase();
     if (SHORT_HEX_RE.test(text)) return ('#' + text[1] + text[1] + text[2] + text[2] + text[3] + text[3]).toLowerCase();
-    const rgbMatch = text.match(RGB_RE);
+    const rgbMatch = text.match(RGB_COMMA_RE) || text.match(RGB_SPACE_RE);
     if (rgbMatch) {
       const nums = rgbMatch.slice(1).map(Number);
       if (nums.every(n => n >= 0 && n <= 255)) return toHex(nums[0], nums[1], nums[2]);
       return null;
     }
-    const hslMatch = text.match(HSL_RE);
+    const hslMatch = text.match(HSL_COMMA_RE) || text.match(HSL_SPACE_RE);
     if (hslMatch) {
       const h = Number(hslMatch[1]), s = Number(hslMatch[2]), l = Number(hslMatch[3]);
       if (Number.isFinite(h) && s >= 0 && s <= 100 && l >= 0 && l <= 100) return toHex(...hslToRgb(h, s, l));
@@ -111,8 +113,9 @@
       s[key] = parsed || defaults[key];
     }
     for (const [key, spec] of SPEC_ENTRIES) {
-      const value = s[key] == null || s[key] === '' ? NaN : Number(s[key]);
-      s[key] = Number.isFinite(value) ? Math.min(spec.max, Math.max(spec.min, value)) : defaults[key];
+      const value = s[key] == null || s[key] === '' || typeof s[key] === 'boolean' ? NaN : Number(s[key]);
+      const clamped = Number.isFinite(value) ? Math.min(spec.max, Math.max(spec.min, value)) : defaults[key];
+      s[key] = clamped === 0 ? 0 : clamped;
     }
     if (!ACCENT_MODES.includes(s.accentMode)) s.accentMode = defaults.accentMode;
     s.settingsPatternEnabled = s.settingsPatternEnabled !== false;

@@ -2,7 +2,7 @@ console.log('[WeavyClips] Options v2 loaded');
 
 const DEFAULT_SETTINGS = WeavyDefaults.settings;
 
-let state = { clips: [], settings: { ...DEFAULT_SETTINGS }, search: '', filter: 'all', groupFilter: 'all' };
+let state = { clips: [], settings: { ...DEFAULT_SETTINGS }, search: '', filter: 'all', groupFilter: 'all', sort: 'manual' };
 let customDefaults = null;
 
 function getEffectiveDefault(key) {
@@ -199,7 +199,12 @@ function updateGroupControls() {
 }
 
 function getFilteredClips() {
-  const ordered = [...state.clips].sort((a, b) => a.sortOrder - b.sortOrder);
+  const ordered = [...state.clips].sort((a, b) => {
+    if (state.sort === 'updated') return (Number(b.updatedAt || b.createdAt || 0) - Number(a.updatedAt || a.createdAt || 0)) || (a.sortOrder - b.sortOrder);
+    if (state.sort === 'used') return (Number(b.usageCount || 0) - Number(a.usageCount || 0)) || (a.sortOrder - b.sortOrder);
+    if (state.sort === 'name') return String(a.name || '').localeCompare(String(b.name || '')) || (a.sortOrder - b.sortOrder);
+    return a.sortOrder - b.sortOrder;
+  });
   return WeavyUI.searchClips(ordered, state.search).filter(c => {
     const typeOk = state.filter === 'all' || (state.filter === 'pinned' ? c.pinned : c.type === state.filter);
     if (!typeOk) return false;
@@ -214,7 +219,7 @@ function scheduleClipsRender() {
   if (!clipsRenderFrame) clipsRenderFrame = requestAnimationFrame(() => { clipsRenderFrame = 0; renderClipsList(); });
 }
 function canReorderClips() {
-  return state.filter === 'all' && state.groupFilter === 'all' && !state.search.trim();
+  return state.sort === 'manual' && state.filter === 'all' && state.groupFilter === 'all' && !state.search.trim();
 }
 function renderClipsList() {
   updateGroupControls();
@@ -266,7 +271,7 @@ function clipRowMarkup(c, idx) {
   const reorderable = canReorderClips();
   const upDisabled = !reorderable || idx === 0;
   const downDisabled = !reorderable || idx === state.clips.length - 1;
-  const reorderTitle = reorderable ? '' : ' · clear search and filters to reorder';
+  const reorderTitle = reorderable ? '' : (state.sort !== 'manual' ? ' · switch sort to Custom order to reorder' : ' · clear search and filters to reorder');
   return `<div class="clip-item ${c.locked ? 'locked' : ''}" draggable="${reorderable}" data-clip-id="${esc(c.id)}">
     <button type="button" class="clip-icon-btn" data-icon-for="${esc(c.id)}" title="Change icon" aria-label="Change icon"><span class="wc-glyph">${esc(c.icon || '📦')}</span></button>
     <div class="clip-info"><div class="clip-title-row"><button type="button" class="clip-name-text" data-name-for="${esc(c.id)}" title="${esc(c.name)} (click to rename)">${esc(c.name)}</button></div><div class="clip-meta">${fmt(c.updatedAt || c.createdAt)}${c.group ? ` · ${esc(c.group)}` : ''}</div></div>
@@ -395,7 +400,8 @@ function openIconPicker(id, anchor, e) {
   document.body.appendChild(p);
   const r = anchor.getBoundingClientRect();
   const left = Math.min(innerWidth - p.offsetWidth - 8, Math.max(8, r.left));
-  const top = r.bottom + 8 + p.offsetHeight > innerHeight ? Math.max(8, r.top - p.offsetHeight - 8) : r.bottom + 8;
+  const preferredTop = r.bottom + 8 + p.offsetHeight > innerHeight ? r.top - p.offsetHeight - 8 : r.bottom + 8;
+  const top = Math.max(8, Math.min(preferredTop, Math.max(8, innerHeight - p.offsetHeight - 8)));
   p.style.left = left + 'px'; p.style.top = top + 'px';
   p.querySelectorAll('[data-i]').forEach(b => b.onclick = () => { c.icon = b.dataset.i; saveClips(true); closeIconPicker(); renderClipsList(); });
   const ci = p.querySelector('#custom-icon'); ci.focus();
@@ -486,7 +492,11 @@ function openHistory(c) {
   o.id = 'clip-history-overlay'; o.className = 'history-overlay';
   o.innerHTML = `<div class="history-modal" role="dialog" aria-modal="true" aria-label="Version history"><div class="history-header"><div><strong>${esc(c.name)}</strong><div class="clip-meta">${versions.length} previous version${versions.length === 1 ? '' : 's'}</div></div><button type="button" class="history-close" aria-label="Close version history">×</button></div><div class="history-current"><strong>Current</strong> · ${fmt(c.updatedAt || c.createdAt)}<div class="history-preview">${c.type === 'image' ? '[Image]' : esc(preview(c.content))}</div></div>${versions.map((v, i) => `<div class="history-item"><div><strong>Version ${versions.length - i}</strong> · ${fmt(v.savedAt)} · ${esc(v.type)}<div class="history-preview">${v.type === 'image' ? '[Image]' : esc(preview(v.content))}</div><div class="history-diff">${esc(diffSummary(v.type, v.content, c.type, c.content))}</div></div><button type="button" class="btn-secondary" data-restore="${esc(v.id)}">Restore</button></div>`).join('') || '<div class="empty-state">No previous versions.</div>'}</div>`;
   const close = () => { document.removeEventListener('keydown', onKeydown); o.remove(); previousFocus?.focus?.({ preventScroll: true }); };
-  const onKeydown = e => { if (e.key === 'Escape') { e.preventDefault(); close(); } };
+  const modalEl = o.querySelector('.history-modal');
+  const onKeydown = e => {
+    if (e.key === 'Escape') { e.preventDefault(); close(); }
+    else WeavyUI.trapModalFocus?.(modalEl, e);
+  };
   o._close = close; document.addEventListener('keydown', onKeydown);
   document.body.appendChild(o);
   const closeBtn = o.querySelector('.history-close'); closeBtn.onclick = close; closeBtn.focus();
@@ -867,7 +877,10 @@ function openColorPopover(key, trigger) {
     const r = trigger.getBoundingClientRect();
     const pr = pop.getBoundingClientRect();
     const left = Math.max(8, Math.min(r.left, innerWidth - pr.width - 8));
-    const top = r.bottom + 8 + pr.height <= innerHeight ? r.bottom + 8 : Math.max(8, r.top - pr.height - 8);
+    const belowTop = r.bottom + 8;
+    const aboveTop = r.top - pr.height - 8;
+    const preferredTop = belowTop + pr.height <= innerHeight ? belowTop : (aboveTop >= 8 ? aboveTop : innerHeight - pr.height - 8);
+    const top = Math.max(8, Math.min(preferredTop, Math.max(8, innerHeight - pr.height - 8)));
     pop.style.left = left + 'px';
     pop.style.top = top + 'px';
   };
@@ -930,9 +943,22 @@ function openColorPopover(key, trigger) {
   });
   valInput.addEventListener('input', () => {
     const parsed = WeavyAppearance.parseColor(valInput.value);
-    if (parsed) commitHex(parsed);
+    if (parsed) { valInput.classList?.remove('invalid'); commitHex(parsed); }
+    else if (valInput.value.trim()) valInput.classList?.add('invalid');
   });
-  valInput.addEventListener('blur', () => { valInput.value = WeavyAppearance.formatColor(state.settings[key], format); });
+  valInput.addEventListener('keydown', ev => {
+    if (ev.key === 'Enter') {
+      ev.preventDefault();
+      const parsed = WeavyAppearance.parseColor(valInput.value);
+      if (parsed) commitHex(parsed);
+      valInput.classList?.remove('invalid');
+      valInput.value = WeavyAppearance.formatColor(state.settings[key], format);
+    }
+  });
+  valInput.addEventListener('blur', () => {
+    valInput.classList?.remove('invalid');
+    valInput.value = WeavyAppearance.formatColor(state.settings[key], format);
+  });
   pop.querySelectorAll('[data-swatch]').forEach(b => b.addEventListener('click', () => commitHex(b.dataset.swatch)));
   pop.querySelector('[data-eyedropper]')?.addEventListener('click', async () => {
     try {
@@ -946,6 +972,10 @@ function openColorPopover(key, trigger) {
 
   const onOutside = ev => { if (!pop.contains(ev.target) && ev.target !== trigger) closeColorPopover(false); };
   const onKey = ev => { if (ev.key === 'Escape') { ev.preventDefault(); closeColorPopover(true); } };
+  pop.addEventListener('keydown', ev => {
+    if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); closeColorPopover(true); }
+    else WeavyUI.trapModalFocus?.(pop, ev);
+  });
   pop._outsideTimer = setTimeout(() => { if (pop.isConnected) { document.addEventListener('click', onOutside); document.addEventListener('keydown', onKey); } }, 0);
 
   activeColorPopover = {
@@ -1020,6 +1050,13 @@ function openQuickFind() {
     onChoose: async clip => {
       try { await copyClipPayload(clip); notify('Copied · paste into Weavy'); }
       catch { notify('Could not copy clip'); }
+    },
+    onInspect: (clip, triggerEl) => openClipInspector(clip, triggerEl),
+    onTogglePin: clip => {
+      clip.pinned = !clip.pinned;
+      saveClips(true);
+      renderClipsList();
+      notify(clip.pinned ? 'Pinned' : 'Unpinned');
     }
   });
 }
@@ -1258,12 +1295,29 @@ function bindSetting(id, key, type = 'value', after) {
   e.addEventListener(type === 'checked' ? 'change' : 'input', () => {
     let v = type === 'checked' ? e.checked : e.value;
     if (e.type === 'number' || e.type === 'range') {
-      if (e.value === '' || !Number.isFinite(Number(v))) return;
+      if (e.value.trim() === '' || !Number.isFinite(Number(v))) return;
       v = Number(v);
+      if (v === 0) v = 0;
     }
     state.settings[key] = v; saveSettings(); after?.();
     if (affectsPreset) renderPresets();
   });
+  if (e.type === 'number') {
+    const syncNumber = () => {
+      const raw = e.value.trim(), num = Number(raw);
+      if (raw !== '' && Number.isFinite(num)) {
+        const clean = num === 0 ? 0 : num;
+        if (clean !== state.settings[key]) { state.settings[key] = clean; saveSettings(); after?.(); }
+      }
+      e.value = String(state.settings[key] ?? getEffectiveDefault(key));
+    };
+    e.addEventListener('change', syncNumber);
+    e.addEventListener('blur', syncNumber);
+    e.addEventListener('keydown', ev => {
+      if (ev.key === 'Enter') { ev.preventDefault(); syncNumber(); }
+      else if (ev.key === 'Escape') { ev.preventDefault(); e.value = String(state.settings[key] ?? getEffectiveDefault(key)); }
+    });
+  }
 }
 
 function bindSliderControl(key) {
@@ -1338,6 +1392,10 @@ function bindSliderControl(key) {
     };
     numEl.addEventListener('change', commitNumeric);
     numEl.addEventListener('blur', commitNumeric);
+    numEl.addEventListener('keydown', ev => {
+      if (ev.key === 'Enter') { ev.preventDefault(); commitNumeric(); }
+      else if (ev.key === 'Escape') { ev.preventDefault(); syncSliderControl(key, true); }
+    });
   }
 }
 
@@ -1376,6 +1434,15 @@ function bindColorControl(key) {
     };
     inputEl.addEventListener('change', commitColor);
     inputEl.addEventListener('blur', commitColor);
+    inputEl.addEventListener('keydown', ev => {
+      if (ev.key === 'Enter') { ev.preventDefault(); commitColor(); }
+      else if (ev.key === 'Escape') {
+        ev.preventDefault();
+        inputEl.classList?.remove('invalid');
+        inputEl.value = state.settings[key];
+        syncColorControl(key, true);
+      }
+    });
   }
   if (swatchEl) {
     swatchEl.addEventListener('click', e => {
@@ -1426,6 +1493,42 @@ async function restoreFactoryDefaults() {
   notify('Factory defaults restored');
 }
 
+const SETTING_LABELS = {
+  accentColor: 'Dock accent color', bgColor: 'Dock background', borderRadius: 'Corner radius',
+  dockButtonSize: 'Button size', dockOpacity: 'Background opacity', dockBlur: 'Backdrop blur',
+  dockShadow: 'Shadow strength', accentMode: 'Accent usage', dockShadowSoftness: 'Shadow softness',
+  dockShadowDirection: 'Shadow direction', dockShadowDistance: 'Shadow distance',
+  dockBorderWidth: 'Outline thickness', dockBorderColor: 'Outline color', dockBorderOpacity: 'Outline opacity',
+  settingsBgColor: 'Settings background', settingsPanelColor: 'Panel background',
+  settingsAccentColor: 'Settings accent', settingsPatternSpacing: 'Pattern spacing',
+  settingsPatternOpacity: 'Pattern contrast', settingsPatternEnabled: 'Background dots',
+  defaultDockHorizontalAnchor: 'Horizontal anchor', defaultDockHorizontalOffset: 'Horizontal offset',
+  defaultDockVerticalAnchor: 'Vertical anchor', defaultDockVerticalOffset: 'Vertical offset',
+  dockOverflowMode: 'Pinned clips overflow', dockMaxWidth: 'Maximum dock width',
+  clampDock: 'Keep inside viewport', snapDock: 'Snap near guides',
+  perProjectPosition: 'Per-path position', showDragGuides: 'Drag insertion guides',
+  showDeleteConfirm: 'Delete confirmation', siteMode: 'Site mode',
+  dockAutoHide: 'Auto-hide dock', settingsOpenMode: 'Open settings in',
+  pasteMethod: 'Paste method', captureSelectionBeforeSave: 'Copy selection on save',
+  captureSelectionMethod: 'Save method', verifySelectionCopy: 'Verify selection copy',
+  smartAllowDebugger: 'Smart Debugger fallback', duplicateBehavior: 'Duplicate behavior',
+  maxVersions: 'Keep versions', restoreClipboardAfterDebuggerPaste: 'Restore clipboard',
+  quickPasteEnabled: 'Quick Paste Alt+1…9'
+};
+function formatSnapshotVal(key, val) {
+  if (typeof val === 'boolean') return val ? 'on' : 'off';
+  if (key === 'maxVersions' && Number(val) === 0) return 'Unlimited';
+  if (key === 'dockShadow') return `${Math.round(Number(val) / 48 * 100)}%`;
+  const unit = WeavyDefaults.SETTING_UNITS?.[key];
+  if (unit && typeof val === 'number') return unit === '°' ? `${val}°` : `${val} ${unit}`;
+  return String(val ?? '—');
+}
+function renderDiffBadge(key, val) {
+  const formatted = esc(formatSnapshotVal(key, val));
+  if (COLOR_CONFIG[key]) return `<span class="wc-diff-chip" style="background:${esc(String(val))}"></span>${formatted}`;
+  return formatted;
+}
+
 function openSnapshotDialog({ initialText = '', mode = 'paste', scope = 'settings' } = {}) {
   document.getElementById('wc-snapshot-dialog')?.remove();
   const previousFocus = document.activeElement;
@@ -1445,6 +1548,7 @@ function openSnapshotDialog({ initialText = '', mode = 'paste', scope = 'setting
     </div>
     <textarea id="wc-snap-textarea" class="wc-dialog-textarea" aria-label="Settings JSON snapshot" placeholder='Paste a WeavyClips snapshot or JSON object, e.g. {"borderRadius": 14, "dockBlur": 12}'></textarea>
     <p class="wc-dialog-status" id="wc-snap-status" role="status"></p>
+    <div id="wc-snap-diff" class="wc-snap-diff" aria-label="Setting changes preview" hidden></div>
     <div class="wc-dialog-footer">
       <div class="button-row">
         <button type="button" class="btn-secondary" id="wc-snap-copy">Copy JSON</button>
@@ -1458,6 +1562,7 @@ function openSnapshotDialog({ initialText = '', mode = 'paste', scope = 'setting
   document.body.appendChild(dialog);
   const textarea = dialog.querySelector('#wc-snap-textarea');
   const statusEl = dialog.querySelector('#wc-snap-status');
+  const diffEl = dialog.querySelector('#wc-snap-diff');
   const applyBtn = dialog.querySelector('#wc-snap-apply');
   const promoteBtn = dialog.querySelector('#wc-snap-promote');
   const exportDefBtn = dialog.querySelector('#wc-snap-export-default');
@@ -1470,6 +1575,7 @@ function openSnapshotDialog({ initialText = '', mode = 'paste', scope = 'setting
       lastParsed = null;
       statusEl.textContent = 'Paste a JSON snapshot or load current settings above.';
       statusEl.dataset.error = 'false';
+      if (diffEl) { diffEl.hidden = true; diffEl.innerHTML = ''; }
       applyBtn.disabled = promoteBtn.disabled = exportDefBtn.disabled = true;
       return;
     }
@@ -1482,11 +1588,18 @@ function openSnapshotDialog({ initialText = '', mode = 'paste', scope = 'setting
       if (parsed.ignoredKeys.length) notes.push(`ignored ${parsed.ignoredKeys.length} unknown`);
       statusEl.textContent = notes.join(' · ');
       statusEl.dataset.error = 'false';
+      if (diffEl) {
+        diffEl.hidden = false;
+        diffEl.innerHTML = changed.length
+          ? changed.map(k => `<div class="wc-snap-diff-row"><span class="wc-snap-diff-key">${esc(SETTING_LABELS[k] || k)}</span><span class="wc-snap-diff-vals"><span class="wc-snap-diff-old">${renderDiffBadge(k, state.settings[k])}</span><span>→</span><span class="wc-snap-diff-new">${renderDiffBadge(k, parsed.values[k])}</span></span></div>`).join('')
+          : '<div class="wc-snap-diff-empty">All parsed settings already match your current configuration.</div>';
+      }
       applyBtn.disabled = promoteBtn.disabled = exportDefBtn.disabled = false;
     } catch (error) {
       lastParsed = null;
       statusEl.textContent = error.message || 'Invalid snapshot';
       statusEl.dataset.error = 'true';
+      if (diffEl) { diffEl.hidden = true; diffEl.innerHTML = ''; }
       applyBtn.disabled = promoteBtn.disabled = exportDefBtn.disabled = true;
     }
   };
@@ -1650,13 +1763,23 @@ function attachListeners() {
     document.getElementById('clips-list').scrollTop = 0;
     renderClipsList();
   };
+  document.getElementById('clips-sort').onchange = e => {
+    state.sort = e.target.value || 'manual';
+    document.getElementById('clips-list').scrollTop = 0;
+    renderClipsList();
+  };
   document.getElementById('clips-search').addEventListener('input', e => {
     state.search = e.target.value;
     document.getElementById('clips-list').scrollTop = 0;
     renderClipsList();
   });
   document.addEventListener('keydown', e => {
-    if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyK') { e.preventDefault(); openQuickFind(); }
+    if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyK') {
+      e.preventDefault();
+      const existing = document.getElementById('wc-command-palette');
+      if (existing) existing._close?.();
+      else openQuickFind();
+    }
   });
 
   document.getElementById('reset-page-appearance-btn').onclick = () => {

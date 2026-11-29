@@ -18,7 +18,7 @@ function makePage(html){
  proto.getBoundingClientRect=function(){return {x:20,y:100,left:20,top:100,right:380,bottom:500,width:360,height:400}};
  Object.defineProperties(proto,{clientWidth:{get(){return 360},configurable:true},clientHeight:{get(){return 480},configurable:true},offsetWidth:{get(){return 360},configurable:true},offsetHeight:{get(){return 52},configurable:true}});
  proto.select=function(){};proto.scrollIntoView=function(options){this._scrollIntoView=options};proto.setSelectionRange=function(){};proto.animate=function(){};
- Object.defineProperty(document,'activeElement',{get(){return document._active||document.body},configurable:true});proto.focus=function(){document._active=this};
+ Object.defineProperty(document,'activeElement',{get(){return document._active||document.body},configurable:true});proto.focus=function(){(this.ownerDocument||document)._active=this};
  // Native select value setter is absent in this DOM library.
  const selProto=window.HTMLSelectElement.prototype;
  Object.defineProperty(selProto,'value',{get(){return this._value??this.querySelector('option')?.value??''},set(v){this._value=String(v)},configurable:true});
@@ -167,17 +167,35 @@ let passed=0;function check(test,label){assert.ok(test,label);passed++;console.l
  check(store.settings.accentColor==='#3b82f6'&&d.getElementById('accent-color').value==='#3b82f6','color popover swatch updates setting and editable input');
  const escPop=new options.window.Event('keydown',{bubbles:true});Object.defineProperty(escPop,'key',{value:'Escape'});d.dispatchEvent(escPop);
  check(!d.getElementById('wc-color-popover'),'Escape closes color popover');
- // Settings snapshot import + promote to local defaults.
+ // Settings snapshot import + pre-flight diff preview + promote to local defaults.
  d.getElementById('paste-settings-btn').click();
  const snapArea=d.getElementById('wc-snap-textarea');snapArea.value=JSON.stringify({schemaVersion:1,product:'WeavyClips',scope:'appearance',values:{dockBlur:14,borderRadius:20}});
  snapArea.dispatchEvent(new options.window.Event('input'));
+ check(d.querySelectorAll('#wc-snap-diff .wc-snap-diff-row').length===2&&d.getElementById('wc-snap-diff').textContent.includes('14 px'),'snapshot pre-flight diff displays exact changed fields and units');
  d.getElementById('wc-snap-promote').click();await pause();
  check(store.customDefaults?.dockBlur===14&&store.settings.dockBlur===14,'promoting snapshot saves custom local defaults');
  emit('dock-blur',2);await pause();
  d.getElementById('dock-blur').dispatchEvent(new options.window.Event('dblclick',{bubbles:true}));await pause();
  check(store.settings.dockBlur===14,'double-click slider reset restores promoted custom default');
- // Clips Manager: group filter, Move Down, Clip Inspector & New Clip + Clear filters.
+ // Wave 2: Command Palette filter chips, live preview, Inspect, Pin toggle & Alt+K toggle.
+ const altK=new options.window.Event('keydown',{bubbles:true});Object.defineProperties(altK,{altKey:{value:true},code:{value:'KeyK'}});
+ d.dispatchEvent(altK);
+ check(!!d.querySelector('#wc-command-palette[open]'),'Alt+K opens upgraded palette');
+ d.querySelector('#wc-command-palette [data-palette-filter="image"]').click();
+ check(d.querySelectorAll('#wc-command-results [role="option"]').length===60&&!!d.querySelector('#wc-command-preview img.wc-palette-preview-img'),'palette Images filter shows image clips and renders active image preview');
+ d.querySelector('#wc-command-palette [data-palette-filter="all"]').click();
+ const pinToggleBtn=d.querySelector('#wc-command-preview [data-preview-action="pin"]');
+ const wasPinLabel=pinToggleBtn?.textContent;pinToggleBtn?.click();
+ check(d.querySelector('#wc-command-preview [data-preview-action="pin"]')?.textContent!==wasPinLabel,'palette Pin action toggles pinned state live');
+ d.dispatchEvent(altK);
+ check(!d.getElementById('wc-command-palette'),'pressing Alt+K while open toggles palette closed');
+ // Clips Manager: sort selector, group filter, Move Down, Clip Inspector & Clear filters.
  openSection('clips-section');
+ const sortSelect=d.getElementById('clips-sort');
+ sortSelect.value='name';sortSelect.dispatchEvent(new options.window.Event('change'));
+ check(d.querySelector('#clips-list [data-action="move-down"]').disabled,'sorting disables reorder controls with clear feedback');
+ sortSelect.value='manual';sortSelect.dispatchEvent(new options.window.Event('change'));
+ check(!d.querySelector('#clips-list [data-action="move-down"]').disabled,'returning to Custom order re-enables reorder controls');
  const groupSelect=d.getElementById('clips-group-filter');
  d.querySelector('#clips-list [data-action="group"]').click();
  const grpIn=d.querySelector('#clips-list .clip-inline-editor');grpIn.value='Prompts';
@@ -197,5 +215,23 @@ let passed=0;function check(test,label){assert.ok(test,label);passed++;console.l
  inspEditor.dispatchEvent(new options.window.Event('input'));
  d.getElementById('wc-insp-save').click();await vm.runInContext('clipStore.flush()',options.context);
  check(store.clips.find(c=>c.id===d.querySelector('#clips-list .clip-item').dataset.clipId)?.type==='json','Clip Inspector edits content, detects JSON and saves');
+ // Palette Inspect action opens Clip Inspector directly + inline color Escape revert + History modal Tab focus trap.
+ d.getElementById('quick-find-btn').click();
+ d.querySelector('#wc-command-palette [data-palette-filter="json"]').click();
+ check(d.querySelector('#wc-command-preview').textContent.includes('"prompt": "updated"'),'palette live preview pretty-prints JSON clips');
+ d.querySelector('#wc-command-preview [data-preview-action="inspect"]').click();
+ check(!!d.querySelector('#wc-clip-inspector[open]'),'palette Inspect button launches Clip Inspector');
+ d.querySelector('#wc-clip-inspector #wc-insp-close').click();
+ const accentInput=d.getElementById('accent-color'),prevAccent=accentInput.value;
+ accentInput.value='not-a-color';accentInput.dispatchEvent(new options.window.Event('input'));
+ const escAccent=new options.window.Event('keydown',{bubbles:true});Object.defineProperty(escAccent,'key',{value:'Escape'});accentInput.dispatchEvent(escAccent);
+ check(accentInput.value===prevAccent&&!accentInput.classList.contains('invalid'),'Escape reverts invalid inline color edit');
+ d.querySelector('#clips-list [data-action="history"]').click();
+ const closeHistBtn=d.querySelector('#clip-history-overlay .history-close'),restoreHistBtn=d.querySelector('#clip-history-overlay [data-restore]');
+ const shiftTabHist=new options.window.Event('keydown',{bubbles:true});Object.defineProperties(shiftTabHist,{key:{value:'Tab'},shiftKey:{value:true}});d.dispatchEvent(shiftTabHist);
+ check(d.activeElement===restoreHistBtn,'History modal Shift+Tab wraps focus from first to last button');
+ const tabHist=new options.window.Event('keydown',{bubbles:true});Object.defineProperty(tabHist,'key',{value:'Tab'});d.dispatchEvent(tabHist);
+ check(d.activeElement===closeHistBtn,'History modal Tab wraps focus from last back to first button');
+ d.dispatchEvent(escAccent);check(!d.getElementById('clip-history-overlay'),'Escape closes History modal');
  check(errors.length===0,'no JS errors: '+errors.join('; '));console.log(`${passed} DOM integration checks passed; no layout or real Chrome API simulation claim.`);
 })().catch(error=>{console.error(error);process.exitCode=1});
