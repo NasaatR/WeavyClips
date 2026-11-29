@@ -21,8 +21,8 @@
 #wc-command-palette .wc-palette-results button[aria-selected=true]{background:color-mix(in srgb,var(--ui-accent,var(--wc-accent,#fff)) 14%,transparent);border-color:color-mix(in srgb,var(--ui-accent,var(--wc-accent,#fff)) 28%,transparent)}
 #wc-command-palette .wc-palette-results button .wc-glyph{width:24px;height:24px;flex:none;display:inline-flex;align-items:center;justify-content:center;border-radius:6px;background:color-mix(in srgb,var(--panel-fg,var(--wc-on-bg,#fff)) 7%,transparent);font-size:15px;transition:transform .14s cubic-bezier(.2,0,0,1),background-color .14s ease}
 #wc-command-palette .wc-palette-results button:is(:hover,[aria-selected=true]) .wc-glyph{transform:scale(1.06);background:color-mix(in srgb,var(--panel-fg,var(--wc-on-bg,#fff)) 12%,transparent)}
-#wc-command-palette .wc-palette-results button>span:last-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}
-#wc-command-palette small{display:block;opacity:.62;font-size:11px;font-weight:400;margin-top:1px}
+#wc-command-palette .wc-palette-results button>span:last-child{min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}
+#wc-command-palette small{display:block;opacity:.68;font-size:11px;font-weight:400;margin-top:1px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #wc-command-palette .wc-palette-empty{margin:4px 0;padding:20px 12px;text-align:center;font-size:12px;opacity:.6;border:1px dashed var(--line,color-mix(in srgb,var(--panel-fg,var(--wc-on-bg,#fff)) 14%,transparent));border-radius:8px}
 #wc-command-palette .wc-palette-help{display:flex;align-items:center;justify-content:space-between;font-size:11px;opacity:.58;margin-top:10px;padding-top:8px;border-top:1px solid var(--line,color-mix(in srgb,var(--panel-fg,var(--wc-on-bg,#fff)) 12%,transparent))}
 #wc-command-palette :focus-visible{outline:2px solid var(--ui-accent,var(--wc-accent,#fff));outline-offset:2px}

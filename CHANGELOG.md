@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.6.0 — 2026-11-30
+
+- Enforce strict `R=G=B` neutral monochrome tokens (`#161616`, `#1e1e1e`, `#262626`, `#2b2b2b`, `#ffffff`) across dock, library, settings, popovers, dialogs and help.
+- Audit and upgrade controls: replace 2–5 choice dropdowns with segmented radio controls (`settingsOpenMode`, `dockButtonSize`, `accentMode`, `duplicateBehavior`, `maxVersions`, dock anchors, nudge step, overflow mode, help language) and add `role="switch"` to instant toggles.
+- Pair all 12 appearance/behavior sliders with exact numeric inputs (accepting valid out-of-rail values with dynamic rail extension), per-field reset buttons, and double-click slider reset with race protection.
+- Add compact color editors (swatch + editable HEX/RGB/HSL + reset) with a theme-matched 2D SV + hue popover picker and EyeDropper support.
+- Add portable allowlisted Settings/Appearance JSON snapshots (`Copy`, `Paste / Import`, clipboard fallback), local default promotion (`customDefaults`) and `default-backup.json` export.
+- Upgrade Clips Manager with a dynamic Group filter, `<datalist>` group autocomplete, single-pointer Move Up/Down (`Alt+Arrows`) reordering, an on-demand Clip Inspector & JSON/text editor with Duplicate/Download, `+ New clip` dialog, `Shift+Enter` copy in `Alt+K` quick search, and distinct empty/clear-filter states.
+- Expand regression, LinkeDOM integration, preferences and help tests, plus headless Chromium CDP verification at `1440px`, `390px` and `320px`.
+
 ## 2.5.1 — 2026-10-17
 
 - Restore one scrollable settings page with every section and auxiliary details block expanded by default.

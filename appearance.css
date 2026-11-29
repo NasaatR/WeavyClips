@@ -2,8 +2,8 @@
 :is(#wc-dock, #dock-preview-box) {
   box-sizing: border-box;
   display: inline-flex; align-items: center; gap: 4px; padding: 8px 12px;
-  background: var(--wc-surface, #212126);
-  color: var(--wc-on-bg, #fff);
+  background: var(--wc-surface, #1e1e1e);
+  color: var(--wc-on-bg, #ffffff);
   border: var(--wc-border-width, 1px) solid var(--wc-border-color, rgba(255,255,255,.14));
   border-radius: var(--wc-radius, 9px);
   opacity: 1;

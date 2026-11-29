@@ -108,5 +108,225 @@
     return Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback;
   }
 
-  globalThis.WeavyDefaults={settings,migrateSettings,resolveMaxVersions};
+  const APPEARANCE_KEYS = Object.freeze([
+    'accentColor', 'bgColor', 'borderRadius', 'dockButtonSize', 'dockOpacity', 'dockBlur',
+    'dockShadow', 'accentMode', 'dockShadowSoftness', 'dockShadowDirection', 'dockShadowDistance',
+    'dockBorderWidth', 'dockBorderColor', 'dockBorderOpacity', 'settingsBgColor',
+    'settingsPanelColor', 'settingsAccentColor', 'settingsPatternSpacing', 'settingsPatternOpacity',
+    'settingsPatternEnabled'
+  ]);
+  const POSITION_COORDS = new Set(['dockLeft', 'dockRight', 'dockTop', 'dockBottom', 'settingsSchemaVersion']);
+  const PORTABLE_SETTINGS_KEYS = Object.freeze(Object.keys(settings).filter(k => !POSITION_COORDS.has(k)));
+  const DOCK_MAX_WIDTH_SPEC = Object.freeze({ rail: [240, 1800], min: 240, max: Infinity, step: 10, unit: 'px' });
+  const SETTING_UNITS = Object.freeze({
+    borderRadius: 'px',
+    dockButtonSize: 'px',
+    dockOpacity: '%',
+    dockBlur: 'px',
+    dockShadow: '0-48',
+    dockShadowSoftness: 'px',
+    dockShadowDirection: '°',
+    dockShadowDistance: 'px',
+    dockBorderWidth: 'px',
+    dockBorderOpacity: '%',
+    settingsPatternSpacing: 'px',
+    settingsPatternOpacity: '%',
+    defaultDockHorizontalOffset: 'px',
+    defaultDockVerticalOffset: 'px',
+    dockMaxWidth: 'px',
+    maxVersions: 'versions'
+  });
+  const ENUM_SETTINGS = Object.freeze({
+    accentMode: ['minimal', 'normal', 'strong'],
+    pasteMethod: ['datatransfer', 'debugger_ctrlv', 'copy_only'],
+    captureSelectionMethod: ['synthetic_ctrlc', 'smart', 'execcommand_copy', 'debugger_ctrlc'],
+    duplicateBehavior: ['warn', 'allow', 'focus_existing'],
+    defaultDockHorizontalAnchor: ['left', 'center', 'right'],
+    defaultDockVerticalAnchor: ['top', 'center', 'bottom'],
+    dockOverflowMode: ['unlimited', 'scroll'],
+    siteMode: ['weavy_only'],
+    settingsOpenMode: ['tab', 'sidePanel']
+  });
+  const BOOLEAN_SETTINGS = new Set([
+    'settingsPatternEnabled', 'captureSelectionBeforeSave', 'verifySelectionCopy',
+    'smartAllowDebugger', 'restoreClipboardAfterDebuggerPaste', 'quickPasteEnabled',
+    'clampDock', 'snapDock', 'perProjectPosition', 'showDragGuides', 'showDeleteConfirm', 'dockAutoHide'
+  ]);
+  const COLOR_SETTINGS = new Set([
+    'accentColor', 'bgColor', 'dockBorderColor', 'settingsBgColor', 'settingsPanelColor', 'settingsAccentColor'
+  ]);
+  const ALLOWED_UNITS = Object.freeze({
+    borderRadius: ['px'],
+    dockButtonSize: ['px'],
+    dockOpacity: ['%'],
+    dockBlur: ['px'],
+    dockShadow: ['0-48', '%'],
+    dockShadowSoftness: ['px'],
+    dockShadowDirection: ['°', 'deg'],
+    dockShadowDistance: ['px'],
+    dockBorderWidth: ['px'],
+    dockBorderOpacity: ['%'],
+    settingsPatternSpacing: ['px'],
+    settingsPatternOpacity: ['%'],
+    defaultDockHorizontalOffset: ['px'],
+    defaultDockVerticalOffset: ['px'],
+    dockMaxWidth: ['px'],
+    maxVersions: ['versions', 'count']
+  });
+
+  function sanitizeSettingEntry(key, rawValue) {
+    if (!PORTABLE_SETTINGS_KEYS.includes(key)) return { valid: false, reason: 'unknown' };
+    if (COLOR_SETTINGS.has(key)) {
+      const parsed = globalThis.WeavyAppearance?.parseColor
+        ? WeavyAppearance.parseColor(rawValue)
+        : (/^#[0-9a-f]{6}$/i.test(String(rawValue || '').trim()) ? String(rawValue).trim().toLowerCase() : null);
+      return parsed ? { valid: true, value: parsed } : { valid: false, reason: 'invalid color' };
+    }
+    if (BOOLEAN_SETTINGS.has(key)) {
+      if (typeof rawValue !== 'boolean') return { valid: false, reason: 'expected boolean' };
+      return { valid: true, value: rawValue };
+    }
+    if (Object.hasOwn(ENUM_SETTINGS, key)) {
+      const str = typeof rawValue === 'string' ? rawValue : String(rawValue ?? '');
+      return ENUM_SETTINGS[key].includes(str) ? { valid: true, value: str } : { valid: false, reason: 'unsupported choice' };
+    }
+    if (key === 'maxVersions') {
+      if (rawValue === '' || rawValue == null || typeof rawValue === 'boolean') return { valid: false, reason: 'invalid count' };
+      const num = Number(rawValue);
+      return Number.isFinite(num) && num >= 0 ? { valid: true, value: Math.round(num) } : { valid: false, reason: 'must be >= 0' };
+    }
+    if (key === 'defaultDockHorizontalOffset' || key === 'defaultDockVerticalOffset') {
+      if (rawValue === '' || rawValue == null || typeof rawValue === 'boolean') return { valid: false, reason: 'invalid offset' };
+      const num = Number(rawValue);
+      return Number.isFinite(num) ? { valid: true, value: num } : { valid: false, reason: 'invalid number' };
+    }
+    if (key === 'dockMaxWidth') {
+      if (rawValue === '' || rawValue == null || typeof rawValue === 'boolean') return { valid: false, reason: 'invalid width' };
+      const num = Number(rawValue);
+      return Number.isFinite(num) && num >= DOCK_MAX_WIDTH_SPEC.min ? { valid: true, value: num } : { valid: false, reason: `must be >= ${DOCK_MAX_WIDTH_SPEC.min}` };
+    }
+    const spec = globalThis.WeavyAppearance?.FIELD_SPECS?.[key];
+    if (spec) {
+      if (rawValue === '' || rawValue == null || typeof rawValue === 'boolean') return { valid: false, reason: 'invalid number' };
+      const num = Number(rawValue);
+      if (!Number.isFinite(num)) return { valid: false, reason: 'invalid number' };
+      if (num < spec.min || num > spec.max) {
+        const rangeLabel = Number.isFinite(spec.max) ? `${spec.min}..${spec.max}` : `>= ${spec.min}`;
+        return { valid: false, reason: `must be ${rangeLabel}` };
+      }
+      return { valid: true, value: num };
+    }
+    return { valid: false, reason: 'unsupported' };
+  }
+
+  function createSnapshot({ settings: current = {}, scope = 'appearance', saveState = 'saved' } = {}) {
+    const cleanScope = scope === 'settings' ? 'settings' : 'appearance';
+    const allowed = cleanScope === 'appearance' ? APPEARANCE_KEYS : PORTABLE_SETTINGS_KEYS;
+    const normalized = globalThis.WeavyAppearance ? WeavyAppearance.normalize({ ...settings, ...current }) : { ...settings, ...current };
+    const values = {};
+    const units = {};
+    for (const key of allowed) {
+      const check = sanitizeSettingEntry(key, normalized[key]);
+      values[key] = check.valid ? check.value : settings[key];
+      if (Object.hasOwn(SETTING_UNITS, key)) units[key] = SETTING_UNITS[key];
+    }
+    return {
+      schemaVersion: 1,
+      product: 'WeavyClips',
+      scope: cleanScope,
+      saveState: saveState === 'pending' ? 'pending' : 'saved',
+      units,
+      values
+    };
+  }
+
+  function parseSnapshot(rawInput) {
+    let parsed = rawInput;
+    if (typeof rawInput === 'string') {
+      const trimmed = rawInput.trim();
+      if (!trimmed) throw new Error('Paste a JSON snapshot first');
+      try { parsed = JSON.parse(trimmed); } catch { throw new Error('Invalid JSON syntax'); }
+    }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new Error('Snapshot must be a JSON object');
+    }
+
+    let candidateValues = parsed;
+    let detectedScope = 'auto';
+    if (Object.hasOwn(parsed, 'values')) {
+      if (parsed.product != null && parsed.product !== 'WeavyClips') {
+        throw new Error(`Unsupported product "${String(parsed.product)}"`);
+      }
+      if (parsed.schemaVersion != null && (!Number.isInteger(parsed.schemaVersion) || parsed.schemaVersion < 1 || parsed.schemaVersion > 3)) {
+        throw new Error('Unsupported snapshot schema version');
+      }
+      if (!parsed.values || typeof parsed.values !== 'object' || Array.isArray(parsed.values)) {
+        throw new Error('Snapshot "values" must be an object');
+      }
+      if (parsed.units != null) {
+        if (typeof parsed.units !== 'object' || Array.isArray(parsed.units)) throw new Error('Snapshot "units" must be an object');
+        for (const [k, u] of Object.entries(parsed.units)) {
+          if (Object.hasOwn(ALLOWED_UNITS, k) && !ALLOWED_UNITS[k].includes(String(u))) {
+            throw new Error(`Incompatible unit "${String(u)}" for ${k}`);
+          }
+        }
+      }
+      candidateValues = parsed.values;
+      if (parsed.scope === 'appearance' || parsed.scope === 'settings') detectedScope = parsed.scope;
+    } else if (parsed.settings && typeof parsed.settings === 'object' && !Array.isArray(parsed.settings)) {
+      candidateValues = parsed.settings;
+    }
+
+    const values = {};
+    const appliedKeys = [];
+    const ignoredKeys = [];
+    const invalidFields = [];
+    for (const [key, rawValue] of Object.entries(candidateValues)) {
+      if (!PORTABLE_SETTINGS_KEYS.includes(key)) {
+        if (!POSITION_COORDS.has(key)) ignoredKeys.push(key);
+        continue;
+      }
+      const res = sanitizeSettingEntry(key, rawValue);
+      if (res.valid) {
+        values[key] = res.value;
+        appliedKeys.push(key);
+      } else {
+        invalidFields.push(`${key} (${res.reason})`);
+      }
+    }
+
+    if (invalidFields.length && !appliedKeys.length) {
+      throw new Error('No valid settings: ' + invalidFields.slice(0, 3).join(', '));
+    }
+    if (!appliedKeys.length) {
+      throw new Error('No recognized Weavy Clips settings found');
+    }
+    if (detectedScope === 'auto') {
+      detectedScope = appliedKeys.every(k => APPEARANCE_KEYS.includes(k)) ? 'appearance' : 'settings';
+    }
+    return { scope: detectedScope, values, appliedKeys, ignoredKeys, invalidFields };
+  }
+
+  function buildDefaultBackup(customSettings = {}) {
+    const clean = { ...settings };
+    for (const key of PORTABLE_SETTINGS_KEYS) {
+      if (Object.hasOwn(customSettings, key)) {
+        const res = sanitizeSettingEntry(key, customSettings[key]);
+        if (res.valid) clean[key] = res.value;
+      }
+    }
+    clean.settingsSchemaVersion = 8;
+    return {
+      schemaVersion: 3,
+      clips: [],
+      settings: clean,
+      appearancePresets: []
+    };
+  }
+
+  globalThis.WeavyDefaults = {
+    settings, migrateSettings, resolveMaxVersions,
+    APPEARANCE_KEYS, PORTABLE_SETTINGS_KEYS, DOCK_MAX_WIDTH_SPEC, SETTING_UNITS,
+    sanitizeSettingEntry, createSnapshot, parseSnapshot, buildDefaultBackup
+  };
 })();

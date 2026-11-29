@@ -3,8 +3,10 @@
   async function exportFile({before=async()=>true,report=()=>{}}={}){
     try{
       if(!await before())throw Error('Save pending changes before exporting');
-      const data=await chrome.storage.local.get(['clips','settings','appearancePresets']);
-      const blob=new Blob([JSON.stringify({schemaVersion:3,clips:data.clips||[],settings:data.settings||{},appearancePresets:data.appearancePresets||[],exportedAt:Date.now()},null,2)],{type:'application/json'});
+      const data=await chrome.storage.local.get(['clips','settings','appearancePresets','customDefaults']);
+      const payload={schemaVersion:3,clips:data.clips||[],settings:data.settings||{},appearancePresets:data.appearancePresets||[],exportedAt:Date.now()};
+      if(data.customDefaults&&typeof data.customDefaults==='object'&&Object.keys(data.customDefaults).length)payload.customDefaults=data.customDefaults;
+      const blob=new Blob([JSON.stringify(payload,null,2)],{type:'application/json'});
       const a=document.createElement('a'),url=URL.createObjectURL(blob);a.href=url;a.download=`weavy-clips-v2-backup-${new Date().toISOString().slice(0,10)}.json`;a.hidden=true;a.addEventListener('click',event=>event.stopPropagation());document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);report('Backup exported');return true;
     }catch(error){report('Export failed: '+error.message);return false;}
   }

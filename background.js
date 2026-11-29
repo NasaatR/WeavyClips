@@ -271,7 +271,7 @@ function importBackup(data){
   const write=storageWriteQueue.then(async()=>{
     if(data==null){const response=await fetch(chrome.runtime.getURL('default-backup.json'));if(!response.ok)throw new Error('Could not load bundled defaults');data=await response.json();}
     const backup=WeavyClips.validateBackup(data);
-    const stored=await chrome.storage.local.get(['clips','clipsRevision','settings','appearancePresets']);
+    const stored=await chrome.storage.local.get(['clips','clipsRevision','settings','appearancePresets','customDefaults']);
     const clips=stored.clips||[],ids=new Set(clips.map(c=>c.id)),incoming=backup.clips.filter(c=>!ids.has(c.id));
     const maxOrder=clips.reduce((n,c)=>Math.max(n,Number(c.sortOrder)||0),-1);
     incoming.forEach((c,i)=>c.sortOrder=maxOrder+i+1);
@@ -279,7 +279,11 @@ function importBackup(data){
     if(settings)settings._revision=(Number(stored.settings?._revision)||0)+1;
     const presets=WeavyAppearance.sanitizePresets(stored.appearancePresets),presetIds=new Set(presets.map(p=>p.id));
     presets.push(...WeavyAppearance.sanitizePresets(backup.appearancePresets).filter(p=>!presetIds.has(p.id)));
-    await chrome.storage.local.set({clips:[...clips,...incoming],clipsRevision:(Number(stored.clipsRevision)||0)+1,settings,appearancePresets:presets});
+    const nextStore={clips:[...clips,...incoming],clipsRevision:(Number(stored.clipsRevision)||0)+1,settings,appearancePresets:presets};
+    if(backup.customDefaults&&typeof backup.customDefaults==='object'&&!Array.isArray(backup.customDefaults)){
+      try{nextStore.customDefaults={...(stored.customDefaults||{}),...WeavyDefaults.parseSnapshot({values:backup.customDefaults}).values};}catch{}
+    }
+    await chrome.storage.local.set(nextStore);
     await configureOptions(settings?.settingsOpenMode);
     return {added:incoming.length,skipped:backup.clips.length-incoming.length};
   });
@@ -298,6 +302,29 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.action === 'patchSettings' && sender.id === chrome.runtime.id) {
     patchSettings(msg.patch || {}).then(revision => sendResponse({success:true,revision}))
       .catch(error => sendResponse({success:false,error:error.message}));
+    return true;
+  }
+  if (msg.action === 'setCustomDefaults' && sender.id === chrome.runtime.id) {
+    const write = storageWriteQueue.then(async () => {
+      const parsed = WeavyDefaults.parseSnapshot({ values: msg.values || {} });
+      const stored = await chrome.storage.local.get('customDefaults');
+      const next = { ...(stored.customDefaults || {}), ...parsed.values };
+      await chrome.storage.local.set({ customDefaults: next });
+      return next;
+    });
+    storageWriteQueue = write.catch(() => {});
+    write.then(customDefaults => sendResponse({ success: true, customDefaults }))
+      .catch(error => sendResponse({ success: false, error: error.message }));
+    return true;
+  }
+  if (msg.action === 'clearCustomDefaults' && sender.id === chrome.runtime.id) {
+    const write = storageWriteQueue.then(async () => {
+      if (typeof chrome.storage.local.remove === 'function') await chrome.storage.local.remove('customDefaults');
+      else await chrome.storage.local.set({ customDefaults: null });
+    });
+    storageWriteQueue = write.catch(() => {});
+    write.then(() => sendResponse({ success: true }))
+      .catch(error => sendResponse({ success: false, error: error.message }));
     return true;
   }
 

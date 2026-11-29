@@ -66,15 +66,16 @@
     if(reducedMotion())return;
     root?.querySelectorAll(selector).forEach(el=>{const old=before.get(el.dataset.clipId);if(!old)return;const next=el.getBoundingClientRect();const x=old.left-next.left,y=old.top-next.top;if((x||y)&&el.animate)el.animate([{transform:`translate(${x}px,${y}px)`},{transform:'translate(0,0)'}],{duration:150,easing:'ease-out'});});
   }
-  function palette({clips,onChoose}) {
+  function palette({clips,onChoose,onCopy}) {
     document.getElementById('wc-command-palette')?.remove();
     const previous=document.activeElement;
     const dialog=document.createElement('dialog');dialog.id='wc-command-palette';dialog.setAttribute('aria-label','Quick clip search');
-    dialog.innerHTML='<div class="wc-palette-head"><input id="wc-command-query" type="search" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="true" aria-controls="wc-command-results" aria-label="Search clips" placeholder="Search clips…"><button type="button" aria-label="Close search">×</button></div><div id="wc-command-results" class="wc-palette-results" role="listbox" aria-label="Matching clips"></div><div class="wc-palette-help">↑ ↓ choose · Enter use · Esc close</div>';
+    const helpText=onCopy?'↑ ↓ choose · Enter paste · Shift+Enter copy · Esc close':'↑ ↓ choose · Enter copy · Esc close';
+    dialog.innerHTML=`<div class="wc-palette-head"><input id="wc-command-query" type="search" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="true" aria-controls="wc-command-results" aria-label="Search clips" placeholder="Search clips…"><button type="button" aria-label="Close search">×</button></div><div id="wc-command-results" class="wc-palette-results" role="listbox" aria-label="Matching clips"></div><div class="wc-palette-help"><span>${helpText}</span><kbd>Alt K</kbd></div>`;
     document.body.appendChild(dialog);const input=dialog.querySelector('input'),results=dialog.querySelector('.wc-palette-results');
     let matches=[],selected=0;
     function close(){if(dialog.open)dialog.close();dialog.remove();previous?.focus?.({preventScroll:true});}
-    function choose(index){const item=matches[index];if(!item)return;close();onChoose(item);}
+    function choose(index,copyOnly=false){const item=matches[index];if(!item)return;close();if(copyOnly&&onCopy)onCopy(item);else onChoose(item);}
     function select(){
       const options=results.children;let active=null;
       for(let i=0;i<options.length;i++){
@@ -84,13 +85,14 @@
       }
       if(active){input.setAttribute('aria-activedescendant',active.id);active.scrollIntoView({block:'nearest'});}else input.removeAttribute('aria-activedescendant');
     }
+    const typeLabel=t=>t==='json'?'JSON':t==='image'?'Image':'Text';
     function render(){matches=searchClips(clips(),input.value,60);selected=Math.min(selected,Math.max(0,matches.length-1));
-      results.innerHTML=matches.map((c,i)=>`<button type="button" tabindex="-1" id="wc-command-option-${i}" role="option" aria-selected="${i===selected}" data-index="${i}"><span class="wc-glyph">${escape(c.icon||'📦')}</span><span>${escape(c.name)}<small>${escape(c.group||c.type)}</small></span></button>`).join('')||'<p class="wc-palette-empty">No matching clips.</p>';
+      results.innerHTML=matches.map((c,i)=>{const meta=c.group?`${c.group} · ${typeLabel(c.type)}`:typeLabel(c.type);return `<button type="button" tabindex="-1" id="wc-command-option-${i}" role="option" aria-selected="${i===selected}" data-index="${i}"><span class="wc-glyph">${escape(c.icon||'📦')}</span><span>${escape(c.name)}<small>${escape(meta)}</small></span></button>`;}).join('')||'<p class="wc-palette-empty">No matching clips.</p>';
       select();
     }
-    results.addEventListener('click',e=>{const btn=e.target.closest('button[data-index]');if(btn)choose(Number(btn.dataset.index));});
+    results.addEventListener('click',e=>{const btn=e.target.closest('button[data-index]');if(btn)choose(Number(btn.dataset.index),e.shiftKey);});
     input.oninput=()=>{selected=0;render()};
-    input.addEventListener('keydown',e=>{if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();selected=Math.max(0,Math.min(matches.length-1,selected+(e.key==='ArrowDown'?1:-1)));select()}else if(e.key==='Enter'){e.preventDefault();choose(selected)}});
+    input.addEventListener('keydown',e=>{if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();selected=Math.max(0,Math.min(matches.length-1,selected+(e.key==='ArrowDown'?1:-1)));select()}else if(e.key==='Enter'){e.preventDefault();choose(selected,e.shiftKey)}});
     dialog.addEventListener('cancel',e=>{e.preventDefault();close()});dialog.querySelector('.wc-palette-head button').onclick=close;
     dialog.addEventListener('click',e=>{if(e.target===dialog)close()});dialog.showModal();render();input.focus();return dialog;
   }

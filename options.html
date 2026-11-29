@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
   <title>Weavy Clips - Settings</title>
   <link rel="stylesheet" href="options.css">
   <link rel="stylesheet" href="appearance.css">
@@ -11,101 +12,491 @@
 <body>
   <div class="container">
     <div class="settings-topbar">
-      <header class="compact-header"><span class="product-label">Weavy Clips <span data-version=""></span></span><div class="header-actions"><a class="help-link" href="help.html" target="_blank" rel="noopener">Help</a><button aria-label="Search clips (Alt+K)" id="quick-find-btn" class="btn-ghost" title="Search clips (Alt+K)">Search clips <kbd>Alt K</kbd></button></div><div class="save-status"><span id="settings-save-status" data-state="saved" role="status" aria-live="polite">All changes saved</span><span id="clips-save-status" role="status" aria-live="polite" hidden></span><button id="retry-clips-btn" class="btn-ghost" hidden>Retry clip save</button></div></header>
+      <header class="compact-header">
+        <span class="product-label">Weavy Clips <span data-version=""></span></span>
+        <div class="header-actions">
+          <a class="help-link" href="help.html" target="_blank" rel="noopener">Help</a>
+          <button type="button" aria-label="Search clips (Alt+K)" id="quick-find-btn" class="btn-ghost" title="Search clips (Alt+K)">Search clips <kbd>Alt K</kbd></button>
+        </div>
+        <div class="save-status">
+          <span id="settings-save-status" data-state="saved" role="status" aria-live="polite">All changes saved</span>
+          <button type="button" id="retry-settings-btn" class="btn-ghost" hidden>Retry save</button>
+          <span id="clips-save-status" role="status" aria-live="polite" hidden></span>
+          <button type="button" id="retry-clips-btn" class="btn-ghost" hidden>Retry clip save</button>
+        </div>
+      </header>
       <nav id="settings-nav" aria-label="Settings sections"></nav>
     </div>
 
+    <section id="backup-section">
+      <div class="section-head">
+        <h2>Backup</h2>
+        <div class="head-actions">
+          <span id="custom-defaults-badge" class="status-pill" hidden>Custom defaults</span>
+          <button type="button" id="copy-settings-btn" class="btn-ghost" title="Copy portable settings JSON snapshot">Copy settings</button>
+          <button type="button" id="paste-settings-btn" class="btn-ghost" title="Paste settings JSON snapshot or promote defaults">Paste settings…</button>
+        </div>
+      </div>
+      <p class="section-help">Export a copy, import a backup, or apply the defaults bundled with this build. Existing clips are kept.</p>
+      <div class="backup-actions">
+        <div class="backup-action">
+          <div><strong>Export backup</strong><small>Download clips, history and settings.</small></div>
+          <button type="button" id="export-btn" class="btn-secondary">Export JSON</button>
+        </div>
+        <div class="backup-action">
+          <div><strong>Import backup</strong><small>Merge a JSON backup with this library.</small></div>
+          <button type="button" id="import-btn" class="btn-secondary">Import JSON</button>
+        </div>
+      </div>
+      <input type="file" id="import-file" accept=".json" hidden>
+      <div class="backup-secondary">
+        <div class="field settings-open-field">
+          <span id="settings-open-mode-label">Open settings in</span>
+          <div id="settings-open-mode" class="segmented" role="radiogroup" aria-labelledby="settings-open-mode-label">
+            <label class="seg-option"><input type="radio" name="settings-open-mode" value="tab" checked><span>New tab (default)</span></label>
+            <label class="seg-option"><input type="radio" name="settings-open-mode" value="sidePanel"><span>Chrome side panel</span></label>
+          </div>
+        </div>
+      </div>
+      <details open class="danger-zone">
+        <summary>Restore defaults &amp; clear data</summary>
+        <p>Applying defaults keeps existing clips. Promoting settings saves custom local defaults for reset actions. Clearing deletes all clips; export a backup first.</p>
+        <div class="button-row">
+          <button type="button" id="apply-defaults-btn" class="btn-secondary">↺ Apply bundled defaults</button>
+          <button type="button" id="promote-current-defaults-btn" class="btn-secondary">Save current as local defaults</button>
+          <button type="button" id="download-default-backup-btn" class="btn-ghost">Export default-backup.json</button>
+          <button type="button" id="restore-factory-defaults-btn" class="btn-ghost" hidden>Restore factory defaults</button>
+          <button type="button" id="clear-btn" class="btn-danger">Clear All Clips</button>
+        </div>
+      </details>
+    </section>
 
-
-    <section id="backup-section"><h2>Backup</h2><p class="section-help">Export a copy, import a backup, or apply the defaults bundled with this build. Existing clips are kept.</p><div class="backup-actions"><div class="backup-action"><div><strong>Export backup</strong><small>Download clips, history and settings.</small></div><button id="export-btn" class="btn-secondary">📤 Export JSON</button></div><div class="backup-action"><div><strong>Import backup</strong><small>Merge a JSON backup with this library.</small></div><button id="import-btn" class="btn-secondary">📥 Import JSON</button></div></div><input type="file" id="import-file" accept=".json" hidden><div class="backup-secondary"><label class="field settings-open-field"><span>Open settings in</span><select id="settings-open-mode"><option value="tab">New tab (default)</option><option value="sidePanel">Chrome side panel</option></select></label></div><details open class="danger-zone"><summary>Restore defaults &amp; clear data</summary><p>Applying defaults keeps existing clips. Clearing deletes all clips; export a backup first.</p><div class="button-row"><button id="apply-defaults-btn" class="btn-secondary">↺ Apply bundled defaults</button><button id="clear-btn" class="btn-danger">🗑️ Clear All Clips</button></div></details></section>
-
-    <section id="appearance-section"><div class="section-head">
+    <section id="appearance-section">
+      <div class="section-head">
         <h2>Appearance</h2>
-        <button id="reset-appearance-btn" class="btn-ghost">↺ Reset appearance</button>
-      </div><p class="section-help">Dock and button styling. Changes apply to open Weavy tabs automatically.</p><div class="preview-stage" aria-label="Live dock preview on the settings page background"><span class="preview-note">Your dock · updates instantly</span>
+        <div class="head-actions">
+          <button type="button" id="copy-appearance-btn" class="btn-ghost" title="Copy dock &amp; page appearance JSON snapshot">Copy appearance</button>
+          <button type="button" id="paste-appearance-btn" class="btn-ghost" title="Paste appearance JSON snapshot">Paste…</button>
+          <button type="button" id="reset-appearance-btn" class="btn-ghost">↺ Reset appearance</button>
+        </div>
+      </div>
+      <p class="section-help">Dock and button styling. Changes apply to open Weavy tabs automatically. Double-click any slider to reset.</p>
+      <div class="preview-stage" aria-label="Live dock preview on the settings page background">
+        <span class="preview-note">Your dock · updates instantly</span>
         <span class="preview-caption">LIVE PREVIEW</span>
-        <div id="dock-preview-box" class="dock-preview-box"><span aria-hidden="true">⠿</span><button data-wc-role="save" aria-label="Preview save"><span class="wc-glyph">💾</span></button><button aria-label="Preview settings"><span class="wc-glyph">⚙️</span></button><button aria-label="Preview library"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M5 6h14M5 12h14M5 18h14" /></svg></button><button aria-label="Preview clip"><span class="wc-glyph">📦</span></button><button aria-label="Preview clip"><span class="wc-glyph">⚡</span></button></div>
-      </div><div class="preset-controls">
-        <div class="preset-chooser"><label class="field"><span>Appearance preset</span><select id="appearance-preset" aria-label="Appearance preset"></select></label><button id="preset-apply" class="btn-secondary">Apply</button></div>
-        <details open class="preset-details"><summary>Manage my presets</summary><div class="preset-editor"><input id="preset-name" maxlength="60" placeholder="Name your preset" aria-label="Preset name"><div class="button-row"><button id="preset-create" class="btn-secondary">＋ Save new</button><button id="preset-update" class="btn-secondary">Update</button><button id="preset-delete" class="btn-ghost">Delete</button></div></div></details>
+        <div id="dock-preview-box" class="dock-preview-box">
+          <span aria-hidden="true">⠿</span>
+          <button type="button" data-wc-role="save" aria-label="Preview save"><span class="wc-glyph">💾</span></button>
+          <button type="button" aria-label="Preview settings"><span class="wc-glyph">⚙️</span></button>
+          <button type="button" aria-label="Preview library"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M5 6h14M5 12h14M5 18h14" /></svg></button>
+          <button type="button" aria-label="Preview clip"><span class="wc-glyph">📦</span></button>
+          <button type="button" aria-label="Preview clip"><span class="wc-glyph">⚡</span></button>
+        </div>
+      </div>
+      <div class="preset-controls">
+        <div class="preset-chooser">
+          <div class="field">
+            <div class="field-label-row">
+              <label for="appearance-preset">Appearance preset</label>
+              <span id="preset-modified-badge" class="status-pill" hidden>Custom</span>
+            </div>
+            <select id="appearance-preset" aria-label="Appearance preset"></select>
+          </div>
+          <button type="button" id="preset-apply" class="btn-secondary">Apply</button>
+        </div>
+        <details open class="preset-details">
+          <summary>Manage my presets</summary>
+          <div class="preset-editor">
+            <input id="preset-name" maxlength="60" placeholder="Name your preset" aria-label="Preset name">
+            <div class="button-row">
+              <button type="button" id="preset-create" class="btn-secondary">＋ Save new</button>
+              <button type="button" id="preset-update" class="btn-secondary">Update</button>
+              <button type="button" id="preset-delete" class="btn-ghost">Delete</button>
+            </div>
+          </div>
+        </details>
         <small id="preset-status" role="status">Presets include dock and settings-page colors.</small>
-      </div><div class="appearance-groups"><div class="control-group"><div class="group-heading"><h3>Shape &amp; color</h3><p>The dock and its buttons.</p></div><div class="settings-grid"><label class="field"><span>Accent color</span><div class="color-row"><input type="color" id="accent-color"><code id="accent-color-value"></code></div></label><label class="field"><span>Background color</span><div class="color-row"><input type="color" id="bg-color"><code id="bg-color-value"></code></div></label></div><div class="settings-grid three"><label class="field"><span>Corner radius</span><div class="range-row"><input type="range" id="border-radius" min="0" max="24" step="1"><code id="border-radius-value"></code></div></label><label class="field"><span>Dock button size</span><select id="dock-button-size"><option value="30">Small · 30 px</option><option value="36">Default · 36 px</option><option value="42">Large · 42 px</option></select></label><label class="field"><span>Accent usage</span><select id="accent-mode"><option value="minimal">Minimal</option><option value="normal">Normal</option><option value="strong">Strong</option></select></label></div></div><div class="control-group"><div class="group-heading"><h3>Transparency &amp; blur</h3><p>Reveal content behind the dock.</p></div><div class="settings-grid"><label class="field"><span>Background opacity</span><div class="range-row"><input type="range" id="dock-opacity" min="0" max="100" step="1"><code id="dock-opacity-value"></code></div></label><label class="field"><span>Backdrop blur</span><div class="range-row"><input type="range" id="dock-blur" min="0" max="24" step="1"><code id="dock-blur-value"></code></div></label></div><p class="appearance-help" id="blur-help">Blur softens content behind the dock. Lower background opacity to reveal it.</p></div><div class="control-group"><div class="group-heading"><h3>Shadow</h3><p>Strength, softness and direction.</p></div><div class="settings-grid"><label class="field"><span>Shadow strength</span><div class="range-row"><input type="range" id="dock-shadow" min="0" max="48" step="1"><code id="dock-shadow-value"></code></div></label><label class="field"><span>Shadow softness</span><div class="range-row"><input type="range" id="dock-shadow-softness" min="0" max="80" step="1"><code id="dock-shadow-softness-value"></code></div></label></div><div class="settings-grid"><label class="field"><span>Shadow direction</span><div class="range-row"><input type="range" id="dock-shadow-direction" min="0" max="360" step="1"><code id="dock-shadow-direction-value"></code></div><small>0° right · 90° down · 180° left · 270° up</small></label><label class="field"><span>Shadow distance</span><div class="range-row"><input type="range" id="dock-shadow-distance" min="0" max="40" step="0.25"><code id="dock-shadow-distance-value"></code></div></label></div></div><div class="control-group"><div class="group-heading"><h3>Outline</h3><p>Set thickness to zero to remove it.</p></div><div class="settings-grid three"><label class="field"><span>Outline thickness</span><div class="range-row"><input type="range" id="dock-border-width" min="0" max="6" step="0.5"><code id="dock-border-width-value"></code></div></label><label class="field"><span>Outline color</span><div class="color-row"><input type="color" id="dock-border-color"><code id="dock-border-color-value"></code></div></label><label class="field"><span>Outline opacity</span><div class="range-row"><input type="range" id="dock-border-opacity" min="0" max="100" step="1"><code id="dock-border-opacity-value"></code></div></label></div></div></div></section>
+      </div>
+      <div class="appearance-groups">
+        <div class="control-group">
+          <div class="group-heading"><h3>Shape &amp; color</h3><p>The dock and its buttons.</p></div>
+          <div class="settings-grid">
+            <div class="field" data-color-field="accentColor">
+              <label for="accent-color">Accent color</label>
+              <div class="color-row">
+                <button type="button" class="color-swatch-btn" data-color-trigger="accentColor" aria-label="Pick Accent color" aria-expanded="false" title="Open color picker"></button>
+                <input type="text" id="accent-color" class="color-hex-input" spellcheck="false" autocomplete="off" aria-label="Accent color value">
+                <button type="button" class="field-reset-btn" data-reset-key="accentColor" aria-label="Reset Accent color" title="Reset Accent color">↺</button>
+              </div>
+            </div>
+            <div class="field" data-color-field="bgColor">
+              <label for="bg-color">Background color</label>
+              <div class="color-row">
+                <button type="button" class="color-swatch-btn" data-color-trigger="bgColor" aria-label="Pick Background color" aria-expanded="false" title="Open color picker"></button>
+                <input type="text" id="bg-color" class="color-hex-input" spellcheck="false" autocomplete="off" aria-label="Background color value">
+                <button type="button" class="field-reset-btn" data-reset-key="bgColor" aria-label="Reset Background color" title="Reset Background color">↺</button>
+              </div>
+            </div>
+          </div>
+          <div class="settings-grid top-gap">
+            <div class="field" data-slider-field="borderRadius">
+              <div class="field-label-row">
+                <label for="border-radius">Corner radius</label>
+                <span class="extended-badge" id="border-radius-extended" hidden>Extended</span>
+              </div>
+              <div class="range-row">
+                <input type="range" id="border-radius" min="0" max="24" step="1" title="Double-click slider to reset to default">
+                <div class="number-unit compact-unit"><input type="number" id="border-radius-num" min="0" step="1" aria-label="Corner radius in px"><span>px</span></div>
+                <button type="button" class="field-reset-btn" data-reset-key="borderRadius" aria-label="Reset Corner radius" title="Reset Corner radius">↺</button>
+              </div>
+            </div>
+            <div class="field">
+              <span id="dock-button-size-label">Dock button size</span>
+              <div id="dock-button-size" class="segmented" role="radiogroup" aria-labelledby="dock-button-size-label">
+                <label class="seg-option"><input type="radio" name="dock-button-size" value="30"><span>30 px</span></label>
+                <label class="seg-option"><input type="radio" name="dock-button-size" value="36" checked><span>36 px</span></label>
+                <label class="seg-option"><input type="radio" name="dock-button-size" value="42"><span>42 px</span></label>
+              </div>
+            </div>
+          </div>
+          <div class="settings-grid one top-gap">
+            <div class="field">
+              <span id="accent-mode-label">Accent usage</span>
+              <div id="accent-mode" class="segmented" role="radiogroup" aria-labelledby="accent-mode-label">
+                <label class="seg-option"><input type="radio" name="accent-mode" value="minimal"><span>Minimal</span></label>
+                <label class="seg-option"><input type="radio" name="accent-mode" value="normal" checked><span>Normal</span></label>
+                <label class="seg-option"><input type="radio" name="accent-mode" value="strong"><span>Strong</span></label>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="control-group">
+          <div class="group-heading"><h3>Transparency &amp; blur</h3><p>Reveal content behind the dock.</p></div>
+          <div class="settings-grid">
+            <div class="field" data-slider-field="dockOpacity">
+              <div class="field-label-row">
+                <label for="dock-opacity">Background opacity</label>
+              </div>
+              <div class="range-row">
+                <input type="range" id="dock-opacity" min="0" max="100" step="1" title="Double-click slider to reset to default">
+                <div class="number-unit compact-unit"><input type="number" id="dock-opacity-num" min="0" max="100" step="1" aria-label="Background opacity in percent"><span>%</span></div>
+                <button type="button" class="field-reset-btn" data-reset-key="dockOpacity" aria-label="Reset Background opacity" title="Reset Background opacity">↺</button>
+              </div>
+            </div>
+            <div class="field" data-slider-field="dockBlur">
+              <div class="field-label-row">
+                <label for="dock-blur">Backdrop blur</label>
+                <span class="extended-badge" id="dock-blur-extended" hidden>Extended</span>
+              </div>
+              <div class="range-row">
+                <input type="range" id="dock-blur" min="0" max="24" step="1" title="Double-click slider to reset to default">
+                <div class="number-unit compact-unit"><input type="number" id="dock-blur-num" min="0" step="1" aria-label="Backdrop blur in px"><span>px</span></div>
+                <button type="button" class="field-reset-btn" data-reset-key="dockBlur" aria-label="Reset Backdrop blur" title="Reset Backdrop blur">↺</button>
+              </div>
+            </div>
+          </div>
+          <p class="appearance-help" id="blur-help">Blur softens content behind the dock. Lower background opacity to reveal it.</p>
+        </div>
+
+        <div class="control-group">
+          <div class="group-heading"><h3>Shadow</h3><p>Strength, softness and direction.</p></div>
+          <div class="settings-grid">
+            <div class="field" data-slider-field="dockShadow">
+              <div class="field-label-row">
+                <label for="dock-shadow">Shadow strength</label>
+              </div>
+              <div class="range-row">
+                <input type="range" id="dock-shadow" min="0" max="48" step="1" title="Double-click slider to reset to default">
+                <div class="number-unit compact-unit"><input type="number" id="dock-shadow-num" min="0" max="100" step="1" aria-label="Shadow strength in percent"><span>%</span></div>
+                <button type="button" class="field-reset-btn" data-reset-key="dockShadow" aria-label="Reset Shadow strength" title="Reset Shadow strength">↺</button>
+              </div>
+            </div>
+            <div class="field" data-slider-field="dockShadowSoftness">
+              <div class="field-label-row">
+                <label for="dock-shadow-softness">Shadow softness</label>
+                <span class="extended-badge" id="dock-shadow-softness-extended" hidden>Extended</span>
+              </div>
+              <div class="range-row">
+                <input type="range" id="dock-shadow-softness" min="0" max="80" step="1" title="Double-click slider to reset to default">
+                <div class="number-unit compact-unit"><input type="number" id="dock-shadow-softness-num" min="0" step="1" aria-label="Shadow softness in px"><span>px</span></div>
+                <button type="button" class="field-reset-btn" data-reset-key="dockShadowSoftness" aria-label="Reset Shadow softness" title="Reset Shadow softness">↺</button>
+              </div>
+            </div>
+          </div>
+          <div class="settings-grid">
+            <div class="field" data-slider-field="dockShadowDirection">
+              <div class="field-label-row">
+                <label for="dock-shadow-direction">Shadow direction</label>
+                <span class="extended-badge" id="dock-shadow-direction-extended" hidden>Extended</span>
+              </div>
+              <div class="range-row">
+                <input type="range" id="dock-shadow-direction" min="0" max="360" step="1" title="Double-click slider to reset to default">
+                <div class="number-unit compact-unit"><input type="number" id="dock-shadow-direction-num" step="1" aria-label="Shadow direction in degrees"><span>°</span></div>
+                <button type="button" class="field-reset-btn" data-reset-key="dockShadowDirection" aria-label="Reset Shadow direction" title="Reset Shadow direction">↺</button>
+              </div>
+              <small>0° right · 90° down · 180° left · 270° up</small>
+            </div>
+            <div class="field" data-slider-field="dockShadowDistance">
+              <div class="field-label-row">
+                <label for="dock-shadow-distance">Shadow distance</label>
+                <span class="extended-badge" id="dock-shadow-distance-extended" hidden>Extended</span>
+              </div>
+              <div class="range-row">
+                <input type="range" id="dock-shadow-distance" min="0" max="40" step="0.25" title="Double-click slider to reset to default">
+                <div class="number-unit compact-unit"><input type="number" id="dock-shadow-distance-num" min="0" step="0.25" aria-label="Shadow distance in px"><span>px</span></div>
+                <button type="button" class="field-reset-btn" data-reset-key="dockShadowDistance" aria-label="Reset Shadow distance" title="Reset Shadow distance">↺</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="control-group">
+          <div class="group-heading"><h3>Outline</h3><p>Set thickness to zero to remove it.</p></div>
+          <div class="settings-grid">
+            <div class="field" data-slider-field="dockBorderWidth">
+              <div class="field-label-row">
+                <label for="dock-border-width">Outline thickness</label>
+                <span class="extended-badge" id="dock-border-width-extended" hidden>Extended</span>
+              </div>
+              <div class="range-row">
+                <input type="range" id="dock-border-width" min="0" max="6" step="0.5" title="Double-click slider to reset to default">
+                <div class="number-unit compact-unit"><input type="number" id="dock-border-width-num" min="0" step="0.5" aria-label="Outline thickness in px"><span>px</span></div>
+                <button type="button" class="field-reset-btn" data-reset-key="dockBorderWidth" aria-label="Reset Outline thickness" title="Reset Outline thickness">↺</button>
+              </div>
+            </div>
+            <div class="field" data-color-field="dockBorderColor">
+              <label for="dock-border-color">Outline color</label>
+              <div class="color-row">
+                <button type="button" class="color-swatch-btn" data-color-trigger="dockBorderColor" aria-label="Pick Outline color" aria-expanded="false" title="Open color picker"></button>
+                <input type="text" id="dock-border-color" class="color-hex-input" spellcheck="false" autocomplete="off" aria-label="Outline color value">
+                <button type="button" class="field-reset-btn" data-reset-key="dockBorderColor" aria-label="Reset Outline color" title="Reset Outline color">↺</button>
+              </div>
+            </div>
+          </div>
+          <div class="settings-grid one top-gap">
+            <div class="field" data-slider-field="dockBorderOpacity">
+              <div class="field-label-row">
+                <label for="dock-border-opacity">Outline opacity</label>
+              </div>
+              <div class="range-row">
+                <input type="range" id="dock-border-opacity" min="0" max="100" step="1" title="Double-click slider to reset to default">
+                <div class="number-unit compact-unit"><input type="number" id="dock-border-opacity-num" min="0" max="100" step="1" aria-label="Outline opacity in percent"><span>%</span></div>
+                <button type="button" class="field-reset-btn" data-reset-key="dockBorderOpacity" aria-label="Reset Outline opacity" title="Reset Outline opacity">↺</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
 
     <section id="settings-page-appearance">
-      <div class="section-head"><h2>Settings Page</h2><button id="reset-page-appearance-btn" class="btn-ghost">↺ Reset page</button></div>
+      <div class="section-head">
+        <h2>Settings Page</h2>
+        <button type="button" id="reset-page-appearance-btn" class="btn-ghost">↺ Reset page</button>
+      </div>
       <p class="section-help">Independent colors for this page. Your dock keeps its own appearance.</p>
       <div class="settings-grid three control-group">
-        <label class="field"><span>Page background</span><div class="color-row"><input type="color" id="settings-bg-color"><code id="settings-bg-color-value"></code></div></label>
-        <label class="field"><span>Menu / section background</span><div class="color-row"><input type="color" id="settings-panel-color"><code id="settings-panel-color-value"></code></div></label>
-        <label class="field"><span>Controls accent</span><div class="color-row"><input type="color" id="settings-accent-color"><code id="settings-accent-color-value"></code></div></label>
+        <div class="field" data-color-field="settingsBgColor">
+          <label for="settings-bg-color">Page background</label>
+          <div class="color-row">
+            <button type="button" class="color-swatch-btn" data-color-trigger="settingsBgColor" aria-label="Pick Page background color" aria-expanded="false" title="Open color picker"></button>
+            <input type="text" id="settings-bg-color" class="color-hex-input" spellcheck="false" autocomplete="off" aria-label="Page background color value">
+            <button type="button" class="field-reset-btn" data-reset-key="settingsBgColor" aria-label="Reset Page background" title="Reset Page background">↺</button>
+          </div>
+        </div>
+        <div class="field" data-color-field="settingsPanelColor">
+          <label for="settings-panel-color">Menu / section background</label>
+          <div class="color-row">
+            <button type="button" class="color-swatch-btn" data-color-trigger="settingsPanelColor" aria-label="Pick Menu / section background color" aria-expanded="false" title="Open color picker"></button>
+            <input type="text" id="settings-panel-color" class="color-hex-input" spellcheck="false" autocomplete="off" aria-label="Menu / section background color value">
+            <button type="button" class="field-reset-btn" data-reset-key="settingsPanelColor" aria-label="Reset Menu / section background" title="Reset Menu / section background">↺</button>
+          </div>
+        </div>
+        <div class="field" data-color-field="settingsAccentColor">
+          <label for="settings-accent-color">Controls accent</label>
+          <div class="color-row">
+            <button type="button" class="color-swatch-btn" data-color-trigger="settingsAccentColor" aria-label="Pick Controls accent color" aria-expanded="false" title="Open color picker"></button>
+            <input type="text" id="settings-accent-color" class="color-hex-input" spellcheck="false" autocomplete="off" aria-label="Controls accent color value">
+            <button type="button" class="field-reset-btn" data-reset-key="settingsAccentColor" aria-label="Reset Controls accent" title="Reset Controls accent">↺</button>
+          </div>
+        </div>
       </div>
       <div class="settings-grid three top-gap control-group">
-        <label class="toggle-label"><input type="checkbox" id="settings-pattern-enabled"><span class="toggle-slider"></span><span>Background dots<small>Switch off for a plain background.</small></span></label>
-        <label class="field"><span>Pattern spacing</span><div class="range-row"><input type="range" id="settings-pattern-spacing" min="8" max="64" step="1"><code id="settings-pattern-spacing-value"></code></div><small>Smaller spacing = more dots.</small></label>
-        <label class="field"><span>Pattern contrast</span><div class="range-row"><input type="range" id="settings-pattern-opacity" min="0" max="30" step="1"><code id="settings-pattern-opacity-value"></code></div></label>
+        <label class="toggle-label"><input type="checkbox" role="switch" id="settings-pattern-enabled"><span class="toggle-slider"></span><span>Background dots<small>Switch off for a plain background.</small></span></label>
+        <div class="field" data-slider-field="settingsPatternSpacing">
+          <div class="field-label-row">
+            <label for="settings-pattern-spacing">Pattern spacing</label>
+            <span class="extended-badge" id="settings-pattern-spacing-extended" hidden>Extended</span>
+          </div>
+          <div class="range-row">
+            <input type="range" id="settings-pattern-spacing" min="8" max="64" step="1" title="Double-click slider to reset to default">
+            <div class="number-unit compact-unit"><input type="number" id="settings-pattern-spacing-num" min="8" step="1" aria-label="Pattern spacing in px"><span>px</span></div>
+            <button type="button" class="field-reset-btn" data-reset-key="settingsPatternSpacing" aria-label="Reset Pattern spacing" title="Reset Pattern spacing">↺</button>
+          </div>
+          <small>Smaller spacing = more dots.</small>
+        </div>
+        <div class="field" data-slider-field="settingsPatternOpacity">
+          <div class="field-label-row">
+            <label for="settings-pattern-opacity">Pattern contrast</label>
+            <span class="extended-badge" id="settings-pattern-opacity-extended" hidden>Extended</span>
+          </div>
+          <div class="range-row">
+            <input type="range" id="settings-pattern-opacity" min="0" max="30" step="1" title="Double-click slider to reset to default">
+            <div class="number-unit compact-unit"><input type="number" id="settings-pattern-opacity-num" min="0" max="100" step="1" aria-label="Pattern contrast in percent"><span>%</span></div>
+            <button type="button" class="field-reset-btn" data-reset-key="settingsPatternOpacity" aria-label="Reset Pattern contrast" title="Reset Pattern contrast">↺</button>
+          </div>
+        </div>
       </div>
     </section>
 
     <section id="clips-section">
       <div class="section-head">
         <h2>Clips Manager</h2>
-        <input aria-label="Search clips" id="clips-search" class="search-input" type="search" placeholder="Search clips…" autocomplete="off">
+        <div class="head-actions">
+          <button type="button" id="new-clip-btn" class="btn-secondary">＋ New clip</button>
+          <input aria-label="Search clips" id="clips-search" class="search-input" type="search" placeholder="Search clips…" autocomplete="off">
+        </div>
       </div>
-      <p class="section-help">Click a name or icon to edit. Drag a row to reorder; pin clips to show them on the dock.</p><div class="clips-toolbar"><div id="clip-filters" class="clip-filters" aria-label="Filter clips"><button data-filter="all" aria-pressed="true">All</button><button data-filter="pinned" aria-pressed="false">Pinned</button><button data-filter="image" aria-pressed="false">Images</button><button data-filter="text" aria-pressed="false">Text</button><button data-filter="json" aria-pressed="false">JSON</button></div><span id="clips-count" role="status"></span></div>
+      <p class="section-help">Click a name or icon to edit. Use 🔍 to inspect or edit content, ↑/↓ or drag to reorder, and pin clips to show them on the dock.</p>
+      <div class="clips-toolbar">
+        <div class="clips-filter-cluster">
+          <div id="clip-filters" class="clip-filters" aria-label="Filter clips">
+            <button type="button" data-filter="all" aria-pressed="true">All</button>
+            <button type="button" data-filter="pinned" aria-pressed="false">Pinned</button>
+            <button type="button" data-filter="image" aria-pressed="false">Images</button>
+            <button type="button" data-filter="text" aria-pressed="false">Text</button>
+            <button type="button" data-filter="json" aria-pressed="false">JSON</button>
+          </div>
+          <select id="clips-group-filter" class="group-filter-select" aria-label="Filter by group">
+            <option value="all">All groups</option>
+          </select>
+        </div>
+        <span id="clips-count" role="status"></span>
+      </div>
+      <datalist id="wc-group-suggestions"></datalist>
       <div id="clips-list" class="clips-list"></div>
-    <details open class="manager-policies"><summary>Save &amp; history preferences</summary><div class="settings-grid two top-gap">
-        <label class="field"><span>Duplicate save behavior</span><select id="duplicate-behavior"><option value="warn">Warn and do not duplicate</option><option value="allow">Allow duplicates</option><option value="focus_existing">Open existing clip in Library</option></select></label>
-        <label class="field"><span>Keep previous versions</span><select id="max-versions"><option value="10">10</option><option value="25">25</option><option value="50">50</option><option value="100">100</option><option value="0">Unlimited</option></select></label>
-      </div><div class="setting-row manager-preference">
-        <label class="toggle-label"><input type="checkbox" id="show-delete-confirm"><span class="toggle-slider"></span><span>Show delete confirmation dialogs</span></label>
-      </div></details></section>
-
-
+      <details open class="manager-policies">
+        <summary>Save &amp; history preferences</summary>
+        <div class="settings-grid two top-gap">
+          <div class="field">
+            <span id="duplicate-behavior-label">Duplicate save behavior</span>
+            <div id="duplicate-behavior" class="segmented" role="radiogroup" aria-labelledby="duplicate-behavior-label">
+              <label class="seg-option" title="Warn and keep existing clip without duplicating"><input type="radio" name="duplicate-behavior" value="warn" checked><span>Warn &amp; skip</span></label>
+              <label class="seg-option" title="Allow saving duplicate clip content"><input type="radio" name="duplicate-behavior" value="allow"><span>Allow</span></label>
+              <label class="seg-option" title="Open the existing clip in Library"><input type="radio" name="duplicate-behavior" value="focus_existing"><span>Open existing</span></label>
+            </div>
+          </div>
+          <div class="field">
+            <span id="max-versions-label">Keep previous versions</span>
+            <div id="max-versions" class="segmented" role="radiogroup" aria-labelledby="max-versions-label">
+              <label class="seg-option"><input type="radio" name="max-versions" value="10"><span>10</span></label>
+              <label class="seg-option"><input type="radio" name="max-versions" value="25" checked><span>25</span></label>
+              <label class="seg-option"><input type="radio" name="max-versions" value="50"><span>50</span></label>
+              <label class="seg-option"><input type="radio" name="max-versions" value="100"><span>100</span></label>
+              <label class="seg-option"><input type="radio" name="max-versions" value="0"><span>Unlimited</span></label>
+            </div>
+          </div>
+        </div>
+        <div class="setting-row manager-preference">
+          <label class="toggle-label"><input type="checkbox" role="switch" id="show-delete-confirm"><span class="toggle-slider"></span><span>Show delete confirmation dialogs</span></label>
+        </div>
+      </details>
+    </section>
 
     <section id="dock-position-section">
       <h2>Dock Position</h2>
       <p class="section-help">Set the default dock location and reset any open Weavy tab to it, even when that tab is not active.</p>
       <div class="reset-dock-callout">
         <div><strong>Reset Dock Position</strong><small>Move the dock in all open Weavy tabs to the configured default position below.</small></div>
-        <button id="apply-default-dock-btn" class="btn-primary">↺ Reset Dock Position</button>
+        <button type="button" id="apply-default-dock-btn" class="btn-primary">↺ Reset Dock Position</button>
       </div>
-      <div class="position-workspace"><div class="position-config-grid single">
-        <div class="position-card">
-          <h3>Dock default</h3>
-          <div class="settings-grid two">
-            <label class="field"><span>Horizontal anchor</span><select id="default-dock-h-anchor"><option value="left">Left</option><option value="center">Center</option><option value="right">Right</option></select></label>
-            <label class="field"><span>Horizontal offset</span><div class="number-unit"><input id="default-dock-x" type="number" step="1"><span>px</span></div></label>
-            <label class="field"><span>Vertical anchor</span><select id="default-dock-v-anchor"><option value="top">Top</option><option value="center">Center</option><option value="bottom">Bottom</option></select></label>
-            <label class="field"><span>Vertical offset</span><div class="number-unit"><input id="default-dock-y" type="number" step="1"><span>px</span></div></label>
+      <div class="position-workspace">
+        <div class="position-config-grid single">
+          <div class="position-card">
+            <h3>Dock default</h3>
+            <div class="settings-grid two">
+              <div class="field">
+                <span id="default-dock-h-anchor-label">Horizontal anchor</span>
+                <div id="default-dock-h-anchor" class="segmented" role="radiogroup" aria-labelledby="default-dock-h-anchor-label">
+                  <label class="seg-option"><input type="radio" name="default-dock-h-anchor" value="left"><span>Left</span></label>
+                  <label class="seg-option"><input type="radio" name="default-dock-h-anchor" value="center" checked><span>Center</span></label>
+                  <label class="seg-option"><input type="radio" name="default-dock-h-anchor" value="right"><span>Right</span></label>
+                </div>
+              </div>
+              <label class="field"><span>Horizontal offset</span><div class="number-unit"><input id="default-dock-x" type="number" step="1"><span>px</span></div></label>
+              <div class="field">
+                <span id="default-dock-v-anchor-label">Vertical anchor</span>
+                <div id="default-dock-v-anchor" class="segmented" role="radiogroup" aria-labelledby="default-dock-v-anchor-label">
+                  <label class="seg-option"><input type="radio" name="default-dock-v-anchor" value="top"><span>Top</span></label>
+                  <label class="seg-option"><input type="radio" name="default-dock-v-anchor" value="center"><span>Center</span></label>
+                  <label class="seg-option"><input type="radio" name="default-dock-v-anchor" value="bottom" checked><span>Bottom</span></label>
+                </div>
+              </div>
+              <label class="field"><span>Vertical offset</span><div class="number-unit"><input id="default-dock-y" type="number" step="1"><span>px</span></div></label>
+            </div>
+            <small>For edge anchors, positive values are insets. With Center, +X moves right and +Y moves down.</small>
+            <div class="nudge-row">
+              <span>Nudge dock</span>
+              <div class="nudge-controls">
+                <button type="button" class="nudge-btn" data-target="dock" data-dir="left" aria-label="Nudge dock left" title="Nudge left">←</button>
+                <button type="button" class="nudge-btn" data-target="dock" data-dir="up" aria-label="Nudge dock up" title="Nudge up">↑</button>
+                <button type="button" class="nudge-btn" data-target="dock" data-dir="down" aria-label="Nudge dock down" title="Nudge down">↓</button>
+                <button type="button" class="nudge-btn" data-target="dock" data-dir="right" aria-label="Nudge dock right" title="Nudge right">→</button>
+                <div id="dock-nudge-step" class="segmented compact" role="radiogroup" aria-label="Nudge step size">
+                  <label class="seg-option"><input type="radio" name="dock-nudge-step" value="1"><span>1</span></label>
+                  <label class="seg-option"><input type="radio" name="dock-nudge-step" value="5" checked><span>5</span></label>
+                  <label class="seg-option"><input type="radio" name="dock-nudge-step" value="10"><span>10</span></label>
+                  <label class="seg-option"><input type="radio" name="dock-nudge-step" value="25"><span>25 px</span></label>
+                </div>
+              </div>
+            </div>
           </div>
-          <small>For edge anchors, positive values are insets. With Center, +X moves right and +Y moves down.</small>
-          <div class="nudge-row"><span>Nudge dock</span><div><button type="button" class="nudge-btn" data-target="dock" data-dir="left" aria-label="Nudge dock left" title="Nudge left">←</button><button type="button" class="nudge-btn" data-target="dock" data-dir="up" aria-label="Nudge dock up" title="Nudge up">↑</button><button type="button" class="nudge-btn" data-target="dock" data-dir="down" aria-label="Nudge dock down" title="Nudge down">↓</button><button type="button" class="nudge-btn" data-target="dock" data-dir="right" aria-label="Nudge dock right" title="Nudge right">→</button><select id="dock-nudge-step" aria-label="Nudge step size"><option value="1">1 px</option><option value="5" selected>5 px</option><option value="10">10 px</option><option value="25">25 px</option></select></div></div>
         </div>
-      </div><div class="position-overview"><div class="position-preview-label">Position preview</div><div id="position-preview" class="position-preview"><div id="position-preview-dock" class="position-preview-dock">⠿ <span>💾</span><span>⚙️</span><span>≡</span><span>📦</span></div></div><div id="current-dock-position" class="section-help top-gap">Current dock: open Weavy to read position.</div></div></div>
-      
-      
-      
-      <div class="button-row top-gap"><button id="use-current-as-default-btn" class="btn-secondary">Use current dock as default</button><button id="factory-position-btn" class="btn-ghost">Factory values</button></div>
+        <div class="position-overview">
+          <div class="position-preview-label">Position preview</div>
+          <div id="position-preview" class="position-preview">
+            <div id="position-preview-dock" class="position-preview-dock">⠿ <span>💾</span><span>⚙️</span><span>≡</span><span>📦</span></div>
+          </div>
+          <div id="current-dock-position" class="section-help top-gap">Current dock: open Weavy to read position.</div>
+        </div>
+      </div>
+      <div class="button-row top-gap">
+        <button type="button" id="use-current-as-default-btn" class="btn-secondary">Use current dock as default</button>
+        <button type="button" id="factory-position-btn" class="btn-ghost">Factory values</button>
+      </div>
     </section>
-
-
-
-
 
     <section id="dock-behavior-section">
       <h2>Dock Behavior</h2>
-      <div class="setting-row"><label class="toggle-label"><input type="checkbox" id="dock-auto-hide"><span class="toggle-slider"></span><span>Auto-hide dock when idle<small>Leaves a slim handle at the saved position. Hover or focus to reveal.</small></span></label></div>
+      <div class="setting-row"><label class="toggle-label"><input type="checkbox" role="switch" id="dock-auto-hide"><span class="toggle-slider"></span><span>Auto-hide dock when idle<small>Leaves a slim handle at the saved position. Hover or focus to reveal.</small></span></label></div>
       <div class="settings-grid two">
-        <label class="field"><span>Pinned clips overflow</span><select id="dock-overflow-mode"><option value="unlimited">Unlimited width</option><option value="scroll">Max width + horizontal scroll</option></select></label>
-        <label class="field"><span>Maximum dock width</span><div class="number-unit"><input id="dock-max-width" type="number" min="240" max="1800" step="10"><span>px</span></div></label>
+        <div class="field">
+          <span id="dock-overflow-mode-label">Pinned clips overflow</span>
+          <div id="dock-overflow-mode" class="segmented" role="radiogroup" aria-labelledby="dock-overflow-mode-label">
+            <label class="seg-option"><input type="radio" name="dock-overflow-mode" value="unlimited" checked><span>Unlimited width</span></label>
+            <label class="seg-option"><input type="radio" name="dock-overflow-mode" value="scroll"><span>Max width + scroll</span></label>
+          </div>
+        </div>
+        <div class="field" data-slider-field="dockMaxWidth">
+          <div class="field-label-row">
+            <label for="dock-max-width">Maximum dock width</label>
+            <span class="extended-badge" id="dock-max-width-extended" hidden>Extended</span>
+          </div>
+          <div class="range-row">
+            <input type="range" id="dock-max-width" min="240" max="1800" step="10" title="Double-click slider to reset to default">
+            <div class="number-unit compact-unit"><input id="dock-max-width-num" type="number" min="240" step="10" aria-label="Maximum dock width in px"><span>px</span></div>
+            <button type="button" class="field-reset-btn" data-reset-key="dockMaxWidth" aria-label="Reset Maximum dock width" title="Reset Maximum dock width">↺</button>
+          </div>
+        </div>
       </div>
       <div class="settings-grid two top-gap compact">
-        <label class="toggle-label"><input type="checkbox" id="clamp-dock"><span class="toggle-slider"></span><span>Keep dock inside viewport<small>Prevents losing the dock after resize/zoom.</small></span></label>
-        <label class="toggle-label"><input type="checkbox" id="snap-dock"><span class="toggle-slider"></span><span>Snap dock near screen guides<small>Magnetic edges/center while dragging.</small></span></label>
+        <label class="toggle-label"><input type="checkbox" role="switch" id="clamp-dock"><span class="toggle-slider"></span><span>Keep dock inside viewport<small>Prevents losing the dock after resize/zoom.</small></span></label>
+        <label class="toggle-label"><input type="checkbox" role="switch" id="snap-dock"><span class="toggle-slider"></span><span>Snap dock near screen guides<small>Magnetic edges/center while dragging.</small></span></label>
       </div>
       <div class="settings-grid two top-gap compact">
-        <label class="toggle-label"><input type="checkbox" id="per-project-position"><span class="toggle-slider"></span><span>Remember position per Weavy path<small>Useful when projects have different layouts.</small></span></label>
-        <label class="toggle-label"><input type="checkbox" id="show-drag-guides"><span class="toggle-slider"></span><span>Show drag insertion guides<small>Highlights clip reorder targets.</small></span></label>
+        <label class="toggle-label"><input type="checkbox" role="switch" id="per-project-position"><span class="toggle-slider"></span><span>Remember position per Weavy path<small>Useful when projects have different layouts.</small></span></label>
+        <label class="toggle-label"><input type="checkbox" role="switch" id="show-drag-guides"><span class="toggle-slider"></span><span>Show drag insertion guides<small>Highlights clip reorder targets.</small></span></label>
       </div>
     </section>
 
@@ -119,9 +510,8 @@
 
     <section id="clipboard-section">
       <h2>Clipboard &amp; Paste</h2><p class="section-help">Choose how selections are saved and clips are pasted into Weavy.</p>
-      
       <div class="setting-row">
-        <label class="toggle-label"><input type="checkbox" id="capture-selection-before-save"><span class="toggle-slider"></span><span>Copy current Weavy selection before dock Save / Library Update<small>Enabled by default.</small></span></label>
+        <label class="toggle-label"><input type="checkbox" role="switch" id="capture-selection-before-save"><span class="toggle-slider"></span><span>Copy current Weavy selection before dock Save / Library Update<small>Enabled by default.</small></span></label>
       </div>
       <div id="capture-method-setting" class="nested-block control-group">
         <div class="setting-subtitle">Current Save Method</div>
@@ -132,8 +522,8 @@
           <label class="radio-label"><input type="radio" name="capture-selection-method" value="debugger_ctrlc"><span class="radio-custom"></span><span><strong>Debugger Ctrl+C</strong><small>Most hardware-like, but Chrome shows the debugging indicator.</small></span></label>
         </div>
         <div class="settings-grid two top-gap compact">
-          <label class="toggle-label"><input type="checkbox" id="verify-selection-copy"><span class="toggle-slider"></span><span>Verify selection copy before saving<small>Blocks obvious stale-clipboard saves.</small></span></label>
-          <label class="toggle-label"><input type="checkbox" id="smart-allow-debugger"><span class="toggle-slider"></span><span>Allow Debugger as Smart fallback<small>Off by default to avoid the banner.</small></span></label>
+          <label class="toggle-label"><input type="checkbox" role="switch" id="verify-selection-copy"><span class="toggle-slider"></span><span>Verify selection copy before saving<small>Blocks obvious stale-clipboard saves.</small></span></label>
+          <label class="toggle-label"><input type="checkbox" role="switch" id="smart-allow-debugger"><span class="toggle-slider"></span><span>Allow Debugger as Smart fallback<small>Off by default to avoid the banner.</small></span></label>
         </div>
       </div>
 
@@ -145,20 +535,19 @@
         <label class="radio-label"><input type="radio" name="paste-method" value="copy_only"><span class="radio-custom"></span><span><strong>Copy only</strong><small>Loads the clip into the system clipboard. Paste manually.</small></span></label>
       </div>
 
-      
       <div class="settings-grid two top-gap compact">
-        <label class="toggle-label"><input type="checkbox" id="restore-clipboard-after-debugger"><span class="toggle-slider"></span><span>Restore clipboard after Debugger paste<small>Best-effort; disabled by default.</small></span></label>
-        <label class="toggle-label"><input type="checkbox" id="quick-paste-enabled"><span class="toggle-slider"></span><span>Quick Paste with Alt+1…9<small>Uses the first nine pinned clips. Off by default.</small></span></label>
+        <label class="toggle-label"><input type="checkbox" role="switch" id="restore-clipboard-after-debugger"><span class="toggle-slider"></span><span>Restore clipboard after Debugger paste<small>Best-effort; disabled by default.</small></span></label>
+        <label class="toggle-label"><input type="checkbox" role="switch" id="quick-paste-enabled"><span class="toggle-slider"></span><span>Quick Paste with Alt+1…9<small>Uses the first nine pinned clips. Off by default.</small></span></label>
       </div>
     </section>
 
     <section id="diagnostics-section">
-      <div class="section-head"><h2>Diagnostics</h2><button id="refresh-diagnostics-btn" class="btn-ghost">Refresh</button></div>
+      <div class="section-head"><h2>Diagnostics</h2><button type="button" id="refresh-diagnostics-btn" class="btn-ghost">Refresh</button></div>
       <div id="diagnostics" class="diagnostics"></div>
-      <div class="button-row top-gap"><button id="copy-diagnostics-btn" class="btn-secondary">Copy diagnostics</button></div>
+      <div class="button-row top-gap"><button type="button" id="copy-diagnostics-btn" class="btn-secondary">Copy diagnostics</button></div>
     </section>
 
-    <footer>Weavy Clips <span data-version=""></span> · MOSAIC design</footer>
+    <footer>Weavy Clips <span data-version=""></span> · Made by Nasaat</footer>
   </div>
   <script src="appearance.js"></script>
   <script src="factory.js"></script>

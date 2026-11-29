@@ -739,6 +739,17 @@ function attachDockListeners(dock = document.getElementById('wc-dock')) {
       btn.addEventListener('mouseenter', showTooltip);
       btn.addEventListener('mouseleave', hideTooltip);
       btn.addEventListener('contextmenu', showContextMenu);
+      btn.addEventListener('keydown', ev => {
+        if (!ev.altKey || (ev.key !== 'ArrowLeft' && ev.key !== 'ArrowRight')) return;
+        const idx = clipButtons.indexOf(btn);
+        const target = clipButtons[ev.key === 'ArrowLeft' ? idx - 1 : idx + 1];
+        if (!target) return;
+        ev.preventDefault();
+        if (moveClipRelative(btn.dataset.clipId, target.dataset.clipId, ev.key === 'ArrowRight')) {
+          renderDock();
+          [...document.querySelectorAll('#wc-clips-row .wc-clip-btn')].find(b => b.dataset.clipId === btn.dataset.clipId)?.focus();
+        }
+      });
     });
     attachClipReorderListeners(clipButtons);
   }
@@ -953,7 +964,7 @@ function openLibraryModal(focusClipId = null) {
   panel.id = 'wc-library-panel';
   panel.setAttribute('role', 'dialog');
   panel.setAttribute('aria-label', 'Clips Library');
-  panel.style.cssText = `position:fixed;z-index:999998;width:420px;max-width:calc(100vw - 16px);max-height:560px;overflow:auto;border-radius:var(--wc-radius,9px);padding:12px;background:var(--wc-bg,#212126);border:1px solid rgba(255,255,255,.10);box-shadow:0 10px 36px rgba(0,0,0,.55);font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:13px;color:#fff;`;
+  panel.style.cssText = `position:fixed;z-index:999998;width:420px;max-width:calc(100vw - 16px);max-height:560px;overflow:auto;border-radius:var(--wc-radius,9px);padding:12px;background:var(--wc-bg,#1e1e1e);border:1px solid rgba(255,255,255,.14);box-shadow:0 10px 36px rgba(0,0,0,.55);font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:13px;color:var(--wc-on-bg,#fff);`;
   document.body.appendChild(panel);
   const panelHeight = Math.min(560, window.innerHeight - 16);
   const openAbove = dockRect.top > window.innerHeight / 2;
@@ -978,11 +989,25 @@ function openLibraryModal(focusClipId = null) {
   const bindRows=root=>{
     root.querySelectorAll('.wc-lib-action').forEach(btn => { if(btn.dataset.action==='update')btn.addEventListener('mousedown',ev=>ev.preventDefault()); btn.addEventListener('click',handleLibraryAction); });
     const items=[...root.querySelectorAll('.wc-lib-item')]; attachClipReorderListeners(items);
-    items.forEach(item=>item.addEventListener('click',ev=>{
-      if(Date.now()<state.suppressClipClickUntil)return;
-      if(ev.target.closest('.wc-lib-action,.wc-lib-icon-btn,.wc-lib-name'))return;
-      const clip=state.clips.find(c=>c.id===item.dataset.clipId); if(clip){pasteClip(clip);closeLibraryModal();}
-    }));
+    items.forEach((item, idx) => {
+      item.addEventListener('click', ev => {
+        if(Date.now()<state.suppressClipClickUntil)return;
+        if(ev.target.closest('.wc-lib-action,.wc-lib-icon-btn,.wc-lib-name'))return;
+        const clip=state.clips.find(c=>c.id===item.dataset.clipId); if(clip){pasteClip(clip);closeLibraryModal();}
+      });
+      item.addEventListener('keydown', ev => {
+        if (!ev.altKey || (ev.key !== 'ArrowUp' && ev.key !== 'ArrowDown') || ev.target.matches('input,textarea')) return;
+        const ordered = getOrderedClips();
+        const clipIdx = ordered.findIndex(c => c.id === item.dataset.clipId);
+        const targetClip = ordered[ev.key === 'ArrowUp' ? clipIdx - 1 : clipIdx + 1];
+        if (!targetClip) return;
+        ev.preventDefault();
+        if (moveClipRelative(item.dataset.clipId, targetClip.id, ev.key === 'ArrowDown')) {
+          renderDock();
+          renderList();
+        }
+      });
+    });
     root.querySelectorAll('.wc-lib-name').forEach(nameEl=>nameEl.addEventListener('click',ev=>{
       ev.stopPropagation(); const clip=state.clips.find(c=>c.id===nameEl.dataset.clipId); if(!clip)return;
       const input=document.createElement('input'); input.value=clip.name; input.className='wc-lib-rename';input.setAttribute('aria-label','Clip name'); nameEl.replaceWith(input);input.focus();input.select();
@@ -1284,7 +1309,11 @@ window.addEventListener('resize', scheduleClampDock, { passive: true });
 document.addEventListener('keydown', (event) => {
   if (event.altKey && !event.ctrlKey && !event.metaKey && event.code === 'KeyK') {
     event.preventDefault();event.stopPropagation();
-    WeavyUI.palette({clips:()=>getOrderedClips(),onChoose:clip=>pasteClip(clip)});
+    WeavyUI.palette({
+      clips:()=>getOrderedClips(),
+      onChoose:clip=>pasteClip(clip),
+      onCopy:async clip=>{try{await writeClipToClipboard(clip);showToast('📋 Copied: '+clip.name)}catch{showToast('❌ Copy failed')}}
+    });
     return;
   }
   if (!state.settings.quickPasteEnabled || !event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;

@@ -106,7 +106,7 @@ let passed=0;function check(test,label){assert.ok(test,label);passed++;console.l
  check(vm.runInContext('state.clips.find(c=>c.id===clipTrigger.dataset.clipId).name',site.context)===contextName,'Escape cancels context-menu rename without a blur save');
  vm.runInContext('hideContextMenu()',site.context);
  site.document.getElementById('wc-settings-btn').click();await pause();check(optionsOpened===1,'dock gear opens a full settings tab by default');
- emit('settings-open-mode','sidePanel');await pause();site.document.getElementById('wc-settings-btn').click();await pause();check(panelOpen?.windowId===1,'saved side-panel preference opens the source window panel');
+ const sidePanelRadio=d.querySelector('input[name="settings-open-mode"][value="sidePanel"]');sidePanelRadio.checked=true;sidePanelRadio.dispatchEvent(new options.window.Event('change'));await pause();site.document.getElementById('wc-settings-btn').click();await pause();check(panelOpen?.windowId===1,'saved side-panel preference opens the source window panel');
  site.document.getElementById('wc-library-btn').click();await pause();check(!!site.document.getElementById('wc-library-panel'),'Library opens');
  check(site.document.querySelectorAll('#wc-lib-list .wc-lib-item').length>0&&site.document.querySelectorAll('#wc-lib-list .wc-lib-item').length<20,'Library virtualizes 1,200 clips');
  check(!!site.document.getElementById('wc-library-import')&&!!site.document.getElementById('wc-library-export')&&!site.document.getElementById('wc-library-backup'),'Library has separate direct Import and Export buttons');
@@ -154,5 +154,48 @@ let passed=0;function check(test,label){assert.ok(test,label);passed++;console.l
  check(d.getElementById('appearance-section')._scrollIntoView.behavior==='auto','reduced motion disables smooth navigation');
  const diagnosticsJobs=vm.runInContext('[refreshDiagnostics(),refreshDiagnostics()]',options.context);
  check(diagnosticsJobs[0]===diagnosticsJobs[1],'concurrent diagnostic refreshes reuse one pending request');await Promise.all(diagnosticsJobs);
+ // Semantic controls, double-click reset, color popover, snapshot promote, and Clips Manager upgrades.
+ check(['settings-open-mode','dock-button-size','accent-mode','duplicate-behavior','max-versions','default-dock-h-anchor','default-dock-v-anchor','dock-nudge-step','dock-overflow-mode'].every(id=>d.getElementById(id)?.getAttribute('role')==='radiogroup'),'all 2-5 choice settings use semantic radiogroup controls');
+ check(d.querySelectorAll('input[type="checkbox"][role="switch"]').length>=12,'all instant toggles expose role="switch"');
+ emit('dock-blur',19);await pause();
+ check(d.getElementById('dock-blur-num').value==='19','slider updates paired exact numeric input');
+ d.getElementById('dock-blur').dispatchEvent(new options.window.Event('dblclick',{bubbles:true}));await pause();
+ check(store.settings.dockBlur===5&&d.getElementById('dock-blur-num').value==='5','double-click on slider resets parameter to default');
+ const swatchBtn=d.querySelector('[data-color-trigger="accentColor"]');swatchBtn.click();
+ check(!!d.getElementById('wc-color-popover'),'clicking color swatch opens themed color picker popover');
+ d.querySelector('#wc-color-popover [data-swatch="#3b82f6"]').click();await pause();
+ check(store.settings.accentColor==='#3b82f6'&&d.getElementById('accent-color').value==='#3b82f6','color popover swatch updates setting and editable input');
+ const escPop=new options.window.Event('keydown',{bubbles:true});Object.defineProperty(escPop,'key',{value:'Escape'});d.dispatchEvent(escPop);
+ check(!d.getElementById('wc-color-popover'),'Escape closes color popover');
+ // Settings snapshot import + promote to local defaults.
+ d.getElementById('paste-settings-btn').click();
+ const snapArea=d.getElementById('wc-snap-textarea');snapArea.value=JSON.stringify({schemaVersion:1,product:'WeavyClips',scope:'appearance',values:{dockBlur:14,borderRadius:20}});
+ snapArea.dispatchEvent(new options.window.Event('input'));
+ d.getElementById('wc-snap-promote').click();await pause();
+ check(store.customDefaults?.dockBlur===14&&store.settings.dockBlur===14,'promoting snapshot saves custom local defaults');
+ emit('dock-blur',2);await pause();
+ d.getElementById('dock-blur').dispatchEvent(new options.window.Event('dblclick',{bubbles:true}));await pause();
+ check(store.settings.dockBlur===14,'double-click slider reset restores promoted custom default');
+ // Clips Manager: group filter, Move Down, Clip Inspector & New Clip + Clear filters.
+ openSection('clips-section');
+ const groupSelect=d.getElementById('clips-group-filter');
+ d.querySelector('#clips-list [data-action="group"]').click();
+ const grpIn=d.querySelector('#clips-list .clip-inline-editor');grpIn.value='Prompts';
+ grpIn.dispatchEvent(enterGroup);await vm.runInContext('clipStore.flush()',options.context);
+ check([...groupSelect.querySelectorAll('option')].some(o=>o.value==='Prompts'),'group filter populates dynamically from clip groups');
+ groupSelect.value='Prompts';groupSelect.dispatchEvent(new options.window.Event('change'));
+ check(d.getElementById('clips-count').textContent===`1 / ${store.clips.length} clips`,'group filter narrows clips list cleanly');
+ d.getElementById('clips-search').value='__nonexistent__';d.getElementById('clips-search').dispatchEvent(new options.window.Event('input'));
+ check(!!d.querySelector('[data-empty-action="clear-filters"]'),'empty search state offers Clear filters button');
+ d.querySelector('[data-empty-action="clear-filters"]').click();
+ check(d.getElementById('clips-count').textContent===`${store.clips.length} / ${store.clips.length} clips`,'Clear filters restores full clips list');
+ const firstIdBeforeMove=d.querySelector('#clips-list .clip-item').dataset.clipId;
+ d.querySelector('#clips-list [data-action="move-down"]').click();await vm.runInContext('clipStore.flush()',options.context);
+ check(d.querySelectorAll('#clips-list .clip-item')[1].dataset.clipId===firstIdBeforeMove,'single-pointer Move Down reorders clip without drag');
+ d.querySelector('#clips-list [data-action="inspect"]').click();
+ const inspEditor=d.getElementById('wc-inspector-editor');inspEditor.value='{"prompt":"updated"}';
+ inspEditor.dispatchEvent(new options.window.Event('input'));
+ d.getElementById('wc-insp-save').click();await vm.runInContext('clipStore.flush()',options.context);
+ check(store.clips.find(c=>c.id===d.querySelector('#clips-list .clip-item').dataset.clipId)?.type==='json','Clip Inspector edits content, detects JSON and saves');
  check(errors.length===0,'no JS errors: '+errors.join('; '));console.log(`${passed} DOM integration checks passed; no layout or real Chrome API simulation claim.`);
 })().catch(error=>{console.error(error);process.exitCode=1});

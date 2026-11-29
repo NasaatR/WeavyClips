@@ -23,7 +23,14 @@ The **dock theme** controls its background, accent, geometry and effects. The **
 | Page / panel / accent | `#1e1e1e` / `#2b2b2b` / `#ffffff` |
 | Dot pattern | 16 px spacing, 11% contrast |
 
-Choose light or dark foreground from the background’s luminance. Derive muted text and outlines from that foreground instead of embedding blue-gray colors. Inputs, menus, disabled states and overlays use the same semantic tokens. Native browser controls remain subject to Chrome and OS rendering.
+Choose light (`#ffffff`) or pure-neutral dark (`#161616`) foreground from the background’s luminance (`R = G = B` across all neutral surfaces, borders and shadows). Derive muted text and outlines from that foreground instead of embedding blue-gray colors. Inputs, segmented controls, popovers, dialogs and overlays use the same semantic tokens.
+
+## Controls and snapshots
+
+- **Control semantics:** Use segmented radio controls (`role="radiogroup"`) for 2–5 mutually exclusive choices, `<select>` for larger or dynamic lists (presets, group filter) and `role="switch"` for instant toggles.
+- **Sliders + exact numeric inputs:** Pair every continuous slider with an exact numeric input and unit. Keep slider rails tuned to common ranges while allowing valid out-of-rail numbers above (and angle variations) by extending the rail dynamically. Double-clicking any slider thumb or track resets that parameter to its effective default while protecting numeric text selection and trailing `change` races.
+- **Compact color editor:** Render each color field as clickable swatch + editable HEX/RGB/HSL input + single reset button, expanding into a theme-matched popover picker with 2D SV pad, hue track, quick monochrome/accent swatches and EyeDropper support.
+- **Settings snapshots:** Export clean, allowlisted `schemaVersion: 1` JSON snapshots (`appearance` or `settings` scope, units, save state; zero clips or secrets), validate pasted snapshots and support promoting snapshots to local defaults or exporting `default-backup.json`.
 
 ## Dock and icon geometry
 

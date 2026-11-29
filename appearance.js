@@ -11,22 +11,108 @@
   const COLOR_KEYS = Object.freeze(['accentColor','bgColor','settingsBgColor','settingsPanelColor','settingsAccentColor','dockBorderColor']);
   const ACCENT_MODES = Object.freeze(['minimal','normal','strong']);
   const HEX_COLOR_RE = /^#[0-9a-f]{6}$/i;
-  const ranges = {borderRadius:[0,24], dockButtonSize:[30,42], dockOpacity:[0,100],
-    dockBlur:[0,24], dockShadow:[0,48], dockShadowSoftness:[0,80], dockShadowDirection:[0,360], dockShadowDistance:[0,40], dockBorderWidth:[0,6], dockBorderOpacity:[0,100], settingsPatternSpacing:[8,64], settingsPatternOpacity:[0,30]};
-  const RANGE_ENTRIES = Object.freeze(Object.entries(ranges));
+  const SHORT_HEX_RE = /^#[0-9a-f]{3}$/i;
+  const RGB_RE = /^rgb\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*\)$/i;
+  const HSL_RE = /^hsl\(\s*(-?\d+(?:\.\d+)?)\s*(?:deg)?\s*,\s*(\d+(?:\.\d+)?)%\s*,\s*(\d+(?:\.\d+)?)%\s*\)$/i;
+  const FIELD_SPECS = Object.freeze({
+    borderRadius:           Object.freeze({ rail: [0, 24],  min: 0,         max: Infinity, step: 1,    unit: 'px' }),
+    dockButtonSize:         Object.freeze({ rail: [30, 42], min: 20,        max: 128,      step: 1,    unit: 'px' }),
+    dockOpacity:            Object.freeze({ rail: [0, 100], min: 0,         max: 100,      step: 1,    unit: '%' }),
+    dockBlur:               Object.freeze({ rail: [0, 24],  min: 0,         max: Infinity, step: 1,    unit: 'px' }),
+    dockShadow:             Object.freeze({ rail: [0, 48],  min: 0,         max: 48,       step: 1,    unit: '%' }),
+    dockShadowSoftness:     Object.freeze({ rail: [0, 80],  min: 0,         max: Infinity, step: 1,    unit: 'px' }),
+    dockShadowDirection:    Object.freeze({ rail: [0, 360], min: -Infinity, max: Infinity, step: 1,    unit: '°' }),
+    dockShadowDistance:     Object.freeze({ rail: [0, 40],  min: 0,         max: Infinity, step: 0.25, unit: 'px' }),
+    dockBorderWidth:        Object.freeze({ rail: [0, 6],   min: 0,         max: Infinity, step: 0.5,  unit: 'px' }),
+    dockBorderOpacity:      Object.freeze({ rail: [0, 100], min: 0,         max: 100,      step: 1,    unit: '%' }),
+    settingsPatternSpacing: Object.freeze({ rail: [8, 64],  min: 8,         max: Infinity, step: 1,    unit: 'px' }),
+    settingsPatternOpacity: Object.freeze({ rail: [0, 30],  min: 0,         max: 100,      step: 1,    unit: '%' })
+  });
+  const ranges = Object.freeze(Object.fromEntries(Object.entries(FIELD_SPECS).map(([k, spec]) => [k, spec.rail])));
+  const SPEC_ENTRIES = Object.freeze(Object.entries(FIELD_SPECS));
   const rgb = hex => [parseInt(hex.slice(1,3),16), parseInt(hex.slice(3,5),16), parseInt(hex.slice(5,7),16)];
+  const toHex = (r, g, b) => '#' + [r, g, b].map(n => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, '0')).join('');
+  function hslToRgb(h, s, l) {
+    const hue = ((h % 360) + 360) % 360, sat = Math.max(0, Math.min(100, s)) / 100, light = Math.max(0, Math.min(100, l)) / 100;
+    const c = (1 - Math.abs(2 * light - 1)) * sat, x = c * (1 - Math.abs(((hue / 60) % 2) - 1)), m = light - c / 2;
+    let r = 0, g = 0, b = 0;
+    if (hue < 60) [r, g, b] = [c, x, 0];
+    else if (hue < 120) [r, g, b] = [x, c, 0];
+    else if (hue < 180) [r, g, b] = [0, c, x];
+    else if (hue < 240) [r, g, b] = [0, x, c];
+    else if (hue < 300) [r, g, b] = [x, 0, c];
+    else [r, g, b] = [c, 0, x];
+    return [Math.round((r + m) * 255), Math.round((g + m) * 255), Math.round((b + m) * 255)];
+  }
+  function rgbToHsl(r, g, b) {
+    r /= 255; g /= 255; b /= 255;
+    const max = Math.max(r, g, b), min = Math.min(r, g, b), l = (max + min) / 2, d = max - min;
+    if (d === 0) return [0, 0, Math.round(l * 100)];
+    const s = d / (1 - Math.abs(2 * l - 1));
+    let h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+    h = Math.round(h * 60); if (h < 0) h += 360;
+    return [h, Math.round(s * 100), Math.round(l * 100)];
+  }
+  function hsvToRgb(h, s, v) {
+    const hue = ((h % 360) + 360) % 360, sat = Math.max(0, Math.min(100, s)) / 100, val = Math.max(0, Math.min(100, v)) / 100;
+    const c = val * sat, x = c * (1 - Math.abs(((hue / 60) % 2) - 1)), m = val - c;
+    let r = 0, g = 0, b = 0;
+    if (hue < 60) [r, g, b] = [c, x, 0];
+    else if (hue < 120) [r, g, b] = [x, c, 0];
+    else if (hue < 180) [r, g, b] = [0, c, x];
+    else if (hue < 240) [r, g, b] = [0, x, c];
+    else if (hue < 300) [r, g, b] = [x, 0, c];
+    else [r, g, b] = [c, 0, x];
+    return [Math.round((r + m) * 255), Math.round((g + m) * 255), Math.round((b + m) * 255)];
+  }
+  function rgbToHsv(r, g, b) {
+    r /= 255; g /= 255; b /= 255;
+    const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min;
+    const s = max === 0 ? 0 : d / max, v = max;
+    let h = 0;
+    if (d !== 0) {
+      h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+      h = Math.round(h * 60); if (h < 0) h += 360;
+    }
+    return [h, Math.round(s * 100), Math.round(v * 100)];
+  }
+  function parseColor(raw) {
+    if (typeof raw !== 'string') return null;
+    const text = raw.trim();
+    if (HEX_COLOR_RE.test(text)) return text.toLowerCase();
+    if (SHORT_HEX_RE.test(text)) return ('#' + text[1] + text[1] + text[2] + text[2] + text[3] + text[3]).toLowerCase();
+    const rgbMatch = text.match(RGB_RE);
+    if (rgbMatch) {
+      const nums = rgbMatch.slice(1).map(Number);
+      if (nums.every(n => n >= 0 && n <= 255)) return toHex(nums[0], nums[1], nums[2]);
+      return null;
+    }
+    const hslMatch = text.match(HSL_RE);
+    if (hslMatch) {
+      const h = Number(hslMatch[1]), s = Number(hslMatch[2]), l = Number(hslMatch[3]);
+      if (Number.isFinite(h) && s >= 0 && s <= 100 && l >= 0 && l <= 100) return toHex(...hslToRgb(h, s, l));
+    }
+    return null;
+  }
+  function formatColor(hex, format = 'hex') {
+    const clean = parseColor(hex) || '#ffffff';
+    if (format === 'rgb') return `rgb(${rgb(clean).join(', ')})`;
+    if (format === 'hsl') { const [h, s, l] = rgbToHsl(...rgb(clean)); return `hsl(${h}, ${s}%, ${l}%)`; }
+    return clean;
+  }
   const foreground = hex => {
     const [r,g,b] = rgb(hex).map(c => {c/=255; return c<=.04045 ? c/12.92 : ((c+.055)/1.055)**2.4;});
-    return .2126*r+.7152*g+.0722*b > .179 ? '#16161d' : '#ffffff';
+    return .2126*r+.7152*g+.0722*b > .179 ? '#161616' : '#ffffff';
   };
   function normalize(raw = {}) {
     const s = {...defaults, ...raw};
     for (const key of COLOR_KEYS) {
-      if (!HEX_COLOR_RE.test(s[key])) s[key] = defaults[key];
+      const parsed = parseColor(s[key]);
+      s[key] = parsed || defaults[key];
     }
-    for (const [key,[min,max]] of RANGE_ENTRIES) {
+    for (const [key, spec] of SPEC_ENTRIES) {
       const value = s[key] == null || s[key] === '' ? NaN : Number(s[key]);
-      s[key] = Number.isFinite(value) ? Math.min(max,Math.max(min,value)) : defaults[key];
+      s[key] = Number.isFinite(value) ? Math.min(spec.max, Math.max(spec.min, value)) : defaults[key];
     }
     if (!ACCENT_MODES.includes(s.accentMode)) s.accentMode = defaults.accentMode;
     s.settingsPatternEnabled = s.settingsPatternEnabled !== false;
@@ -91,5 +177,10 @@
     const ids=new Set();
     return value.filter(p=>p && typeof p.id==='string' && p.id.startsWith('custom-') && !ids.has(p.id) && ids.add(p.id) && typeof p.name==='string' && p.name.trim()).map(p=>({id:p.id,name:p.name.trim().slice(0,60),values:snapshot(p.values||{})}));
   };
-  globalThis.WeavyAppearance = Object.freeze({defaults, keys, normalize, apply, foreground, rgb, snapshot, presets, equal, sanitizePresets, icons, centerGlyphs});
+  globalThis.WeavyAppearance = Object.freeze({
+    defaults, keys, COLOR_KEYS, ACCENT_MODES, FIELD_SPECS, ranges,
+    normalize, apply, foreground, rgb, toHex, parseColor, formatColor,
+    rgbToHsl, hslToRgb, rgbToHsv, hsvToRgb,
+    snapshot, presets, equal, sanitizePresets, icons, centerGlyphs
+  });
 })();

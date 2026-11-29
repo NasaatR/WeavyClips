@@ -2,13 +2,29 @@ console.log('[WeavyClips] Options v2 loaded');
 
 const DEFAULT_SETTINGS = WeavyDefaults.settings;
 
-let state = { clips: [], settings: { ...DEFAULT_SETTINGS }, search: '', filter: 'all' };
-const clipStore=new WeavyClips.Client({get:()=>state.clips,set:clips=>{state.clips=clips;scheduleClipsRender()},status:(status)=>{
-  const label=document.getElementById('clips-save-status'),retry=document.getElementById('retry-clips-btn');
-  if(label){label.hidden=status!=='error';label.textContent='Clips could not be saved';}
-  if(retry)retry.hidden=status!=='error';
-}});
+let state = { clips: [], settings: { ...DEFAULT_SETTINGS }, search: '', filter: 'all', groupFilter: 'all' };
+let customDefaults = null;
+
+function getEffectiveDefault(key) {
+  return customDefaults && Object.hasOwn(customDefaults, key) ? customDefaults[key] : DEFAULT_SETTINGS[key];
+}
+function hasCustomDefaults() {
+  return !!customDefaults && Object.keys(customDefaults).some(k => Object.hasOwn(DEFAULT_SETTINGS, k) && customDefaults[k] !== DEFAULT_SETTINGS[k]);
+}
+
+const clipStore = new WeavyClips.Client({
+  get: () => state.clips,
+  set: clips => { state.clips = clips; scheduleClipsRender(); },
+  status: status => {
+    const label = document.getElementById('clips-save-status');
+    const retry = document.getElementById('retry-clips-btn');
+    if (label) { label.hidden = status !== 'error'; label.textContent = 'Clips could not be saved'; }
+    if (retry) retry.hidden = status !== 'error';
+  }
+});
+
 const PRESET_ICONS = ['📦','🔥','⚡','🎨','🖼','📝','✨','🎯','💡','🔷','⭐','🚀','🎬','❤️','💎','🌊'];
+const QUICK_SWATCHES = ['#0f0f0f','#161616','#1e1e1e','#2b2b2b','#525252','#8c8c8c','#b5b5b5','#ffffff','#e23445','#f59e0b','#22c55e','#3b82f6','#6366f1','#a855f7','#ec4899','#14b8a6'];
 
 function normalizeSettings(raw = {}) {
   const { settings, changed } = WeavyDefaults.migrateSettings(raw);
@@ -29,24 +45,25 @@ function normalizeClips() {
     if (clip.group == null) { clip.group = ''; changed = true; }
     if ('pasteMethodOverride' in clip) { delete clip.pasteMethodOverride; changed = true; }
   });
-  state.clips.sort((a,b)=>(a.sortOrder-b.sortOrder)||((a.createdAt||0)-(b.createdAt||0)));
-  state.clips.forEach((c,i)=>{ if(c.sortOrder!==i){c.sortOrder=i;changed=true;} });
+  state.clips.sort((a, b) => (a.sortOrder - b.sortOrder) || ((a.createdAt || 0) - (b.createdAt || 0)));
+  state.clips.forEach((c, i) => { if (c.sortOrder !== i) { c.sortOrder = i; changed = true; } });
   if (changed) saveClips(true);
 }
 
-function saveClips(immediate=false) {
+function saveClips(immediate = false) {
   return clipStore.save(immediate);
 }
+
 let settingsSnapshot = {};
 let acknowledgedRevision = 0;
 const settingsJobs = [];
 let savingSettings = false;
 function saveSettings() {
-  const patch = Object.fromEntries(Object.entries(state.settings).filter(([k,v]) => k !== '_revision' && v !== settingsSnapshot[k]));
-  settingsSnapshot = {...state.settings};
+  const patch = Object.fromEntries(Object.entries(state.settings).filter(([k, v]) => k !== '_revision' && v !== settingsSnapshot[k]));
+  settingsSnapshot = { ...state.settings };
   if (!Object.keys(patch).length) return;
   // Collapse pending slider frames; keep the in-flight patch until acknowledged.
-  if (settingsJobs.length > 1) Object.assign(settingsJobs[settingsJobs.length-1],patch);
+  if (settingsJobs.length > 1) Object.assign(settingsJobs[settingsJobs.length - 1], patch);
   else settingsJobs.push(patch);
   drainSettings();
 }
@@ -54,221 +71,980 @@ async function drainSettings() {
   if (savingSettings || !settingsJobs.length) return;
   savingSettings = true;
   const status = document.getElementById('settings-save-status');
-  status.dataset.state = 'saving';
-  status.textContent = 'Saving…';
+  const retryBtn = document.getElementById('retry-settings-btn');
+  if (status) { status.dataset.state = 'saving'; status.textContent = 'Saving…'; }
+  if (retryBtn) retryBtn.hidden = true;
   try {
     while (settingsJobs.length) {
-      const response = await chrome.runtime.sendMessage({action:'patchSettings',patch:settingsJobs[0]});
+      const response = await chrome.runtime.sendMessage({ action: 'patchSettings', patch: settingsJobs[0] });
       if (!response?.success) throw new Error(response?.error || 'Could not save');
-      acknowledgedRevision = Math.max(acknowledgedRevision,Number(response.revision)||0);
+      acknowledgedRevision = Math.max(acknowledgedRevision, Number(response.revision) || 0);
       settingsJobs.shift();
     }
-    status.dataset.state = 'saved';
-    status.textContent = 'All changes saved';
+    if (status) { status.dataset.state = 'saved'; status.textContent = 'All changes saved'; }
+    if (retryBtn) retryBtn.hidden = true;
   } catch (error) {
-    status.dataset.state = 'error';
-    status.textContent = 'Save failed · change a setting to retry';
-    console.error('[WeavyClips]',error);
+    if (status) { status.dataset.state = 'error'; status.textContent = 'Save failed'; }
+    if (retryBtn) retryBtn.hidden = false;
+    console.error('[WeavyClips]', error);
   } finally { savingSettings = false; }
 }
-function esc(v=''){ return WeavyUI.escape(v); }
-function fmt(ts){return WeavyUI.formatDate(ts);}
-function preview(content){ const s=typeof content==='string'?content:JSON.stringify(content); return (s||'').slice(0,120).replace(/\s+/g,' '); }
-function dataUrlToBlob(dataUrl){ const comma=typeof dataUrl==='string'?dataUrl.indexOf(','):-1; if(comma<0)throw new Error('Invalid image data URL'); const meta=dataUrl.slice(0,comma),b64=dataUrl.slice(comma+1); const mime=(meta.match(/data:([^;]+)/)||[])[1]||'image/png'; const bytes=atob(b64); const a=new Uint8Array(bytes.length); for(let i=0;i<bytes.length;i++)a[i]=bytes.charCodeAt(i); return new Blob([a],{type:mime}); }
-function ensureVersions(c){ if(!Array.isArray(c.versions)) c.versions=[]; return c.versions; }
-function simpleHash(value=''){ let h=2166136261; const s=String(value); for(let i=0;i<s.length;i++){ h^=s.charCodeAt(i); h=Math.imul(h,16777619); } return (h>>>0).toString(16).padStart(8,'0'); }
-function signature(type,content){ const s=typeof content==='string'?content:JSON.stringify(content); return `${type}:${s.length}:${simpleHash(s)}`; }
-function snapshot(c){ return { id:crypto.randomUUID(), type:c.type, content:c.content, savedAt:c.updatedAt||c.createdAt||Date.now(), signature:signature(c.type,c.content) }; }
-function trimVersions(c){ const max=WeavyDefaults.resolveMaxVersions(state.settings.maxVersions,25); if(max>0 && ensureVersions(c).length>max)c.versions.splice(0,c.versions.length-max); }
-function diffSummary(aType,aContent,bType,bContent){
-  if(aType!==bType) return `Type: ${aType} → ${bType}`;
-  if(aType==='image') return aContent===bContent?'No image change':'Image content changed';
-  if(aType==='json'){
-    try{ const a=JSON.parse(aContent),b=JSON.parse(bContent); const ak=new Set(Object.keys(a||{})),bk=new Set(Object.keys(b||{})); const added=[...bk].filter(k=>!ak.has(k)); const removed=[...ak].filter(k=>!bk.has(k)); const changed=[...ak].filter(k=>bk.has(k)&&JSON.stringify(a[k])!==JSON.stringify(b[k])); const parts=[]; if(added.length)parts.push(`+ ${added.slice(0,6).join(', ')}`); if(removed.length)parts.push(`− ${removed.slice(0,6).join(', ')}`); if(changed.length)parts.push(`~ ${changed.slice(0,6).join(', ')}`); return parts.join(' · ')||'No structural change'; }catch{}
+
+function esc(v = '') { return WeavyUI.escape(v); }
+function fmt(ts) { return WeavyUI.formatDate(ts); }
+function preview(content) { const s = typeof content === 'string' ? content : JSON.stringify(content); return (s || '').slice(0, 120).replace(/\s+/g, ' '); }
+function dataUrlToBlob(dataUrl) {
+  const comma = typeof dataUrl === 'string' ? dataUrl.indexOf(',') : -1;
+  if (comma < 0) throw new Error('Invalid image data URL');
+  const meta = dataUrl.slice(0, comma), b64 = dataUrl.slice(comma + 1);
+  const mime = (meta.match(/data:([^;]+)/) || [])[1] || 'image/png';
+  const bytes = atob(b64); const a = new Uint8Array(bytes.length);
+  for (let i = 0; i < bytes.length; i++) a[i] = bytes.charCodeAt(i);
+  return new Blob([a], { type: mime });
+}
+function ensureVersions(c) { if (!Array.isArray(c.versions)) c.versions = []; return c.versions; }
+function simpleHash(value = '') {
+  let h = 2166136261; const s = String(value);
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return (h >>> 0).toString(16).padStart(8, '0');
+}
+function signature(type, content) { const s = typeof content === 'string' ? content : JSON.stringify(content); return `${type}:${s.length}:${simpleHash(s)}`; }
+function snapshot(c) { return { id: crypto.randomUUID(), type: c.type, content: c.content, savedAt: c.updatedAt || c.createdAt || Date.now(), signature: signature(c.type, c.content) }; }
+function trimVersions(c) { const max = WeavyDefaults.resolveMaxVersions(state.settings.maxVersions, 25); if (max > 0 && ensureVersions(c).length > max) c.versions.splice(0, c.versions.length - max); }
+function diffSummary(aType, aContent, bType, bContent) {
+  if (aType !== bType) return `Type: ${aType} → ${bType}`;
+  if (aType === 'image') return aContent === bContent ? 'No image change' : 'Image content changed';
+  if (aType === 'json') {
+    try {
+      const a = JSON.parse(aContent), b = JSON.parse(bContent);
+      const ak = new Set(Object.keys(a || {})), bk = new Set(Object.keys(b || {}));
+      const added = [...bk].filter(k => !ak.has(k));
+      const removed = [...ak].filter(k => !bk.has(k));
+      const changed = [...ak].filter(k => bk.has(k) && JSON.stringify(a[k]) !== JSON.stringify(b[k]));
+      const parts = [];
+      if (added.length) parts.push(`+ ${added.slice(0, 6).join(', ')}`);
+      if (removed.length) parts.push(`− ${removed.slice(0, 6).join(', ')}`);
+      if (changed.length) parts.push(`~ ${changed.slice(0, 6).join(', ')}`);
+      return parts.join(' · ') || 'No structural change';
+    } catch {}
   }
-  const a=String(aContent||'').split('\n'), b=String(bContent||'').split('\n'); let same=0; const n=Math.min(a.length,b.length); for(let i=0;i<n;i++)if(a[i]===b[i])same++; return `${a.length} → ${b.length} lines · ${Math.max(a.length,b.length)-same} changed/added`;
+  const a = String(aContent || '').split('\n'), b = String(bContent || '').split('\n');
+  let same = 0; const n = Math.min(a.length, b.length);
+  for (let i = 0; i < n; i++) if (a[i] === b[i]) same++;
+  return `${a.length} → ${b.length} lines · ${Math.max(a.length, b.length) - same} changed/added`;
 }
 
-async function readClipboard(){
-  try{
-    const items=await navigator.clipboard.read();
-    for(const item of items){ const imageType=item.types.find(t=>t.startsWith('image/')); if(imageType){ const blob=await item.getType(imageType); const base64=await new Promise((res,rej)=>{const fr=new FileReader();fr.onload=()=>res(fr.result);fr.onerror=()=>rej(fr.error||new Error('Failed to read image'));fr.readAsDataURL(blob)}); return {type:'image',content:base64}; } if(item.types.includes('text/plain')){ const t=await (await item.getType('text/plain')).text(); let type='text'; try{JSON.parse(t);type='json'}catch{} return {type,content:t}; } }
-  }catch{}
-  const t=await navigator.clipboard.readText(); let type='text'; try{JSON.parse(t);type='json'}catch{} return {type,content:t};
+async function readClipboard() {
+  try {
+    const items = await navigator.clipboard.read();
+    for (const item of items) {
+      const imageType = item.types.find(t => t.startsWith('image/'));
+      if (imageType) {
+        const blob = await item.getType(imageType);
+        const base64 = await new Promise((res, rej) => {
+          const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = () => rej(fr.error || new Error('Failed to read image')); fr.readAsDataURL(blob);
+        });
+        return { type: 'image', content: base64 };
+      }
+      if (item.types.includes('text/plain')) {
+        const t = await (await item.getType('text/plain')).text();
+        let type = 'text'; try { JSON.parse(t); type = 'json'; } catch {}
+        return { type, content: t };
+      }
+    }
+  } catch {}
+  const t = await navigator.clipboard.readText();
+  let type = 'text'; try { JSON.parse(t); type = 'json'; } catch {}
+  return { type, content: t };
 }
 
-async function updateClipFromClipboard(clip){
-  if(clip.locked) throw new Error('Clip is locked');
-  const data=await readClipboard(); if(!data?.content)throw new Error('Clipboard empty');
-  const oldSig=signature(clip.type,clip.content), newSig=signature(data.type,data.content); if(oldSig===newSig) return false;
-  ensureVersions(clip).push(snapshot(clip)); trimVersions(clip); clip.type=data.type; clip.content=data.content; clip.updatedAt=Date.now(); saveClips(true); return true;
+async function updateClipFromClipboard(clip) {
+  if (clip.locked) throw new Error('Clip is locked');
+  const data = await readClipboard();
+  if (!data?.content) throw new Error('Clipboard empty');
+  const oldSig = signature(clip.type, clip.content), newSig = signature(data.type, data.content);
+  if (oldSig === newSig) return false;
+  ensureVersions(clip).push(snapshot(clip)); trimVersions(clip);
+  clip.type = data.type; clip.content = data.content; clip.updatedAt = Date.now();
+  saveClips(true); return true;
 }
-function restoreVersion(clip,v){ if(clip.locked)return false; const current=snapshot(clip); ensureVersions(clip).push(current); trimVersions(clip); clip.type=v.type; clip.content=v.content; clip.updatedAt=Date.now(); saveClips(true); return true; }
-
-function getFilteredClips(){
-  const ordered=[...state.clips].sort((a,b)=>a.sortOrder-b.sortOrder);
-  return WeavyUI.searchClips(ordered,state.search).filter(c=>state.filter==='all'||(state.filter==='pinned'?c.pinned:c.type===state.filter));
+function restoreVersion(clip, v) {
+  if (clip.locked) return false;
+  ensureVersions(clip).push(snapshot(clip)); trimVersions(clip);
+  clip.type = v.type; clip.content = v.content; clip.updatedAt = Date.now();
+  saveClips(true); return true;
 }
 
-let clipsView=null,clipsRenderFrame=0;
-function scheduleClipsRender(){if(!clipsRenderFrame)clipsRenderFrame=requestAnimationFrame(()=>{clipsRenderFrame=0;renderClipsList()});}
-function renderClipsList(){
-  const root=document.getElementById('clips-list');
-  const filtered=getFilteredClips();
-  // Reserve the final list height before lazy rendering so anchor targets stay put.
-  root.style.height=`min(400px,55vh,${Math.max(90,filtered.length*(root.clientWidth<620?92:64))}px)`;
-  const count=document.getElementById('clips-count');if(count)count.textContent=`${filtered.length} / ${state.clips.length} clips`;
-  if(!visibleSettingsSections.has('clips-section'))return;
-  if(!clipsView)clipsView=new WeavyUI.VirtualList(root,{rowHeight:()=>root.clientWidth<620?92:64,render:clipRowMarkup,bind:bindClipRows,empty:'No matching clips. Save a clip in Weavy to get started.'});
-  clipsView.set(filtered);
+function getClipGroups() {
+  return [...new Set(state.clips.map(c => (c.group || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
 }
-function clipRowMarkup(c){const pinLabel=c.pinned?'Unpin · hide from dock':'Pin · show on dock',lockLabel=c.locked?'Unlock · allow updates and deletion':'Lock · protect content and deletion';return `<div class="clip-item ${c.locked?'locked':''}" draggable="true" data-clip-id="${esc(c.id)}">
-    <button type="button" class="clip-icon-btn" data-icon-for="${esc(c.id)}" title="Change icon" aria-label="Change icon"><span class="wc-glyph">${esc(c.icon||'📦')}</span></button>
-    <div class="clip-info"><div class="clip-title-row"><button type="button" class="clip-name-text" data-name-for="${esc(c.id)}" title="Rename clip">${esc(c.name)}</button></div><div class="clip-meta">${fmt(c.updatedAt||c.createdAt)}${c.group?` · ${esc(c.group)}`:''}</div></div>
-    <div class="clip-actions">
-      <button type="button" class="btn-icon ${c.pinned?'active':''}" data-action="pin" data-id="${esc(c.id)}" title="${pinLabel}" aria-label="${pinLabel}"><span class="wc-glyph" aria-hidden="true">${c.pinned?'📌':'📍'}</span></button>
-      <button type="button" class="btn-icon ${c.locked?'active':''}" data-action="lock" data-id="${esc(c.id)}" title="${lockLabel}" aria-label="${lockLabel}"><span class="wc-glyph" aria-hidden="true">${c.locked?'🔒':'🔓'}</span></button>
-      <button type="button" class="btn-icon" data-action="group" data-id="${esc(c.id)}" title="Edit group" aria-label="Edit group"><span class="wc-glyph" aria-hidden="true">🏷️</span></button>
-      <button type="button" class="btn-icon" data-action="copy" data-id="${esc(c.id)}" title="Copy" aria-label="Copy"><span class="wc-glyph" aria-hidden="true">📋</span></button>
-      <button type="button" class="btn-icon" data-action="update" data-id="${esc(c.id)}" title="Update" aria-label="Update"><span class="wc-glyph" aria-hidden="true">🔄</span></button>
-      <button type="button" class="btn-icon" data-action="history" data-id="${esc(c.id)}" title="Version history" aria-label="Version history"><span class="wc-glyph" aria-hidden="true">🕘</span></button>
-      <button type="button" class="btn-icon clip-delete" data-action="delete" data-id="${esc(c.id)}" title="Delete" aria-label="Delete"><span class="wc-glyph" aria-hidden="true">🗑️</span></button>
-    </div></div>`;}
-function bindClipRows(root){
-  root.querySelectorAll('[data-name-for]').forEach(el=>el.onclick=()=>startRename(el.dataset.nameFor,el));
-  root.querySelectorAll('[data-icon-for]').forEach(el=>el.onclick=e=>openIconPicker(el.dataset.iconFor,el,e));
-  root.querySelectorAll('[data-action]').forEach(b=>{b.onclick=handleClipAction});
+function updateGroupControls() {
+  const groups = getClipGroups();
+  const select = document.getElementById('clips-group-filter');
+  if (select) {
+    const prev = state.groupFilter || 'all';
+    const options = [
+      '<option value="all">All groups</option>',
+      '<option value="__ungrouped__">Ungrouped</option>',
+      ...groups.map(g => `<option value="${esc(g)}">${esc(g)}</option>`)
+    ].join('');
+    select.innerHTML = options;
+    if (prev !== 'all' && prev !== '__ungrouped__' && !groups.includes(prev)) state.groupFilter = 'all';
+    select.value = state.groupFilter;
+  }
+  const datalist = document.getElementById('wc-group-suggestions');
+  if (datalist) {
+    datalist.innerHTML = groups.map(g => `<option value="${esc(g)}"></option>`).join('');
+  }
+}
 
-  root.querySelectorAll('.clip-item').forEach(row=>{
-    row.addEventListener('dragstart',e=>{if(e.target.closest('input,button')){e.preventDefault();return;}row.classList.add('wc-dragging');state.draggedId=row.dataset.clipId;e.dataTransfer.setData('text/plain',state.draggedId)});
-    row.addEventListener('dragover',e=>{if(!state.draggedId)return;e.preventDefault();row.classList.add('clip-drop-target')});
-    row.addEventListener('dragleave',()=>row.classList.remove('clip-drop-target'));
-    row.addEventListener('drop',e=>{e.preventDefault();const id=state.draggedId,target=row.dataset.clipId;state.draggedId=null;root.querySelectorAll('.wc-dragging').forEach(el=>el.classList.remove('wc-dragging'));if(!id||id===target)return;
-      const before=WeavyUI.positions(root,'.clip-item');const ordered=[...state.clips].sort((a,b)=>a.sortOrder-b.sortOrder);const from=ordered.findIndex(c=>c.id===id);if(from<0)return;const [clip]=ordered.splice(from,1);let to=ordered.findIndex(c=>c.id===target);if(to<0)return;const r=row.getBoundingClientRect();if(e.clientY>r.top+r.height/2)to++;ordered.splice(to,0,clip);ordered.forEach((c,i)=>c.sortOrder=i);state.clips=ordered;saveClips(true);renderClipsList();WeavyUI.animatePositions(root,before,'.clip-item');
-    });
-    row.addEventListener('dragend',()=>{row.classList.remove('wc-dragging');state.draggedId=null;root.querySelectorAll('.clip-drop-target').forEach(el=>el.classList.remove('clip-drop-target'));clipsView.draw()});
+function getFilteredClips() {
+  const ordered = [...state.clips].sort((a, b) => a.sortOrder - b.sortOrder);
+  return WeavyUI.searchClips(ordered, state.search).filter(c => {
+    const typeOk = state.filter === 'all' || (state.filter === 'pinned' ? c.pinned : c.type === state.filter);
+    if (!typeOk) return false;
+    if (state.groupFilter === 'all') return true;
+    if (state.groupFilter === '__ungrouped__') return !(c.group || '').trim();
+    return (c.group || '').trim() === state.groupFilter;
   });
 }
-function startRename(id,el,field='name'){
-  const c=state.clips.find(x=>x.id===id);if(!c)return;
-  const input=document.createElement('input');input.className='search-input clip-inline-editor';input.value=c[field]||'';input.setAttribute('aria-label',field==='name'?'Clip name':'Clip group');el.replaceWith(input);input.focus();input.select();
-  let finished=false;
-  const done=(cancel=false)=>{if(finished)return;finished=true;const current=state.clips.find(x=>x.id===id),v=input.value.trim();if(!cancel&&current&&(v||field==='group')){current[field]=v.slice(0,300);saveClips();}input.remove();renderClipsList();};
-  input.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();done()}if(e.key==='Escape'){e.preventDefault();done(true)}};input.onblur=()=>done();
+
+let clipsView = null, clipsRenderFrame = 0;
+function scheduleClipsRender() {
+  if (!clipsRenderFrame) clipsRenderFrame = requestAnimationFrame(() => { clipsRenderFrame = 0; renderClipsList(); });
 }
-function closeIconPicker(){
-  const p=document.getElementById('icon-picker');
-  if(!p)return;
+function canReorderClips() {
+  return state.filter === 'all' && state.groupFilter === 'all' && !state.search.trim();
+}
+function renderClipsList() {
+  updateGroupControls();
+  const root = document.getElementById('clips-list');
+  if (!root) return;
+  const filtered = getFilteredClips();
+  // Reserve the final list height before lazy rendering so anchor targets stay put.
+  root.style.height = `min(400px,55vh,${Math.max(90, filtered.length * (root.clientWidth < 620 ? 92 : 64))}px)`;
+  const count = document.getElementById('clips-count');
+  if (count) count.textContent = `${filtered.length} / ${state.clips.length} clips`;
+  if (!visibleSettingsSections.has('clips-section')) return;
+  if (!clipsView) {
+    clipsView = new WeavyUI.VirtualList(root, {
+      rowHeight: () => root.clientWidth < 620 ? 92 : 64,
+      render: clipRowMarkup,
+      bind: bindClipRows,
+      empty: 'No clips yet.'
+    });
+  }
+  clipsView.set(filtered);
+  if (!filtered.length) {
+    const emptyEl = root.querySelector('.empty-state');
+    if (emptyEl) {
+      if (state.clips.length === 0) {
+        emptyEl.innerHTML = '<span>No clips yet. Save a selection on app.weavy.ai or add one manually.</span><button type="button" class="btn-secondary" data-empty-action="new">＋ New clip</button>';
+        emptyEl.querySelector('[data-empty-action="new"]')?.addEventListener('click', openNewClipDialog);
+      } else {
+        emptyEl.innerHTML = '<span>No clips match your current search or filter.</span><button type="button" class="btn-secondary" data-empty-action="clear-filters">Clear filters</button>';
+        emptyEl.querySelector('[data-empty-action="clear-filters"]')?.addEventListener('click', clearClipFilters);
+      }
+    }
+  }
+}
+function clearClipFilters() {
+  state.search = '';
+  state.filter = 'all';
+  state.groupFilter = 'all';
+  const searchInput = document.getElementById('clips-search');
+  if (searchInput) searchInput.value = '';
+  document.querySelectorAll('[data-filter]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.filter === 'all')));
+  const groupSel = document.getElementById('clips-group-filter');
+  if (groupSel) groupSel.value = 'all';
+  renderClipsList();
+}
+
+function clipRowMarkup(c, idx) {
+  const pinLabel = c.pinned ? 'Unpin · hide from dock' : 'Pin · show on dock';
+  const lockLabel = c.locked ? 'Unlock · allow updates and deletion' : 'Lock · protect content and deletion';
+  const reorderable = canReorderClips();
+  const upDisabled = !reorderable || idx === 0;
+  const downDisabled = !reorderable || idx === state.clips.length - 1;
+  const reorderTitle = reorderable ? '' : ' · clear search and filters to reorder';
+  return `<div class="clip-item ${c.locked ? 'locked' : ''}" draggable="${reorderable}" data-clip-id="${esc(c.id)}">
+    <button type="button" class="clip-icon-btn" data-icon-for="${esc(c.id)}" title="Change icon" aria-label="Change icon"><span class="wc-glyph">${esc(c.icon || '📦')}</span></button>
+    <div class="clip-info"><div class="clip-title-row"><button type="button" class="clip-name-text" data-name-for="${esc(c.id)}" title="${esc(c.name)} (click to rename)">${esc(c.name)}</button></div><div class="clip-meta">${fmt(c.updatedAt || c.createdAt)}${c.group ? ` · ${esc(c.group)}` : ''}</div></div>
+    <div class="clip-actions">
+      <button type="button" class="btn-icon" data-action="inspect" data-id="${esc(c.id)}" title="Inspect &amp; edit content" aria-label="Inspect and edit content"><span class="wc-glyph" aria-hidden="true">🔍</span></button>
+      <button type="button" class="btn-icon" data-action="move-up" data-id="${esc(c.id)}" ${upDisabled ? 'disabled' : ''} title="Move up${reorderTitle}" aria-label="Move clip up">↑</button>
+      <button type="button" class="btn-icon" data-action="move-down" data-id="${esc(c.id)}" ${downDisabled ? 'disabled' : ''} title="Move down${reorderTitle}" aria-label="Move clip down">↓</button>
+      <button type="button" class="btn-icon ${c.pinned ? 'active' : ''}" data-action="pin" data-id="${esc(c.id)}" title="${pinLabel}" aria-label="${pinLabel}"><span class="wc-glyph" aria-hidden="true">${c.pinned ? '📌' : '📍'}</span></button>
+      <button type="button" class="btn-icon ${c.locked ? 'active' : ''}" data-action="lock" data-id="${esc(c.id)}" title="${lockLabel}" aria-label="${lockLabel}"><span class="wc-glyph" aria-hidden="true">${c.locked ? '🔒' : '🔓'}</span></button>
+      <button type="button" class="btn-icon" data-action="group" data-id="${esc(c.id)}" title="Edit group" aria-label="Edit group"><span class="wc-glyph" aria-hidden="true">🏷️</span></button>
+      <button type="button" class="btn-icon" data-action="copy" data-id="${esc(c.id)}" title="Copy" aria-label="Copy"><span class="wc-glyph" aria-hidden="true">📋</span></button>
+      <button type="button" class="btn-icon" data-action="update" data-id="${esc(c.id)}" title="Update from clipboard" aria-label="Update from clipboard"><span class="wc-glyph" aria-hidden="true">🔄</span></button>
+      <button type="button" class="btn-icon" data-action="history" data-id="${esc(c.id)}" title="Version history" aria-label="Version history"><span class="wc-glyph" aria-hidden="true">🕘</span></button>
+      <button type="button" class="btn-icon clip-delete" data-action="delete" data-id="${esc(c.id)}" title="Delete" aria-label="Delete"><span class="wc-glyph" aria-hidden="true">🗑️</span></button>
+    </div></div>`;
+}
+
+function moveClipByOffset(id, delta) {
+  if (!canReorderClips()) return false;
+  const ordered = [...state.clips].sort((a, b) => a.sortOrder - b.sortOrder);
+  const from = ordered.findIndex(c => c.id === id);
+  const to = from + delta;
+  if (from < 0 || to < 0 || to >= ordered.length) return false;
+  const [clip] = ordered.splice(from, 1);
+  ordered.splice(to, 0, clip);
+  ordered.forEach((c, i) => { c.sortOrder = i; });
+  state.clips = ordered;
+  saveClips(true);
+  renderClipsList();
+  return true;
+}
+
+function bindClipRows(root) {
+  root.querySelectorAll('[data-name-for]').forEach(el => { el.onclick = () => startRename(el.dataset.nameFor, el); });
+  root.querySelectorAll('[data-icon-for]').forEach(el => { el.onclick = e => openIconPicker(el.dataset.iconFor, el, e); });
+  root.querySelectorAll('[data-action]').forEach(b => { b.onclick = handleClipAction; });
+
+  root.querySelectorAll('.clip-item').forEach(row => {
+    row.addEventListener('keydown', e => {
+      if (!e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') || e.target.matches('input,textarea')) return;
+      const id = row.dataset.clipId;
+      const dir = e.key === 'ArrowUp' ? -1 : 1;
+      if (moveClipByOffset(id, dir)) {
+        e.preventDefault();
+        const movedRow = [...root.querySelectorAll('.clip-item')].find(r => r.dataset.clipId === id);
+        movedRow?.querySelector(`[data-action="${dir < 0 ? 'move-up' : 'move-down'}"]`)?.focus();
+      }
+    });
+    row.addEventListener('dragstart', e => {
+      if (!canReorderClips() || e.target.closest('input,button')) { e.preventDefault(); return; }
+      row.classList.add('wc-dragging');
+      state.draggedId = row.dataset.clipId;
+      e.dataTransfer.setData('text/plain', state.draggedId);
+    });
+    row.addEventListener('dragover', e => { if (!state.draggedId) return; e.preventDefault(); row.classList.add('clip-drop-target'); });
+    row.addEventListener('dragleave', () => row.classList.remove('clip-drop-target'));
+    row.addEventListener('drop', e => {
+      e.preventDefault();
+      const id = state.draggedId, target = row.dataset.clipId;
+      state.draggedId = null;
+      root.querySelectorAll('.wc-dragging').forEach(el => el.classList.remove('wc-dragging'));
+      if (!id || id === target) return;
+      const before = WeavyUI.positions(root, '.clip-item');
+      const ordered = [...state.clips].sort((a, b) => a.sortOrder - b.sortOrder);
+      const from = ordered.findIndex(c => c.id === id); if (from < 0) return;
+      const [clip] = ordered.splice(from, 1);
+      let to = ordered.findIndex(c => c.id === target); if (to < 0) return;
+      const r = row.getBoundingClientRect();
+      if (e.clientY > r.top + r.height / 2) to++;
+      ordered.splice(to, 0, clip);
+      ordered.forEach((c, i) => { c.sortOrder = i; });
+      state.clips = ordered;
+      saveClips(true);
+      renderClipsList();
+      WeavyUI.animatePositions(root, before, '.clip-item');
+    });
+    row.addEventListener('dragend', () => {
+      row.classList.remove('wc-dragging');
+      state.draggedId = null;
+      root.querySelectorAll('.clip-drop-target').forEach(el => el.classList.remove('clip-drop-target'));
+      clipsView.draw();
+    });
+  });
+}
+
+function startRename(id, el, field = 'name') {
+  const c = state.clips.find(x => x.id === id); if (!c) return;
+  const input = document.createElement('input');
+  input.className = 'search-input clip-inline-editor';
+  input.value = c[field] || '';
+  input.setAttribute('aria-label', field === 'name' ? 'Clip name' : 'Clip group');
+  if (field === 'group') {
+    input.setAttribute('list', 'wc-group-suggestions');
+    input.placeholder = 'Group name (empty clears)';
+  }
+  el.replaceWith(input); input.focus(); input.select();
+  let finished = false;
+  const done = (cancel = false) => {
+    if (finished) return; finished = true;
+    const current = state.clips.find(x => x.id === id), v = input.value.trim();
+    if (!cancel && current && (v || field === 'group')) { current[field] = v.slice(0, 300); saveClips(); }
+    input.remove(); renderClipsList();
+  };
+  input.onkeydown = e => {
+    if (e.key === 'Enter') { e.preventDefault(); done(); }
+    if (e.key === 'Escape') { e.preventDefault(); done(true); }
+  };
+  input.onblur = () => done();
+}
+
+function closeIconPicker() {
+  const p = document.getElementById('icon-picker');
+  if (!p) return;
   clearTimeout(p._outsideTimer);
-  if(p._outside)document.removeEventListener('click',p._outside);
-  if(p._onKeydown)document.removeEventListener('keydown',p._onKeydown);
+  if (p._outside) document.removeEventListener('click', p._outside);
+  if (p._onKeydown) document.removeEventListener('keydown', p._onKeydown);
   p.remove();
 }
-function openIconPicker(id,anchor,e){
+function openIconPicker(id, anchor, e) {
   e.stopPropagation(); closeIconPicker();
-  const c=state.clips.find(x=>x.id===id);if(!c)return;
-  const p=document.createElement('div');p.id='icon-picker';p.className='icon-picker';p.setAttribute('role','dialog');p.setAttribute('aria-label','Choose clip icon');
-  p.innerHTML=`<div class="icon-picker-grid">${PRESET_ICONS.map(i=>`<button type="button" data-i="${esc(i)}" class="btn-icon" aria-label="Use icon ${esc(i)}">${esc(i)}</button>`).join('')}</div><input id="custom-icon" class="search-input" maxlength="8" aria-label="Custom icon" placeholder="Emoji or short text">`;
-  document.body.appendChild(p);const r=anchor.getBoundingClientRect();const left=Math.min(innerWidth-p.offsetWidth-8,Math.max(8,r.left));const top=r.bottom+8+p.offsetHeight>innerHeight?Math.max(8,r.top-p.offsetHeight-8):r.bottom+8;p.style.left=left+'px';p.style.top=top+'px';
-  p.querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>{c.icon=b.dataset.i;saveClips(true);closeIconPicker();renderClipsList()});
-  const ci=p.querySelector('#custom-icon');ci.focus();
-  ci.onkeydown=ev=>{if(ev.key==='Enter'&&ci.value.trim()){c.icon=ci.value.trim();saveClips(true);closeIconPicker();renderClipsList()}else if(ev.key==='Escape'){ev.preventDefault();closeIconPicker();}};
-  const outside=ev=>{if(!p.contains(ev.target))closeIconPicker();};
-  const onKeydown=ev=>{if(ev.key==='Escape')closeIconPicker();};
-  p._outside=outside;p._onKeydown=onKeydown;
-  p._outsideTimer=setTimeout(()=>{if(p.isConnected){document.addEventListener('click',outside);document.addEventListener('keydown',onKeydown);}},0);
+  const c = state.clips.find(x => x.id === id); if (!c) return;
+  const p = document.createElement('div');
+  p.id = 'icon-picker'; p.className = 'icon-picker';
+  p.setAttribute('role', 'dialog'); p.setAttribute('aria-label', 'Choose clip icon');
+  p.innerHTML = `<div class="icon-picker-grid">${PRESET_ICONS.map(i => `<button type="button" data-i="${esc(i)}" class="btn-icon" aria-label="Use icon ${esc(i)}">${esc(i)}</button>`).join('')}</div><input id="custom-icon" class="search-input" maxlength="8" aria-label="Custom icon" placeholder="Emoji or short text">`;
+  document.body.appendChild(p);
+  const r = anchor.getBoundingClientRect();
+  const left = Math.min(innerWidth - p.offsetWidth - 8, Math.max(8, r.left));
+  const top = r.bottom + 8 + p.offsetHeight > innerHeight ? Math.max(8, r.top - p.offsetHeight - 8) : r.bottom + 8;
+  p.style.left = left + 'px'; p.style.top = top + 'px';
+  p.querySelectorAll('[data-i]').forEach(b => b.onclick = () => { c.icon = b.dataset.i; saveClips(true); closeIconPicker(); renderClipsList(); });
+  const ci = p.querySelector('#custom-icon'); ci.focus();
+  ci.onkeydown = ev => {
+    if (ev.key === 'Enter' && ci.value.trim()) { c.icon = ci.value.trim(); saveClips(true); closeIconPicker(); renderClipsList(); }
+    else if (ev.key === 'Escape') { ev.preventDefault(); closeIconPicker(); anchor?.focus?.({ preventScroll: true }); }
+  };
+  const outside = ev => { if (!p.contains(ev.target)) closeIconPicker(); };
+  const onKeydown = ev => { if (ev.key === 'Escape') { closeIconPicker(); anchor?.focus?.({ preventScroll: true }); } };
+  p._outside = outside; p._onKeydown = onKeydown;
+  p._outsideTimer = setTimeout(() => { if (p.isConnected) { document.addEventListener('click', outside); document.addEventListener('keydown', onKeydown); } }, 0);
 }
 
-async function handleClipAction(e){ const c=state.clips.find(x=>x.id===e.currentTarget.dataset.id);const a=e.currentTarget.dataset.action;if(!c)return;
-  if(a==='group'){startRename(c.id,e.currentTarget.closest('.clip-item').querySelector('.clip-meta'),'group');return;}
-  if(a==='pin'){c.pinned=!c.pinned;saveClips(true);renderClipsList();notify(c.pinned?'Pinned':'Unpinned');}
-  if(a==='lock'){c.locked=!c.locked;saveClips(true);renderClipsList();notify(c.locked?'Clip locked':'Clip unlocked');}
-  if(a==='copy'){try{if(c.type==='image'){const b=dataUrlToBlob(c.content);await navigator.clipboard.write([new ClipboardItem({[b.type||'image/png']:b})])}else await navigator.clipboard.writeText(String(c.content));notify('Copied')}catch{notify('Copy failed')}}
-  if(a==='update'){if(c.locked){notify('Unlock clip before updating');return;}try{const changed=await updateClipFromClipboard(c);renderClipsList();notify(changed?'Clip updated':'No content change')}catch(err){notify(err.message||'Update failed')}}
-  if(a==='history')openHistory(c);
-  if(a==='delete'){if(c.locked){notify('Unlock clip before deleting');return;}if(state.settings.showDeleteConfirm&&!confirm(`Delete "${c.name}"?`))return;const idx=state.clips.indexOf(c);if(idx<0)return;state.clips.splice(idx,1);saveClips(true);renderClipsList();notify('Clip deleted',()=>{if(state.clips.some(x=>x.id===c.id))return;state.clips.splice(Math.min(idx,state.clips.length),0,c);state.clips.forEach((item,i)=>item.sortOrder=i);saveClips(true);renderClipsList();});}
-}
-
-function openHistory(c){
-  const existing=document.getElementById('clip-history-overlay');existing?._close?.();existing?.remove();
-  const previousFocus=document.activeElement;
-  const versions=[...ensureVersions(c)].sort((a,b)=>b.savedAt-a.savedAt);
-  const o=document.createElement('div');o.id='clip-history-overlay';o.className='history-overlay';
-  o.innerHTML=`<div class="history-modal" role="dialog" aria-modal="true" aria-label="Version history"><div class="history-header"><div><strong>${esc(c.name)}</strong><div class="clip-meta">${versions.length} previous version${versions.length===1?'':'s'}</div></div><button type="button" class="history-close" aria-label="Close version history">×</button></div><div class="history-current"><strong>Current</strong> · ${fmt(c.updatedAt||c.createdAt)}<div class="history-preview">${c.type==='image'?'[Image]':esc(preview(c.content))}</div></div>${versions.map((v,i)=>`<div class="history-item"><div><strong>Version ${versions.length-i}</strong> · ${fmt(v.savedAt)} · ${esc(v.type)}<div class="history-preview">${v.type==='image'?'[Image]':esc(preview(v.content))}</div><div class="history-diff">${esc(diffSummary(v.type,v.content,c.type,c.content))}</div></div><button type="button" class="btn-secondary" data-restore="${esc(v.id)}">Restore</button></div>`).join('')||'<div class="empty-state">No previous versions.</div>'}</div>`;
-  const close=()=>{document.removeEventListener('keydown',onKeydown);o.remove();previousFocus?.focus?.({preventScroll:true});};
-  const onKeydown=e=>{if(e.key==='Escape'){e.preventDefault();close();}};
-  o._close=close;document.addEventListener('keydown',onKeydown);
-  document.body.appendChild(o);
-  const closeBtn=o.querySelector('.history-close');closeBtn.onclick=close;closeBtn.focus();
-  o.onclick=e=>{if(e.target===o)close()};
-  o.querySelectorAll('[data-restore]').forEach(b=>b.onclick=()=>{if(c.locked){notify('Unlock clip before restoring');return;}const v=c.versions.find(x=>x.id===b.dataset.restore);if(v&&restoreVersion(c,v)){close();renderClipsList();notify('Version restored')}});
-}
-
-const EXTRA_APPEARANCE={
-  'dock-shadow-softness':['dockShadowSoftness','px'],'dock-shadow-direction':['dockShadowDirection','°'],'dock-shadow-distance':['dockShadowDistance','px'],
-  'dock-border-width':['dockBorderWidth','px'],'dock-border-color':['dockBorderColor',''],'dock-border-opacity':['dockBorderOpacity','%']
-};
-function renderExtraAppearance(){for(const [id,[key,unit]] of Object.entries(EXTRA_APPEARANCE)){document.getElementById(id).value=state.settings[key];document.getElementById(id+'-value').textContent=state.settings[key]+unit;}}
-let customPresets=[],selectedPreset='',presetsOptionSignature=null;
-const APPEARANCE_KEY_SET=new Set(WeavyAppearance.keys);
-const allPresets=()=>[...WeavyAppearance.presets,...customPresets];
-function applySelectedPreset(){const p=allPresets().find(p=>p.id===selectedPreset);if(!p)return;Object.assign(state.settings,p.values);saveSettings();renderSettings();}
-function renderPresets(){
-  const list=allPresets();let selected=list.find(p=>p.id===selectedPreset);
-  if(!selected){selected=list.find(p=>WeavyAppearance.equal(p.values,state.settings));selectedPreset=selected?.id||'';}
-  const select=document.getElementById('appearance-preset');
-  const optSig=customPresets.map(p=>`${p.id}\0${p.name}`).join('\n');
-  if(optSig!==presetsOptionSignature){
-    presetsOptionSignature=optSig;
-    select.innerHTML='<option value="" disabled>Custom appearance</option><optgroup label="Built-in">'+WeavyAppearance.presets.map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join('')+'</optgroup>'+(customPresets.length?'<optgroup label="My presets">'+customPresets.map(p=>`<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')+'</optgroup>':'');
+async function copyClipPayload(c) {
+  if (c.type === 'image') {
+    const b = dataUrlToBlob(c.content);
+    await navigator.clipboard.write([new ClipboardItem({ [b.type || 'image/png']: b })]);
+  } else {
+    await navigator.clipboard.writeText(String(c.content));
   }
-  select.value=selectedPreset;
-  const own=!!selected?.id.startsWith('custom-');
-  document.getElementById('preset-apply').disabled=!selected;
-  const nameInput=document.getElementById('preset-name');if(own&&!nameInput.value)nameInput.value=selected.name;
-  document.getElementById('preset-update').disabled=!own;
-  document.getElementById('preset-delete').disabled=!own;
-  const modified=selected&&!WeavyAppearance.equal(selected.values,state.settings);
-  document.getElementById('preset-status').textContent=modified?'Modified · update your preset or save a new one.':selected?'Preset: '+selected.name+' · includes dock and settings-page theme.':'Save the current dock and page theme as a preset.';
 }
-async function persistPreset(operation){
-  const name=document.getElementById('preset-name').value.trim();
-  if(operation!=='delete'&&!name){document.getElementById('preset-name').focus();notify('Enter a preset name');return;}
-  if(operation!=='create'&&!selectedPreset.startsWith('custom-'))return;
-  if(operation==='delete'&&!confirm('Delete this custom preset? Your current appearance will stay the same.'))return;
-  const buttons=['preset-create','preset-update','preset-delete'];buttons.forEach(id=>document.getElementById(id).disabled=true);
-  try{
-    const result=await chrome.runtime.sendMessage({action:'presetMutation',operation,id:selectedPreset,name,values:WeavyAppearance.snapshot(state.settings)});
-    if(!result?.success)throw new Error(result?.error||'Could not save preset');
-    customPresets=result.presets;selectedPreset=result.selectedId||'';
-    if(operation==='delete')document.getElementById('preset-name').value='';
-    notify(operation==='delete'?'Preset deleted':operation==='update'?'Preset updated':'Preset created');
-  }catch(error){notify(error.message)}finally{document.getElementById('preset-create').disabled=false;renderPresets();}
+
+function duplicateClip(c) {
+  const ordered = [...state.clips].sort((a, b) => a.sortOrder - b.sortOrder);
+  const idx = ordered.findIndex(x => x.id === c.id);
+  const now = Date.now();
+  const copy = {
+    id: crypto.randomUUID(),
+    name: `${c.name} (copy)`.slice(0, 300),
+    type: c.type,
+    content: c.content,
+    icon: c.icon || '📦',
+    group: c.group || '',
+    pinned: c.pinned,
+    locked: false,
+    createdAt: now,
+    updatedAt: now,
+    usageCount: 0,
+    versions: [],
+    sortOrder: 0
+  };
+  ordered.splice(idx >= 0 ? idx + 1 : ordered.length, 0, copy);
+  ordered.forEach((item, i) => { item.sortOrder = i; });
+  state.clips = ordered;
+  saveClips(true);
+  renderClipsList();
+  notify('Clip duplicated');
+  return copy;
 }
-function openQuickFind(){WeavyUI.palette({clips:()=>getFilteredClipsForPalette(),onChoose:async clip=>{try{if(clip.type==='image'){const b=dataUrlToBlob(clip.content);await navigator.clipboard.write([new ClipboardItem({[b.type||'image/png']:b})])}else await navigator.clipboard.writeText(String(clip.content));notify('Copied · paste into Weavy')}catch{notify('Could not copy clip')}}});}
-function getFilteredClipsForPalette(){return [...state.clips].sort((a,b)=>a.sortOrder-b.sortOrder);}
+
+async function handleClipAction(e) {
+  const c = state.clips.find(x => x.id === e.currentTarget.dataset.id);
+  const a = e.currentTarget.dataset.action;
+  if (!c) return;
+  if (a === 'inspect') { openClipInspector(c, e.currentTarget); return; }
+  if (a === 'move-up') { moveClipByOffset(c.id, -1); return; }
+  if (a === 'move-down') { moveClipByOffset(c.id, 1); return; }
+  if (a === 'group') { startRename(c.id, e.currentTarget.closest('.clip-item').querySelector('.clip-meta'), 'group'); return; }
+  if (a === 'pin') { c.pinned = !c.pinned; saveClips(true); renderClipsList(); notify(c.pinned ? 'Pinned' : 'Unpinned'); }
+  if (a === 'lock') { c.locked = !c.locked; saveClips(true); renderClipsList(); notify(c.locked ? 'Clip locked' : 'Clip unlocked'); }
+  if (a === 'copy') { try { await copyClipPayload(c); notify('Copied'); } catch { notify('Copy failed'); } }
+  if (a === 'update') {
+    if (c.locked) { notify('Unlock clip before updating'); return; }
+    try { const changed = await updateClipFromClipboard(c); renderClipsList(); notify(changed ? 'Clip updated' : 'No content change'); }
+    catch (err) { notify(err.message || 'Update failed'); }
+  }
+  if (a === 'history') openHistory(c);
+  if (a === 'delete') {
+    if (c.locked) { notify('Unlock clip before deleting'); return; }
+    if (state.settings.showDeleteConfirm && !confirm(`Delete "${c.name}"?`)) return;
+    const idx = state.clips.indexOf(c); if (idx < 0) return;
+    state.clips.splice(idx, 1); saveClips(true); renderClipsList();
+    notify('Clip deleted', () => {
+      if (state.clips.some(x => x.id === c.id)) return;
+      state.clips.splice(Math.min(idx, state.clips.length), 0, c);
+      state.clips.forEach((item, i) => { item.sortOrder = i; });
+      saveClips(true); renderClipsList();
+    });
+  }
+}
+
+function openHistory(c) {
+  const existing = document.getElementById('clip-history-overlay');
+  existing?._close?.(); existing?.remove();
+  const previousFocus = document.activeElement;
+  const versions = [...ensureVersions(c)].sort((a, b) => b.savedAt - a.savedAt);
+  const o = document.createElement('div');
+  o.id = 'clip-history-overlay'; o.className = 'history-overlay';
+  o.innerHTML = `<div class="history-modal" role="dialog" aria-modal="true" aria-label="Version history"><div class="history-header"><div><strong>${esc(c.name)}</strong><div class="clip-meta">${versions.length} previous version${versions.length === 1 ? '' : 's'}</div></div><button type="button" class="history-close" aria-label="Close version history">×</button></div><div class="history-current"><strong>Current</strong> · ${fmt(c.updatedAt || c.createdAt)}<div class="history-preview">${c.type === 'image' ? '[Image]' : esc(preview(c.content))}</div></div>${versions.map((v, i) => `<div class="history-item"><div><strong>Version ${versions.length - i}</strong> · ${fmt(v.savedAt)} · ${esc(v.type)}<div class="history-preview">${v.type === 'image' ? '[Image]' : esc(preview(v.content))}</div><div class="history-diff">${esc(diffSummary(v.type, v.content, c.type, c.content))}</div></div><button type="button" class="btn-secondary" data-restore="${esc(v.id)}">Restore</button></div>`).join('') || '<div class="empty-state">No previous versions.</div>'}</div>`;
+  const close = () => { document.removeEventListener('keydown', onKeydown); o.remove(); previousFocus?.focus?.({ preventScroll: true }); };
+  const onKeydown = e => { if (e.key === 'Escape') { e.preventDefault(); close(); } };
+  o._close = close; document.addEventListener('keydown', onKeydown);
+  document.body.appendChild(o);
+  const closeBtn = o.querySelector('.history-close'); closeBtn.onclick = close; closeBtn.focus();
+  o.onclick = e => { if (e.target === o) close(); };
+  o.querySelectorAll('[data-restore]').forEach(b => {
+    b.onclick = () => {
+      if (c.locked) { notify('Unlock clip before restoring'); return; }
+      const v = c.versions.find(x => x.id === b.dataset.restore);
+      if (v && restoreVersion(c, v)) { close(); renderClipsList(); notify('Version restored'); }
+    };
+  });
+}
+
+function openClipInspector(c, triggerEl) {
+  document.getElementById('wc-clip-inspector')?.remove();
+  const previousFocus = triggerEl || document.activeElement;
+  const dialog = document.createElement('dialog');
+  dialog.id = 'wc-clip-inspector'; dialog.className = 'wc-modal-dialog';
+  dialog.setAttribute('aria-label', 'Inspect and edit clip');
+  const isImage = c.type === 'image';
+  const charCount = isImage ? `${Math.round((c.content.length * 0.75) / 1024)} KB` : `${String(c.content || '').length} chars`;
+  dialog.innerHTML = `
+    <div class="history-header">
+      <div><strong>${esc(c.icon || '📦')} ${esc(c.name)}</strong><div class="clip-meta">${esc(c.type.toUpperCase())} · ${charCount} · Used ${Number(c.usageCount) || 0}×</div></div>
+      <button type="button" class="history-close" aria-label="Close inspector">×</button>
+    </div>
+    <div class="wc-inspector-meta">
+      <span>Created: ${fmt(c.createdAt)}</span>
+      <span>Updated: ${fmt(c.updatedAt || c.createdAt)}</span>
+      ${c.group ? `<span>Group: ${esc(c.group)}</span>` : ''}
+      ${c.locked ? '<span>🔒 Locked (read-only)</span>' : ''}
+    </div>
+    ${isImage
+      ? `<div class="wc-inspector-image-wrap"><img alt="${esc(c.name)}"></div><p class="wc-dialog-status" id="wc-inspector-img-dim"></p>`
+      : `<textarea id="wc-inspector-editor" class="wc-dialog-textarea" ${c.locked ? 'readonly' : ''} aria-label="Clip content"></textarea><p class="wc-dialog-status" id="wc-inspector-status"></p>`
+    }
+    <div class="wc-dialog-footer">
+      <div class="button-row">
+        <button type="button" class="btn-secondary" id="wc-insp-copy">Copy</button>
+        <button type="button" class="btn-secondary" id="wc-insp-dup">Duplicate</button>
+        ${isImage ? '<button type="button" class="btn-secondary" id="wc-insp-download">Download image</button>' : ''}
+        ${!isImage ? '<button type="button" class="btn-ghost" id="wc-insp-format">Format JSON</button>' : ''}
+      </div>
+      <div class="button-row">
+        ${!isImage && !c.locked ? '<button type="button" class="btn-primary" id="wc-insp-save">Save changes</button>' : ''}
+        <button type="button" class="btn-ghost" id="wc-insp-close">Close</button>
+      </div>
+    </div>`;
+  document.body.appendChild(dialog);
+  const close = () => { if (dialog.open) dialog.close(); dialog.remove(); previousFocus?.focus?.({ preventScroll: true }); };
+  dialog.addEventListener('cancel', e => { e.preventDefault(); close(); });
+  dialog.addEventListener('click', e => { if (e.target === dialog) close(); });
+  dialog.querySelector('.history-close').onclick = close;
+  dialog.querySelector('#wc-insp-close').onclick = close;
+  dialog.querySelector('#wc-insp-copy').onclick = async () => {
+    try { await copyClipPayload(c); notify('Copied'); } catch { notify('Copy failed'); }
+  };
+  dialog.querySelector('#wc-insp-dup').onclick = () => { duplicateClip(c); close(); };
+
+  if (isImage) {
+    const img = dialog.querySelector('img');
+    if (/^data:image\/(png|jpe?g|webp|gif|avif|bmp);base64,/i.test(c.content)) img.src = c.content;
+    img.onload = () => {
+      const dim = dialog.querySelector('#wc-inspector-img-dim');
+      if (dim) dim.textContent = `${img.naturalWidth} × ${img.naturalHeight} px`;
+    };
+    dialog.querySelector('#wc-insp-download').onclick = () => {
+      const blob = dataUrlToBlob(c.content);
+      const ext = (blob.type.split('/')[1] || 'png').replace('jpeg', 'jpg');
+      const a = document.createElement('a'), url = URL.createObjectURL(blob);
+      a.href = url; a.download = `${c.name.replace(/[^\w.-]+/g, '_').slice(0, 60) || 'clip'}.${ext}`;
+      a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+    };
+  } else {
+    const editor = dialog.querySelector('#wc-inspector-editor');
+    const statusEl = dialog.querySelector('#wc-inspector-status');
+    editor.value = String(c.content ?? '');
+    const validateEditor = () => {
+      const v = editor.value;
+      if (!v) { statusEl.textContent = 'Content cannot be empty'; statusEl.dataset.error = 'true'; return null; }
+      let nextType = 'text';
+      try { JSON.parse(v); nextType = 'json'; statusEl.textContent = 'Valid JSON · saving keeps previous version in history'; statusEl.dataset.error = 'false'; }
+      catch { statusEl.textContent = 'Plain text · saving keeps previous version in history'; statusEl.dataset.error = 'false'; }
+      return { type: nextType, content: v };
+    };
+    validateEditor();
+    editor.addEventListener('input', validateEditor);
+    dialog.querySelector('#wc-insp-format').onclick = () => {
+      try {
+        editor.value = JSON.stringify(JSON.parse(editor.value), null, 2);
+        validateEditor();
+      } catch {
+        statusEl.textContent = 'Invalid JSON — cannot format';
+        statusEl.dataset.error = 'true';
+      }
+    };
+    const saveBtn = dialog.querySelector('#wc-insp-save');
+    if (saveBtn) {
+      saveBtn.onclick = () => {
+        if (c.locked) return;
+        const parsed = validateEditor();
+        if (!parsed) return;
+        if (signature(c.type, c.content) === signature(parsed.type, parsed.content)) {
+          close(); notify('No content change'); return;
+        }
+        ensureVersions(c).push(snapshot(c)); trimVersions(c);
+        c.type = parsed.type; c.content = parsed.content; c.updatedAt = Date.now();
+        saveClips(true); renderClipsList(); close(); notify('Clip saved');
+      };
+    }
+  }
+  dialog.showModal();
+  (dialog.querySelector('#wc-inspector-editor') || dialog.querySelector('.history-close'))?.focus();
+}
+
+function openNewClipDialog() {
+  document.getElementById('wc-new-clip-dialog')?.remove();
+  const previousFocus = document.activeElement;
+  const dialog = document.createElement('dialog');
+  dialog.id = 'wc-new-clip-dialog'; dialog.className = 'wc-modal-dialog';
+  dialog.setAttribute('aria-label', 'Create new clip');
+  const now = new Date();
+  const defaultName = `Clip ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+  dialog.innerHTML = `
+    <div class="history-header">
+      <strong>New Clip</strong>
+      <button type="button" class="history-close" aria-label="Close new clip dialog">×</button>
+    </div>
+    <div class="settings-grid two">
+      <label class="field"><span>Name</span><input id="wc-new-clip-name" class="search-input" maxlength="300" value="${esc(defaultName)}"></label>
+      <label class="field"><span>Group (optional)</span><input id="wc-new-clip-group" class="search-input" maxlength="300" list="wc-group-suggestions" placeholder="e.g. Prompts"></label>
+    </div>
+    <div class="field top-gap">
+      <div class="field-label-row"><label for="wc-new-clip-content">Content (Text or JSON)</label><button type="button" class="btn-ghost" id="wc-new-clip-paste">Paste from clipboard</button></div>
+      <textarea id="wc-new-clip-content" class="wc-dialog-textarea" placeholder="Paste prompt, snippet or JSON…"></textarea>
+    </div>
+    <p class="wc-dialog-status" id="wc-new-clip-status"></p>
+    <div class="wc-dialog-footer">
+      <label class="toggle-label"><input type="checkbox" role="switch" id="wc-new-clip-pin" checked><span class="toggle-slider"></span><span>Pin to dock</span></label>
+      <div class="button-row">
+        <button type="button" class="btn-ghost" id="wc-new-clip-cancel">Cancel</button>
+        <button type="button" class="btn-primary" id="wc-new-clip-save">Create clip</button>
+      </div>
+    </div>`;
+  document.body.appendChild(dialog);
+  let pastedImage = null;
+  const contentEl = dialog.querySelector('#wc-new-clip-content');
+  const statusEl = dialog.querySelector('#wc-new-clip-status');
+  const close = () => { if (dialog.open) dialog.close(); dialog.remove(); previousFocus?.focus?.({ preventScroll: true }); };
+  dialog.addEventListener('cancel', e => { e.preventDefault(); close(); });
+  dialog.addEventListener('click', e => { if (e.target === dialog) close(); });
+  dialog.querySelector('.history-close').onclick = close;
+  dialog.querySelector('#wc-new-clip-cancel').onclick = close;
+
+  dialog.querySelector('#wc-new-clip-paste').onclick = async () => {
+    try {
+      const data = await readClipboard();
+      if (!data?.content) { statusEl.textContent = 'Clipboard is empty'; statusEl.dataset.error = 'true'; return; }
+      if (data.type === 'image') {
+        pastedImage = data.content;
+        contentEl.value = '[Clipboard image ready]';
+        contentEl.disabled = true;
+        statusEl.textContent = 'Image captured from clipboard';
+        statusEl.dataset.error = 'false';
+      } else {
+        pastedImage = null;
+        contentEl.disabled = false;
+        contentEl.value = data.content;
+        statusEl.textContent = data.type === 'json' ? 'Detected JSON from clipboard' : 'Detected text from clipboard';
+        statusEl.dataset.error = 'false';
+      }
+    } catch {
+      statusEl.textContent = 'Clipboard read blocked — paste directly into the box';
+      statusEl.dataset.error = 'true';
+    }
+  };
+  contentEl.addEventListener('input', () => {
+    pastedImage = null;
+    if (!contentEl.value.trim()) { statusEl.textContent = ''; return; }
+    try { JSON.parse(contentEl.value); statusEl.textContent = 'Detected JSON'; }
+    catch { statusEl.textContent = 'Detected plain text'; }
+    statusEl.dataset.error = 'false';
+  });
+  dialog.querySelector('#wc-new-clip-save').onclick = () => {
+    const name = dialog.querySelector('#wc-new-clip-name').value.trim().slice(0, 300) || defaultName;
+    const group = dialog.querySelector('#wc-new-clip-group').value.trim().slice(0, 300);
+    const pinned = dialog.querySelector('#wc-new-clip-pin').checked;
+    let type = 'text', content = contentEl.value;
+    if (pastedImage) { type = 'image'; content = pastedImage; }
+    else {
+      if (!content) { statusEl.textContent = 'Enter content or paste from clipboard'; statusEl.dataset.error = 'true'; contentEl.focus(); return; }
+      try { JSON.parse(content); type = 'json'; } catch { type = 'text'; }
+    }
+    const maxOrder = state.clips.reduce((n, item) => Math.max(n, Number.isFinite(item.sortOrder) ? item.sortOrder : -1), -1);
+    const t = Date.now();
+    state.clips.push({
+      id: crypto.randomUUID(), name, type, content,
+      icon: type === 'json' ? '📦' : type === 'image' ? '🖼' : '📝',
+      pinned, locked: false, group, createdAt: t, updatedAt: t, usageCount: 0, versions: [], sortOrder: maxOrder + 1
+    });
+    saveClips(true); renderClipsList(); close(); notify('Clip created');
+  };
+  dialog.showModal();
+  contentEl.focus();
+}
+
+/* Unified slider + unbounded numeric input + double-click reset configuration */
+const SLIDER_CONFIG = {
+  borderRadius:           { rangeId: 'border-radius',           numId: 'border-radius-num',           extId: 'border-radius-extended',           rail: [0, 24],   min: 0,         max: Infinity, step: 1,    unit: 'px', scope: 'dock' },
+  dockOpacity:            { rangeId: 'dock-opacity',            numId: 'dock-opacity-num',            extId: null,                               rail: [0, 100],  min: 0,         max: 100,      step: 1,    unit: '%',  scope: 'dock' },
+  dockBlur:               { rangeId: 'dock-blur',               numId: 'dock-blur-num',               extId: 'dock-blur-extended',               rail: [0, 24],   min: 0,         max: Infinity, step: 1,    unit: 'px', scope: 'dock' },
+  dockShadow:             { rangeId: 'dock-shadow',             numId: 'dock-shadow-num',             extId: null,                               rail: [0, 48],   min: 0,         max: 48,       step: 1,    unit: '%',  scope: 'dock',
+    toUi: v => Math.round(v / 48 * 100), fromUi: v => Math.round(Math.min(100, Math.max(0, v)) / 100 * 48) },
+  dockShadowSoftness:     { rangeId: 'dock-shadow-softness',    numId: 'dock-shadow-softness-num',    extId: 'dock-shadow-softness-extended',    rail: [0, 80],   min: 0,         max: Infinity, step: 1,    unit: 'px', scope: 'dock' },
+  dockShadowDirection:    { rangeId: 'dock-shadow-direction',   numId: 'dock-shadow-direction-num',   extId: 'dock-shadow-direction-extended',   rail: [0, 360],  min: -Infinity, max: Infinity, step: 1,    unit: '°',  scope: 'dock' },
+  dockShadowDistance:     { rangeId: 'dock-shadow-distance',    numId: 'dock-shadow-distance-num',    extId: 'dock-shadow-distance-extended',    rail: [0, 40],   min: 0,         max: Infinity, step: 0.25, unit: 'px', scope: 'dock' },
+  dockBorderWidth:        { rangeId: 'dock-border-width',       numId: 'dock-border-width-num',       extId: 'dock-border-width-extended',       rail: [0, 6],    min: 0,         max: Infinity, step: 0.5,  unit: 'px', scope: 'dock' },
+  dockBorderOpacity:      { rangeId: 'dock-border-opacity',     numId: 'dock-border-opacity-num',     extId: null,                               rail: [0, 100],  min: 0,         max: 100,      step: 1,    unit: '%',  scope: 'dock' },
+  settingsPatternSpacing: { rangeId: 'settings-pattern-spacing',numId: 'settings-pattern-spacing-num',extId: 'settings-pattern-spacing-extended',rail: [8, 64],   min: 8,         max: Infinity, step: 1,    unit: 'px', scope: 'page' },
+  settingsPatternOpacity: { rangeId: 'settings-pattern-opacity',numId: 'settings-pattern-opacity-num',extId: 'settings-pattern-opacity-extended',rail: [0, 30],   min: 0,         max: 100,      step: 1,    unit: '%',  scope: 'page' },
+  dockMaxWidth:           { rangeId: 'dock-max-width',          numId: 'dock-max-width-num',          extId: 'dock-max-width-extended',          rail: [240, 1800],min: 240,      max: Infinity, step: 10,   unit: 'px', scope: 'behavior' }
+};
+
+const COLOR_CONFIG = {
+  accentColor:         { id: 'accent-color',         scope: 'dock', label: 'Accent color' },
+  bgColor:             { id: 'bg-color',             scope: 'dock', label: 'Background color' },
+  dockBorderColor:     { id: 'dock-border-color',    scope: 'dock', label: 'Outline color' },
+  settingsBgColor:     { id: 'settings-bg-color',    scope: 'page', label: 'Page background' },
+  settingsPanelColor:  { id: 'settings-panel-color', scope: 'page', label: 'Menu / section background' },
+  settingsAccentColor: { id: 'settings-accent-color',scope: 'page', label: 'Controls accent' }
+};
+
+const SEGMENTED_CONFIG = {
+  settingsOpenMode:            { name: 'settings-open-mode',       numeric: false },
+  dockButtonSize:              { name: 'dock-button-size',         numeric: true,  after: () => updateAppearancePreview() },
+  accentMode:                  { name: 'accent-mode',              numeric: false, after: () => updateAppearancePreview() },
+  duplicateBehavior:           { name: 'duplicate-behavior',       numeric: false },
+  maxVersions:                 { name: 'max-versions',             numeric: true },
+  defaultDockHorizontalAnchor: { name: 'default-dock-h-anchor',    numeric: false, after: () => updatePositionPreview() },
+  defaultDockVerticalAnchor:   { name: 'default-dock-v-anchor',    numeric: false, after: () => updatePositionPreview() },
+  dockOverflowMode:            { name: 'dock-overflow-mode',       numeric: false, after: () => { const el = document.getElementById('dock-max-width'); if (el) el.disabled = state.settings.dockOverflowMode !== 'scroll'; syncSliderControl('dockMaxWidth'); updatePositionPreview(); } }
+};
+
+const APPEARANCE_KEY_SET = new Set(WeavyAppearance.keys);
+const sliderStates = new Map();
+
+function afterSettingChanged(scope) {
+  if (scope === 'dock') { updateAppearancePreview(); updatePositionPreview(); }
+  else if (scope === 'page') updatePageAppearance();
+  else if (scope === 'behavior') updatePositionPreview();
+}
+
+function syncSliderControl(key, force = false) {
+  const cfg = SLIDER_CONFIG[key];
+  if (!cfg) return;
+  const rangeEl = document.getElementById(cfg.rangeId);
+  const numEl = document.getElementById(cfg.numId);
+  const extEl = cfg.extId ? document.getElementById(cfg.extId) : null;
+  const resetBtn = document.querySelector(`[data-reset-key="${key}"]`);
+  const val = Number(state.settings[key] ?? getEffectiveDefault(key));
+  const uiVal = cfg.toUi ? cfg.toUi(val) : val;
+  const defVal = getEffectiveDefault(key);
+  const defUiVal = cfg.toUi ? cfg.toUi(defVal) : defVal;
+  const disabled = (key === 'settingsPatternSpacing' || key === 'settingsPatternOpacity')
+    ? !state.settings.settingsPatternEnabled
+    : key === 'dockMaxWidth' ? state.settings.dockOverflowMode !== 'scroll' : false;
+
+  if (rangeEl) {
+    const targetMin = val < cfg.rail[0] ? Math.floor(val) : cfg.rail[0];
+    const targetMax = val > cfg.rail[1] ? Math.ceil(val) : cfg.rail[1];
+    rangeEl.min = String(targetMin);
+    rangeEl.max = String(targetMax);
+    rangeEl.value = String(val);
+    rangeEl.disabled = disabled;
+    rangeEl.title = `Double-click slider to reset to ${defUiVal}${cfg.unit}`;
+  }
+  if (numEl) {
+    numEl.disabled = disabled;
+    if (force || document.activeElement !== numEl) numEl.value = String(uiVal);
+  }
+  if (extEl) extEl.hidden = val >= cfg.rail[0] && val <= cfg.rail[1];
+  if (resetBtn) {
+    resetBtn.disabled = disabled || val === defVal;
+    resetBtn.title = `Reset to default (${defUiVal}${cfg.unit})`;
+  }
+}
+
+function syncColorControl(key, force = false) {
+  const cfg = COLOR_CONFIG[key];
+  if (!cfg) return;
+  const hex = String(state.settings[key] ?? getEffectiveDefault(key));
+  const def = getEffectiveDefault(key);
+  const inputEl = document.getElementById(cfg.id);
+  const swatchEl = document.querySelector(`[data-color-trigger="${key}"]`);
+  const resetBtn = document.querySelector(`[data-reset-key="${key}"]`);
+  if (inputEl && (force || document.activeElement !== inputEl)) {
+    inputEl.value = hex;
+    inputEl.classList?.remove('invalid');
+  }
+  if (swatchEl) swatchEl.style.backgroundColor = hex;
+  if (resetBtn) {
+    resetBtn.disabled = hex.toLowerCase() === String(def).toLowerCase();
+    resetBtn.title = `Reset to default (${def})`;
+  }
+  if (activeColorPopover?.key === key) activeColorPopover.sync(hex);
+}
+
+function resetSingleSetting(key) {
+  const defVal = getEffectiveDefault(key);
+  state.settings[key] = defVal;
+  if (SLIDER_CONFIG[key]) {
+    syncSliderControl(key, true);
+    afterSettingChanged(SLIDER_CONFIG[key].scope);
+  } else if (COLOR_CONFIG[key]) {
+    syncColorControl(key, true);
+    afterSettingChanged(COLOR_CONFIG[key].scope);
+  }
+  saveSettings();
+  if (APPEARANCE_KEY_SET.has(key)) renderPresets();
+}
+
+let activeColorPopover = null;
+function closeColorPopover(returnFocus = false) {
+  if (!activeColorPopover) return;
+  const { el, trigger, onOutside, onKey } = activeColorPopover;
+  activeColorPopover = null;
+  clearTimeout(el._outsideTimer);
+  document.removeEventListener('click', onOutside);
+  document.removeEventListener('keydown', onKey);
+  trigger?.setAttribute('aria-expanded', 'false');
+  el.remove();
+  if (returnFocus) trigger?.focus?.({ preventScroll: true });
+}
+
+function openColorPopover(key, trigger) {
+  if (activeColorPopover?.key === key) { closeColorPopover(false); return; }
+  closeColorPopover(false);
+  const cfg = COLOR_CONFIG[key];
+  if (!cfg) return;
+  const pop = document.createElement('div');
+  pop.id = 'wc-color-popover';
+  pop.className = 'color-popover';
+  pop.setAttribute('role', 'dialog');
+  pop.setAttribute('aria-label', `${cfg.label} picker`);
+  let format = 'hex';
+  let currentHsv = WeavyAppearance.rgbToHsv(...WeavyAppearance.rgb(state.settings[key] || '#ffffff'));
+
+  pop.innerHTML = `
+    <div class="color-sv-pad" tabindex="0" role="slider" aria-label="Saturation and brightness">
+      <div class="color-sv-white"></div><div class="color-sv-black"></div>
+      <div class="color-sv-thumb"></div>
+    </div>
+    <div class="color-hue-row">
+      <input type="range" class="color-hue-slider" min="0" max="360" step="1" aria-label="Hue">
+    </div>
+    <div class="segmented compact" role="radiogroup" aria-label="Color format">
+      <label class="seg-option"><input type="radio" name="wc-color-fmt" value="hex" checked><span>HEX</span></label>
+      <label class="seg-option"><input type="radio" name="wc-color-fmt" value="rgb"><span>RGB</span></label>
+      <label class="seg-option"><input type="radio" name="wc-color-fmt" value="hsl"><span>HSL</span></label>
+    </div>
+    <div class="color-popover-value-row">
+      <input type="text" class="color-popover-input" spellcheck="false" autocomplete="off" aria-label="Formatted color value">
+      ${'EyeDropper' in globalThis ? '<button type="button" class="btn-secondary" data-eyedropper title="Pick color from screen">Dropper</button>' : ''}
+    </div>
+    <div class="color-swatches-grid">${QUICK_SWATCHES.map(c => `<button type="button" class="color-preset-swatch" data-swatch="${c}" style="background:${c}" aria-label="Use ${c}" title="${c}"></button>`).join('')}</div>
+    <div class="color-popover-footer">
+      <button type="button" class="btn-ghost" data-pop-reset>Reset</button>
+      <button type="button" class="btn-secondary" data-pop-close>Done</button>
+    </div>`;
+  document.body.appendChild(pop);
+
+  const pad = pop.querySelector('.color-sv-pad');
+  const thumb = pop.querySelector('.color-sv-thumb');
+  const hueEl = pop.querySelector('.color-hue-slider');
+  const valInput = pop.querySelector('.color-popover-input');
+
+  const positionPopover = () => {
+    const r = trigger.getBoundingClientRect();
+    const pr = pop.getBoundingClientRect();
+    const left = Math.max(8, Math.min(r.left, innerWidth - pr.width - 8));
+    const top = r.bottom + 8 + pr.height <= innerHeight ? r.bottom + 8 : Math.max(8, r.top - pr.height - 8);
+    pop.style.left = left + 'px';
+    pop.style.top = top + 'px';
+  };
+  positionPopover();
+  trigger.setAttribute('aria-expanded', 'true');
+
+  const renderPad = () => {
+    const [h, s, v] = currentHsv;
+    const pureRgb = WeavyAppearance.hsvToRgb(h, 100, 100);
+    pad.style.backgroundColor = WeavyAppearance.toHex(...pureRgb);
+    thumb.style.left = `${s}%`;
+    thumb.style.top = `${100 - v}%`;
+    hueEl.value = String(h);
+    if (document.activeElement !== valInput) valInput.value = WeavyAppearance.formatColor(state.settings[key], format);
+  };
+  const commitHex = (hex, keepHsv = false) => {
+    state.settings[key] = hex;
+    if (!keepHsv) currentHsv = WeavyAppearance.rgbToHsv(...WeavyAppearance.rgb(hex));
+    renderPad();
+    syncColorControl(key);
+    afterSettingChanged(cfg.scope);
+    renderPresets();
+    saveSettings();
+  };
+  const applyPadClientPoint = (clientX, clientY) => {
+    const rect = pad.getBoundingClientRect();
+    const s = Math.max(0, Math.min(100, Math.round(((clientX - rect.left) / Math.max(1, rect.width)) * 100)));
+    const v = Math.max(0, Math.min(100, Math.round((1 - (clientY - rect.top) / Math.max(1, rect.height)) * 100)));
+    currentHsv = [currentHsv[0], s, v];
+    commitHex(WeavyAppearance.toHex(...WeavyAppearance.hsvToRgb(...currentHsv)), true);
+  };
+
+  pad.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    pad.setPointerCapture?.(e.pointerId);
+    applyPadClientPoint(e.clientX, e.clientY);
+    const onMove = ev => applyPadClientPoint(ev.clientX, ev.clientY);
+    const onUp = () => { document.removeEventListener('pointermove', onMove); document.removeEventListener('pointerup', onUp); };
+    document.addEventListener('pointermove', onMove);
+    document.addEventListener('pointerup', onUp);
+  });
+  pad.addEventListener('keydown', e => {
+    const step = e.shiftKey ? 10 : 2;
+    let [h, s, v] = currentHsv;
+    if (e.key === 'ArrowRight') s = Math.min(100, s + step);
+    else if (e.key === 'ArrowLeft') s = Math.max(0, s - step);
+    else if (e.key === 'ArrowUp') v = Math.min(100, v + step);
+    else if (e.key === 'ArrowDown') v = Math.max(0, v - step);
+    else return;
+    e.preventDefault();
+    currentHsv = [h, s, v];
+    commitHex(WeavyAppearance.toHex(...WeavyAppearance.hsvToRgb(...currentHsv)), true);
+  });
+  hueEl.addEventListener('input', () => {
+    currentHsv = [Number(hueEl.value), currentHsv[1], currentHsv[2]];
+    commitHex(WeavyAppearance.toHex(...WeavyAppearance.hsvToRgb(...currentHsv)), true);
+  });
+  pop.querySelectorAll('input[name="wc-color-fmt"]').forEach(r => {
+    r.addEventListener('change', () => { if (r.checked) { format = r.value; valInput.value = WeavyAppearance.formatColor(state.settings[key], format); } });
+  });
+  valInput.addEventListener('input', () => {
+    const parsed = WeavyAppearance.parseColor(valInput.value);
+    if (parsed) commitHex(parsed);
+  });
+  valInput.addEventListener('blur', () => { valInput.value = WeavyAppearance.formatColor(state.settings[key], format); });
+  pop.querySelectorAll('[data-swatch]').forEach(b => b.addEventListener('click', () => commitHex(b.dataset.swatch)));
+  pop.querySelector('[data-eyedropper]')?.addEventListener('click', async () => {
+    try {
+      const res = await new EyeDropper().open();
+      const parsed = WeavyAppearance.parseColor(res?.sRGBHex);
+      if (parsed) commitHex(parsed);
+    } catch {}
+  });
+  pop.querySelector('[data-pop-reset]').addEventListener('click', () => { resetSingleSetting(key); renderPad(); });
+  pop.querySelector('[data-pop-close]').addEventListener('click', () => closeColorPopover(true));
+
+  const onOutside = ev => { if (!pop.contains(ev.target) && ev.target !== trigger) closeColorPopover(false); };
+  const onKey = ev => { if (ev.key === 'Escape') { ev.preventDefault(); closeColorPopover(true); } };
+  pop._outsideTimer = setTimeout(() => { if (pop.isConnected) { document.addEventListener('click', onOutside); document.addEventListener('keydown', onKey); } }, 0);
+
+  activeColorPopover = {
+    key, el: pop, trigger, onOutside, onKey,
+    sync: hex => {
+      currentHsv = WeavyAppearance.rgbToHsv(...WeavyAppearance.rgb(hex));
+      renderPad();
+    }
+  };
+  renderPad();
+  valInput.focus();
+}
+
+let customPresets = [], selectedPreset = '', presetsOptionSignature = null;
+const allPresets = () => [...WeavyAppearance.presets, ...customPresets];
+function applySelectedPreset() {
+  const p = allPresets().find(item => item.id === selectedPreset);
+  if (!p) return;
+  Object.assign(state.settings, p.values);
+  saveSettings(); renderSettings(true);
+}
+function renderPresets() {
+  const list = allPresets();
+  let selected = list.find(p => p.id === selectedPreset);
+  if (!selected) { selected = list.find(p => WeavyAppearance.equal(p.values, state.settings)); selectedPreset = selected?.id || ''; }
+  const select = document.getElementById('appearance-preset');
+  const optSig = customPresets.map(p => `${p.id}\0${p.name}`).join('\n');
+  if (optSig !== presetsOptionSignature) {
+    presetsOptionSignature = optSig;
+    select.innerHTML = '<option value="" disabled>Custom appearance</option><optgroup label="Built-in">' + WeavyAppearance.presets.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join('') + '</optgroup>' + (customPresets.length ? '<optgroup label="My presets">' + customPresets.map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('') + '</optgroup>' : '');
+  }
+  select.value = selectedPreset;
+  const own = !!selected?.id.startsWith('custom-');
+  document.getElementById('preset-apply').disabled = !selected;
+  const nameInput = document.getElementById('preset-name');
+  if (own && !nameInput.value) nameInput.value = selected.name;
+  document.getElementById('preset-update').disabled = !own;
+  document.getElementById('preset-delete').disabled = !own;
+  const modified = !selected || !WeavyAppearance.equal(selected.values, state.settings);
+  const badge = document.getElementById('preset-modified-badge');
+  if (badge) {
+    badge.hidden = !modified;
+    badge.textContent = selected ? 'Modified' : 'Custom';
+  }
+  document.getElementById('preset-status').textContent = selected && modified
+    ? 'Modified · update your preset or save a new one.'
+    : selected
+      ? 'Preset: ' + selected.name + ' · includes dock and settings-page theme.'
+      : 'Custom appearance · save as a preset or copy snapshot.';
+}
+
+async function persistPreset(operation) {
+  const name = document.getElementById('preset-name').value.trim();
+  if (operation !== 'delete' && !name) { document.getElementById('preset-name').focus(); notify('Enter a preset name'); return; }
+  if (operation !== 'create' && !selectedPreset.startsWith('custom-')) return;
+  if (operation === 'delete' && !confirm('Delete this custom preset? Your current appearance will stay the same.')) return;
+  const buttons = ['preset-create', 'preset-update', 'preset-delete'];
+  buttons.forEach(id => { document.getElementById(id).disabled = true; });
+  try {
+    const result = await chrome.runtime.sendMessage({ action: 'presetMutation', operation, id: selectedPreset, name, values: WeavyAppearance.snapshot(state.settings) });
+    if (!result?.success) throw new Error(result?.error || 'Could not save preset');
+    customPresets = result.presets; selectedPreset = result.selectedId || '';
+    if (operation === 'delete') document.getElementById('preset-name').value = '';
+    notify(operation === 'delete' ? 'Preset deleted' : operation === 'update' ? 'Preset updated' : 'Preset created');
+  } catch (error) { notify(error.message); }
+  finally { document.getElementById('preset-create').disabled = false; renderPresets(); }
+}
+
+function openQuickFind() {
+  WeavyUI.palette({
+    clips: () => getFilteredClipsForPalette(),
+    onChoose: async clip => {
+      try { await copyClipPayload(clip); notify('Copied · paste into Weavy'); }
+      catch { notify('Could not copy clip'); }
+    }
+  });
+}
+function getFilteredClipsForPalette() { return [...state.clips].sort((a, b) => a.sortOrder - b.sortOrder); }
+
 let currentSettingsSection = '';
 const sectionLinks = [];
 const visibleSettingsSections = new Set();
 function markCurrentSection(id) {
   if (id === currentSettingsSection) return;
   currentSettingsSection = id;
-  for (const {section,link} of sectionLinks) {
-    if (section.id === id) link.setAttribute('aria-current','location');
+  for (const { section, link } of sectionLinks) {
+    if (section.id === id) link.setAttribute('aria-current', 'location');
     else link.removeAttribute('aria-current');
   }
-  const link=sectionLinks.find(item=>item.section.id===id)?.link;
-  if(link){
-    // Scroll only the navigation strip; scrolling an anchor into view can cancel
-    // the page's ongoing smooth scroll or move the page unexpectedly.
-    const nav=link.parentElement,a=nav.getBoundingClientRect(),b=link.getBoundingClientRect();
-    if(b.left<a.left)nav.scrollLeft-=a.left-b.left;
-    else if(b.right>a.right)nav.scrollLeft+=b.right-a.right;
+  const link = sectionLinks.find(item => item.section.id === id)?.link;
+  if (link) {
+    const nav = link.parentElement, a = nav.getBoundingClientRect(), b = link.getBoundingClientRect();
+    if (b.left < a.left) nav.scrollLeft -= a.left - b.left;
+    else if (b.right > a.right) nav.scrollLeft += b.right - a.right;
   }
 }
 function refreshSection(id) {
   if (id === 'clips-section') renderClipsList();
-  if (id === 'dock-position-section') {updatePositionPreview();refreshCurrentPosition();}
+  if (id === 'dock-position-section') { updatePositionPreview(); refreshCurrentPosition(); }
   if (id === 'diagnostics-section') refreshDiagnostics();
 }
 function initNavigation() {
@@ -276,37 +1052,36 @@ function initNavigation() {
   const sections = [...document.querySelectorAll('.container > section')];
   const jump = section => {
     markCurrentSection(section.id);
-    // Prepare deferred content before scrolling so the destination has its final size.
     visibleSettingsSections.add(section.id);
     refreshSection(section.id);
-    section.scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
+    section.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
   };
-  sections.forEach((section,index) => {
+  sections.forEach((section, index) => {
     section.hidden = false;
-    if (!section.id) section.id = 'settings-section-'+index;
+    if (!section.id) section.id = 'settings-section-' + index;
     const heading = section.querySelector('h2');
-    heading.id = section.id+'-title';
-    section.setAttribute('aria-labelledby',heading.id);
+    heading.id = section.id + '-title';
+    section.setAttribute('aria-labelledby', heading.id);
     const link = document.createElement('a');
-    link.id = 'settings-link-'+index;
-    link.href = '#'+section.id;
+    link.id = 'settings-link-' + index;
+    link.href = '#' + section.id;
     link.textContent = heading.textContent;
-    link.onclick = e => {e.preventDefault();jump(section);};
+    link.onclick = e => { e.preventDefault(); jump(section); };
     link.onkeydown = e => {
       let next;
-      if (e.key === 'ArrowRight') next = (index+1)%sections.length;
-      if (e.key === 'ArrowLeft') next = (index+sections.length-1)%sections.length;
+      if (e.key === 'ArrowRight') next = (index + 1) % sections.length;
+      if (e.key === 'ArrowLeft') next = (index + sections.length - 1) % sections.length;
       if (e.key === 'Home') next = 0;
-      if (e.key === 'End') next = sections.length-1;
+      if (e.key === 'End') next = sections.length - 1;
       if (next === undefined) return;
-      e.preventDefault();sectionLinks[next].link.focus({preventScroll:true});jump(sections[next]);
+      e.preventDefault(); sectionLinks[next].link.focus({ preventScroll: true }); jump(sections[next]);
     };
-    nav.appendChild(link);sectionLinks.push({section,link});
+    nav.appendChild(link); sectionLinks.push({ section, link });
   });
   markCurrentSection(sections[0]?.id);
   if ('IntersectionObserver' in globalThis) {
     const visibility = new IntersectionObserver(entries => {
-      for (const {target,isIntersecting} of entries) {
+      for (const { target, isIntersecting } of entries) {
         if (isIntersecting) {
           const entered = !visibleSettingsSections.has(target.id);
           visibleSettingsSections.add(target.id);
@@ -314,173 +1089,610 @@ function initNavigation() {
         } else visibleSettingsSections.delete(target.id);
       }
       updatePreviewAlignment();
-    },{rootMargin:'200px 0px'});
-    sections.forEach(section=>visibility.observe(section));
-    window.addEventListener('pagehide',()=>visibility.disconnect(),{once:true});
+    }, { rootMargin: '200px 0px' });
+    sections.forEach(section => visibility.observe(section));
+    window.addEventListener('pagehide', () => visibility.disconnect(), { once: true });
   } else {
-    sections.forEach(section=>visibleSettingsSections.add(section.id));
-    sections.forEach(section=>refreshSection(section.id));
+    sections.forEach(section => visibleSettingsSections.add(section.id));
+    sections.forEach(section => refreshSection(section.id));
   }
-  const observer = new ResizeObserver(() => {updateTopbarOffset();updatePreviewAlignment();updatePositionPreview()});
+  const observer = new ResizeObserver(() => { updateTopbarOffset(); updatePreviewAlignment(); updatePositionPreview(); });
   observer.observe(document.querySelector('.container'));
   observer.observe(document.querySelector('.settings-topbar'));
-  window.addEventListener('pagehide',()=>observer.disconnect(),{once:true});
+  window.addEventListener('pagehide', () => observer.disconnect(), { once: true });
   updateTopbarOffset();
 }
-let topbarEl=null,previewStageEl=null,lastStageBgPos='';
-function getTopbar(){return topbarEl?.isConnected?topbarEl:(topbarEl=document.querySelector('.settings-topbar'));}
+
+let topbarEl = null, previewStageEl = null, lastStageBgPos = '';
+function getTopbar() { return topbarEl?.isConnected ? topbarEl : (topbarEl = document.querySelector('.settings-topbar')); }
 function updateSectionNavigation() {
   if (!sectionLinks.length) return;
   const bar = getTopbar();
   if (!bar) return;
-  const top = bar.getBoundingClientRect().bottom+20;
+  const top = bar.getBoundingClientRect().bottom + 20;
   let active = sectionLinks[0];
   for (const item of sectionLinks) {
     if (item.section.getBoundingClientRect().top <= top) active = item;
     else break;
   }
   const height = document.documentElement.scrollHeight;
-  if (height > innerHeight && window.scrollY+innerHeight >= height-2) active = sectionLinks.at(-1);
+  if (height > innerHeight && window.scrollY + innerHeight >= height - 2) active = sectionLinks.at(-1);
   markCurrentSection(active.section.id);
 }
 function refreshVisibleSections() {
-  for (const id of ['dock-position-section','diagnostics-section']) {
+  for (const id of ['dock-position-section', 'diagnostics-section']) {
     if (visibleSettingsSections.has(id)) refreshSection(id);
   }
 }
-function updateTopbarOffset(){
-  const bar=getTopbar();
-  if(!bar)return;
-  document.documentElement.style.setProperty('--settings-topbar-offset',Math.ceil(bar.getBoundingClientRect().height+12)+'px');
+function updateTopbarOffset() {
+  const bar = getTopbar();
+  if (!bar) return;
+  document.documentElement.style.setProperty('--settings-topbar-offset', Math.ceil(bar.getBoundingClientRect().height + 12) + 'px');
 }
-let previewFrame=0,resizeFrame=0;
-function updatePreviewAlignment(){
-  if(previewFrame)return;
-  previewFrame=requestAnimationFrame(()=>{
-    previewFrame=0;updateSectionNavigation();
-    const stage=previewStageEl?.isConnected?previewStageEl:(previewStageEl=document.querySelector('.preview-stage'));
-    if(!stage)return;
-    const r=stage.getBoundingClientRect(),pos=`${-r.left}px ${-r.top}px`;
-    if(pos!==lastStageBgPos){lastStageBgPos=pos;stage.style.backgroundPosition=pos;}
+let previewFrame = 0, resizeFrame = 0;
+function updatePreviewAlignment() {
+  if (previewFrame) return;
+  previewFrame = requestAnimationFrame(() => {
+    previewFrame = 0; updateSectionNavigation();
+    const stage = previewStageEl?.isConnected ? previewStageEl : (previewStageEl = document.querySelector('.preview-stage'));
+    if (!stage) return;
+    const r = stage.getBoundingClientRect(), pos = `${-r.left}px ${-r.top}px`;
+    if (pos !== lastStageBgPos) { lastStageBgPos = pos; stage.style.backgroundPosition = pos; }
   });
 }
-function onWindowResize(){
-  if(resizeFrame)return;
-  resizeFrame=requestAnimationFrame(()=>{resizeFrame=0;updatePreviewAlignment();updatePositionPreview();scheduleClipsRender();});
+function onWindowResize() {
+  if (resizeFrame) return;
+  resizeFrame = requestAnimationFrame(() => { resizeFrame = 0; updatePreviewAlignment(); updatePositionPreview(); scheduleClipsRender(); });
 }
-window.addEventListener('scroll',updatePreviewAlignment,{passive:true});
-window.addEventListener('resize',onWindowResize,{passive:true});
+window.addEventListener('scroll', updatePreviewAlignment, { passive: true });
+window.addEventListener('resize', onWindowResize, { passive: true });
 
-function renderSettings(){
-  document.getElementById('settings-open-mode').value=state.settings.settingsOpenMode;
-  const s=state.settings;
-  const set=(id,v)=>{const e=document.getElementById(id);if(e)e.value=v}; const check=(id,v)=>{const e=document.getElementById(id);if(e)e.checked=!!v};
-  set('accent-color',s.accentColor);document.getElementById('accent-color-value').textContent=s.accentColor;set('bg-color',s.bgColor);document.getElementById('bg-color-value').textContent=s.bgColor;
-  set('border-radius',s.borderRadius);document.getElementById('border-radius-value').textContent=s.borderRadius+'px';set('dock-button-size',s.dockButtonSize);set('accent-mode',s.accentMode);set('dock-opacity',s.dockOpacity);document.getElementById('dock-opacity-value').textContent=s.dockOpacity+'%';set('dock-blur',s.dockBlur);document.getElementById('dock-blur-value').textContent=s.dockBlur+'px';set('dock-shadow',s.dockShadow);document.getElementById('dock-shadow-value').textContent=Math.round(s.dockShadow/48*100)+'%';
-  check('dock-auto-hide',s.dockAutoHide);
-  check('show-delete-confirm',s.showDeleteConfirm);check('capture-selection-before-save',s.captureSelectionBeforeSave);check('verify-selection-copy',s.verifySelectionCopy);check('smart-allow-debugger',s.smartAllowDebugger);check('restore-clipboard-after-debugger',s.restoreClipboardAfterDebuggerPaste);check('quick-paste-enabled',s.quickPasteEnabled);
-  document.querySelectorAll('[name="capture-selection-method"]').forEach(r=>r.checked=r.value===s.captureSelectionMethod);document.querySelectorAll('[name="paste-method"]').forEach(r=>r.checked=r.value===s.pasteMethod);document.querySelectorAll('[name="site-mode"]').forEach(r=>r.checked=r.value===s.siteMode);
-  set('duplicate-behavior',s.duplicateBehavior);set('max-versions',s.maxVersions);document.getElementById('capture-method-setting').classList.toggle('disabled',!s.captureSelectionBeforeSave);
-  document.querySelectorAll('#capture-method-setting input').forEach(input=>input.disabled=!s.captureSelectionBeforeSave);
-  set('default-dock-h-anchor',s.defaultDockHorizontalAnchor);set('default-dock-x',s.defaultDockHorizontalOffset);set('default-dock-v-anchor',s.defaultDockVerticalAnchor);set('default-dock-y',s.defaultDockVerticalOffset);
-  set('dock-overflow-mode',s.dockOverflowMode);document.getElementById('dock-max-width').disabled=s.dockOverflowMode!=='scroll';set('dock-max-width',s.dockMaxWidth);check('clamp-dock',s.clampDock);check('snap-dock',s.snapDock);check('per-project-position',s.perProjectPosition);check('show-drag-guides',s.showDragGuides);
-  renderExtraAppearance();renderPresets();
-  updateAppearancePreview();updatePageAppearance();updatePositionPreview();refreshVisibleSections();
+function renderSegmented(name, value) {
+  document.querySelectorAll(`[name="${name}"]`).forEach(r => { r.checked = r.value === String(value); });
 }
-const PAGE_FIELDS = {
-  'settings-bg-color':'settingsBgColor', 'settings-panel-color':'settingsPanelColor',
-  'settings-accent-color':'settingsAccentColor', 'settings-pattern-spacing':'settingsPatternSpacing',
-  'settings-pattern-opacity':'settingsPatternOpacity', 'settings-pattern-enabled':'settingsPatternEnabled'
-};
+
+function updateCustomDefaultsUI() {
+  const active = hasCustomDefaults();
+  const badge = document.getElementById('custom-defaults-badge');
+  const restoreBtn = document.getElementById('restore-factory-defaults-btn');
+  if (badge) badge.hidden = !active;
+  if (restoreBtn) restoreBtn.hidden = !active;
+}
+
+function renderSettings(force = false) {
+  const s = state.settings;
+  const set = (id, v) => { const e = document.getElementById(id); if (e && (force || document.activeElement !== e)) e.value = v; };
+  const check = (id, v) => { const e = document.getElementById(id); if (e) e.checked = !!v; };
+
+  Object.keys(SLIDER_CONFIG).forEach(k => syncSliderControl(k, force));
+  Object.keys(COLOR_CONFIG).forEach(k => syncColorControl(k, force));
+  for (const [key, cfg] of Object.entries(SEGMENTED_CONFIG)) renderSegmented(cfg.name, s[key]);
+
+  check('settings-pattern-enabled', s.settingsPatternEnabled);
+  check('dock-auto-hide', s.dockAutoHide);
+  check('show-delete-confirm', s.showDeleteConfirm);
+  check('capture-selection-before-save', s.captureSelectionBeforeSave);
+  check('verify-selection-copy', s.verifySelectionCopy);
+  check('smart-allow-debugger', s.smartAllowDebugger);
+  check('restore-clipboard-after-debugger', s.restoreClipboardAfterDebuggerPaste);
+  check('quick-paste-enabled', s.quickPasteEnabled);
+  check('clamp-dock', s.clampDock);
+  check('snap-dock', s.snapDock);
+  check('per-project-position', s.perProjectPosition);
+  check('show-drag-guides', s.showDragGuides);
+
+  renderSegmented('capture-selection-method', s.captureSelectionMethod);
+  renderSegmented('paste-method', s.pasteMethod);
+  renderSegmented('site-mode', s.siteMode);
+
+  const captureBlock = document.getElementById('capture-method-setting');
+  if (captureBlock) {
+    captureBlock.classList.toggle('disabled', !s.captureSelectionBeforeSave);
+    captureBlock.querySelectorAll('input').forEach(input => { input.disabled = !s.captureSelectionBeforeSave; });
+  }
+  set('default-dock-x', s.defaultDockHorizontalOffset);
+  set('default-dock-y', s.defaultDockVerticalOffset);
+
+  updateCustomDefaultsUI();
+  renderPresets();
+  updateAppearancePreview();
+  updatePageAppearance();
+  updatePositionPreview();
+  refreshVisibleSections();
+}
+
 function updatePageAppearance() {
   const s = state.settings, root = document.documentElement;
   const fg = WeavyAppearance.foreground(s.settingsPanelColor), pageFg = WeavyAppearance.foreground(s.settingsBgColor);
-  const vars = {'--page-bg':s.settingsBgColor,'--panel-bg':s.settingsPanelColor,
-    '--page-fg':pageFg,'--panel-fg':fg,'--panel-muted':`rgba(${WeavyAppearance.rgb(fg).join(',')},.65)`,
-    '--ui-accent':s.settingsAccentColor,'--ui-on-accent':WeavyAppearance.foreground(s.settingsAccentColor),
-    '--pattern-size':s.settingsPatternSpacing+'px',
-    '--pattern-color':`rgba(${WeavyAppearance.rgb(pageFg).join(',')},${s.settingsPatternEnabled ? s.settingsPatternOpacity/100 : 0})`};
-  for (const [key,value] of Object.entries(vars)) root.style.setProperty(key,value);
-  root.style.colorScheme = fg === '#ffffff' ? 'dark' : 'light';
-  for (const [id,key] of Object.entries(PAGE_FIELDS)) {
-    const el = document.getElementById(id);
-    if (el.type === 'checkbox') el.checked = s[key]; else el.value = s[key];
-    const label = document.getElementById(id+'-value');
-    if (label) label.textContent = s[key] + (id.endsWith('spacing') ? 'px' : id.endsWith('opacity') ? '%' : '');
-  }
-  document.getElementById('settings-pattern-spacing').disabled = !s.settingsPatternEnabled;
-  document.getElementById('settings-pattern-opacity').disabled = !s.settingsPatternEnabled;
+  const isDarkPanel = fg === '#ffffff';
+  const vars = {
+    '--page-bg': s.settingsBgColor,
+    '--panel-bg': s.settingsPanelColor,
+    '--page-fg': pageFg,
+    '--panel-fg': fg,
+    '--panel-muted': isDarkPanel ? `rgba(${WeavyAppearance.rgb(fg).join(',')},.72)` : `rgba(${WeavyAppearance.rgb(fg).join(',')},.74)`,
+    '--control-border': `color-mix(in srgb, var(--panel-fg) ${isDarkPanel ? '36%' : '46%'}, var(--panel-bg))`,
+    '--ui-accent': s.settingsAccentColor,
+    '--ui-on-accent': WeavyAppearance.foreground(s.settingsAccentColor),
+    '--pattern-size': s.settingsPatternSpacing + 'px',
+    '--pattern-color': `rgba(${WeavyAppearance.rgb(pageFg).join(',')},${s.settingsPatternEnabled ? s.settingsPatternOpacity / 100 : 0})`
+  };
+  for (const [key, value] of Object.entries(vars)) root.style.setProperty(key, value);
+  root.style.colorScheme = isDarkPanel ? 'dark' : 'light';
+  const pat = document.getElementById('settings-pattern-enabled');
+  if (pat) pat.checked = s.settingsPatternEnabled;
+  ['settingsBgColor', 'settingsPanelColor', 'settingsAccentColor'].forEach(syncColorControl);
+  ['settingsPatternSpacing', 'settingsPatternOpacity'].forEach(syncSliderControl);
   updatePreviewAlignment();
 }
+
 function updateAppearancePreview() {
   const s = state.settings;
-  const preview = document.getElementById('dock-preview-box');
-  WeavyAppearance.apply(preview,s);
-  WeavyAppearance.centerGlyphs(preview);
-  document.getElementById('blur-help').textContent = s.dockBlur > 0 && s.dockOpacity === 100
-    ? 'Blur is enabled but hidden by the opaque background. Try 65–85% background opacity.'
-    : 'Blur softens content behind the dock. Background opacity never fades buttons or text.';
-}
-function updatePositionPreview(){
-  const vp=document.getElementById('position-preview'),dock=document.getElementById('position-preview-dock');
-  if(!vp||!dock)return;
-  const s=state.settings,w=vp.clientWidth,h=vp.clientHeight,dw=dock.offsetWidth||180,dh=dock.offsetHeight||42;
-  let x=s.defaultDockHorizontalAnchor==='left'?s.defaultDockHorizontalOffset:s.defaultDockHorizontalAnchor==='right'?window.innerWidth-dw-s.defaultDockHorizontalOffset:window.innerWidth/2+s.defaultDockHorizontalOffset;
-  let y=s.defaultDockVerticalAnchor==='top'?s.defaultDockVerticalOffset:s.defaultDockVerticalAnchor==='center'?window.innerHeight/2+s.defaultDockVerticalOffset:window.innerHeight-dh-s.defaultDockVerticalOffset;
-  const scale=.28;
-  x=Math.max(4,Math.min(w-dw-4,(x-window.innerWidth/2)*scale+w/2));
-  y=Math.max(4,Math.min(h-dh-4,(y-window.innerHeight/2)*scale+h/2));
-  dock.style.left=x+'px';dock.style.top=y+'px';
+  const previewBox = document.getElementById('dock-preview-box');
+  if (!previewBox) return;
+  WeavyAppearance.apply(previewBox, s);
+  WeavyAppearance.centerGlyphs(previewBox);
+  const help = document.getElementById('blur-help');
+  if (help) {
+    help.textContent = s.dockBlur > 0 && s.dockOpacity === 100
+      ? 'Blur is enabled but hidden by the opaque background. Try 65–85% background opacity.'
+      : 'Blur softens content behind the dock. Background opacity never fades buttons or text.';
+  }
 }
 
-function bindSetting(id,key,type='value',after){const e=document.getElementById(id);if(!e)return;const affectsPreset=APPEARANCE_KEY_SET.has(key);e.addEventListener(type==='checked'?'change':'input',()=>{let v=type==='checked'?e.checked:e.value;if(e.type==='number'||e.type==='range')v=Number(v);state.settings[key]=v;saveSettings();after?.();if(affectsPreset)renderPresets();});}
-function attachListeners(){
-  for(const [id,[key]] of Object.entries(EXTRA_APPEARANCE)) bindSetting(id,key,'value',()=>{renderExtraAppearance();updateAppearancePreview()});
-  bindSetting('dock-auto-hide','dockAutoHide','checked');
-  document.getElementById('appearance-preset').onchange=()=>{
-    const preset=allPresets().find(p=>p.id===document.getElementById('appearance-preset').value);
-    if(!preset)return;selectedPreset=preset.id;Object.assign(state.settings,preset.values);saveSettings();renderSettings();
-    document.getElementById('preset-name').value=preset.id.startsWith('custom-')?preset.name:'';
-  };
-  document.getElementById('preset-apply').onclick=applySelectedPreset;
-  document.getElementById('preset-create').onclick=()=>persistPreset('create');
-  document.getElementById('preset-update').onclick=()=>persistPreset('update');
-  document.getElementById('preset-delete').onclick=()=>persistPreset('delete');
-  document.getElementById('quick-find-btn').onclick=openQuickFind;
-  bindSetting('settings-open-mode','settingsOpenMode');
-  document.getElementById('apply-defaults-btn').onclick=applyBundledDefaults;
-  document.getElementById('retry-clips-btn').onclick=()=>clipStore.flush();
-  document.querySelectorAll('[data-filter]').forEach(button=>button.onclick=()=>{
-    state.filter=button.dataset.filter;
-    document.querySelectorAll('[data-filter]').forEach(b=>b.setAttribute('aria-pressed',String(b===button)));
-    document.getElementById('clips-list').scrollTop=0;renderClipsList();
-  });
-  document.addEventListener('keydown',e=>{if(e.altKey&&!e.ctrlKey&&!e.metaKey&&e.code==='KeyK'){e.preventDefault();openQuickFind()}});
-  for (const [id,key] of Object.entries(PAGE_FIELDS)) {
-    bindSetting(id,key,id.endsWith('enabled') ? 'checked' : 'value',updatePageAppearance);
-  }
-  document.getElementById('reset-page-appearance-btn').onclick = () => {
-    Object.values(PAGE_FIELDS).forEach(key => state.settings[key] = WeavyAppearance.defaults[key]);
-    updatePageAppearance(); saveSettings(); notify('Settings page appearance reset');
-  };
-  document.getElementById('clips-search').addEventListener('input',e=>{state.search=e.target.value;document.getElementById('clips-list').scrollTop=0;renderClipsList()});
-  ['accent-color','bg-color'].forEach(id=>bindSetting(id,id==='accent-color'?'accentColor':'bgColor','value',()=>{document.getElementById(id+'-value').textContent=document.getElementById(id).value;updateAppearancePreview();updatePositionPreview()}));
-  bindSetting('border-radius','borderRadius','value',()=>{document.getElementById('border-radius-value').textContent=state.settings.borderRadius+'px';updateAppearancePreview()});bindSetting('dock-button-size','dockButtonSize','value',()=>{updateAppearancePreview()});bindSetting('accent-mode','accentMode','value',()=>{updateAppearancePreview()});bindSetting('dock-opacity','dockOpacity','value',()=>{document.getElementById('dock-opacity-value').textContent=state.settings.dockOpacity+'%';updateAppearancePreview()});bindSetting('dock-blur','dockBlur','value',()=>{document.getElementById('dock-blur-value').textContent=state.settings.dockBlur+'px';updateAppearancePreview()});bindSetting('dock-shadow','dockShadow','value',()=>{document.getElementById('dock-shadow-value').textContent=Math.round(state.settings.dockShadow/48*100)+'%';updateAppearancePreview()});
-  bindSetting('show-delete-confirm','showDeleteConfirm','checked');bindSetting('capture-selection-before-save','captureSelectionBeforeSave','checked',()=>renderSettings());bindSetting('verify-selection-copy','verifySelectionCopy','checked');bindSetting('smart-allow-debugger','smartAllowDebugger','checked');bindSetting('restore-clipboard-after-debugger','restoreClipboardAfterDebuggerPaste','checked');bindSetting('quick-paste-enabled','quickPasteEnabled','checked');
-  document.querySelectorAll('[name="capture-selection-method"]').forEach(r=>r.onchange=()=>{if(r.checked){state.settings.captureSelectionMethod=r.value;saveSettings()}});document.querySelectorAll('[name="paste-method"]').forEach(r=>r.onchange=()=>{if(r.checked){state.settings.pasteMethod=r.value;saveSettings()}});document.querySelectorAll('[name="site-mode"]').forEach(r=>r.onchange=()=>{if(r.checked){state.settings.siteMode=r.value;saveSettings()}});
-  bindSetting('duplicate-behavior','duplicateBehavior');bindSetting('max-versions','maxVersions');
-  [['default-dock-h-anchor','defaultDockHorizontalAnchor'],['default-dock-v-anchor','defaultDockVerticalAnchor'],['dock-overflow-mode','dockOverflowMode']].forEach(([id,k])=>bindSetting(id,k,'value',()=>{document.getElementById('dock-max-width').disabled=state.settings.dockOverflowMode!=='scroll';updatePositionPreview()}));
-  [['default-dock-x','defaultDockHorizontalOffset'],['default-dock-y','defaultDockVerticalOffset'],['dock-max-width','dockMaxWidth']].forEach(([id,k])=>bindSetting(id,k,'value',()=>{updatePositionPreview()}));
-  bindSetting('clamp-dock','clampDock','checked');bindSetting('snap-dock','snapDock','checked');bindSetting('per-project-position','perProjectPosition','checked');bindSetting('show-drag-guides','showDragGuides','checked');
-  document.querySelectorAll('.nudge-btn').forEach(b=>b.onclick=()=>nudge(b.dataset.target,b.dataset.dir));
-  document.getElementById('apply-default-dock-btn').onclick=()=>resetOpenWeavyDocks();
-  document.getElementById('use-current-as-default-btn').onclick=useCurrentAsDefault;
-  document.getElementById('factory-position-btn').onclick=()=>{Object.assign(state.settings,{defaultDockHorizontalAnchor:'center',defaultDockHorizontalOffset:140,defaultDockVerticalAnchor:'bottom',defaultDockVerticalOffset:11});saveSettings();renderSettings();notify('Factory position restored')};
-  document.getElementById('reset-appearance-btn').onclick=()=>{['accentColor','bgColor','borderRadius','dockButtonSize','dockOpacity','dockBlur','dockShadow','accentMode','dockShadowSoftness','dockShadowDirection','dockShadowDistance','dockBorderWidth','dockBorderColor','dockBorderOpacity'].forEach(k=>state.settings[k]=DEFAULT_SETTINGS[k]);saveSettings();renderSettings();notify('Appearance reset')};
-  document.getElementById('import-btn').onclick=()=>document.getElementById('import-file').click();document.getElementById('import-file').onchange=handleImport;document.getElementById('export-btn').onclick=handleExport;document.getElementById('clear-btn').onclick=handleClear;
-  document.getElementById('refresh-diagnostics-btn').onclick=refreshDiagnostics;document.getElementById('copy-diagnostics-btn').onclick=copyDiagnostics;
+function updatePositionPreview() {
+  const vp = document.getElementById('position-preview'), dock = document.getElementById('position-preview-dock');
+  if (!vp || !dock) return;
+  const s = state.settings, w = vp.clientWidth, h = vp.clientHeight, dw = dock.offsetWidth || 180, dh = dock.offsetHeight || 42;
+  let x = s.defaultDockHorizontalAnchor === 'left' ? s.defaultDockHorizontalOffset : s.defaultDockHorizontalAnchor === 'right' ? window.innerWidth - dw - s.defaultDockHorizontalOffset : window.innerWidth / 2 + s.defaultDockHorizontalOffset;
+  let y = s.defaultDockVerticalAnchor === 'top' ? s.defaultDockVerticalOffset : s.defaultDockVerticalAnchor === 'center' ? window.innerHeight / 2 + s.defaultDockVerticalOffset : window.innerHeight - dh - s.defaultDockVerticalOffset;
+  const scale = .28;
+  x = Math.max(4, Math.min(w - dw - 4, (x - window.innerWidth / 2) * scale + w / 2));
+  y = Math.max(4, Math.min(h - dh - 4, (y - window.innerHeight / 2) * scale + h / 2));
+  dock.style.left = x + 'px'; dock.style.top = y + 'px';
 }
-async function resetOpenWeavyDocks(){
+
+function bindSetting(id, key, type = 'value', after) {
+  const e = document.getElementById(id); if (!e) return;
+  const affectsPreset = APPEARANCE_KEY_SET.has(key);
+  e.addEventListener(type === 'checked' ? 'change' : 'input', () => {
+    let v = type === 'checked' ? e.checked : e.value;
+    if (e.type === 'number' || e.type === 'range') {
+      if (e.value === '' || !Number.isFinite(Number(v))) return;
+      v = Number(v);
+    }
+    state.settings[key] = v; saveSettings(); after?.();
+    if (affectsPreset) renderPresets();
+  });
+}
+
+function bindSliderControl(key) {
+  const cfg = SLIDER_CONFIG[key];
+  const rangeEl = document.getElementById(cfg.rangeId);
+  const numEl = document.getElementById(cfg.numId);
+  const st = { justResetAt: 0, pointerActive: false };
+  sliderStates.set(key, st);
+
+  if (rangeEl) {
+    const startInteract = () => { st.justResetAt = 0; st.pointerActive = true; };
+    rangeEl.addEventListener('pointerdown', startInteract);
+    rangeEl.addEventListener('keydown', () => { st.justResetAt = 0; });
+    rangeEl.addEventListener('pointerup', () => { st.pointerActive = false; });
+
+    rangeEl.addEventListener('input', () => {
+      if (Date.now() - st.justResetAt < 120 && !st.pointerActive) {
+        rangeEl.value = String(state.settings[key]);
+        return;
+      }
+      const v = Number(rangeEl.value);
+      if (!Number.isFinite(v)) return;
+      state.settings[key] = Math.min(cfg.max, Math.max(cfg.min, v));
+      syncSliderControl(key);
+      afterSettingChanged(cfg.scope);
+      if (APPEARANCE_KEY_SET.has(key)) renderPresets();
+      saveSettings();
+    });
+
+    rangeEl.addEventListener('change', () => {
+      if (Date.now() - st.justResetAt < 120) {
+        rangeEl.value = String(state.settings[key]);
+        return;
+      }
+      st.pointerActive = false;
+      syncSliderControl(key);
+    });
+
+    rangeEl.addEventListener('dblclick', e => {
+      if (rangeEl.disabled) return;
+      e?.preventDefault?.();
+      st.justResetAt = Date.now();
+      st.pointerActive = false;
+      resetSingleSetting(key);
+    });
+  }
+
+  if (numEl) {
+    numEl.addEventListener('input', () => {
+      const text = numEl.value.trim();
+      if (!text || text === '-' || text === '.') return;
+      const rawNum = Number(text);
+      if (!Number.isFinite(rawNum)) return;
+      const converted = cfg.fromUi ? cfg.fromUi(rawNum) : rawNum;
+      if (converted < cfg.min || converted > cfg.max) return;
+      state.settings[key] = converted;
+      syncSliderControl(key);
+      afterSettingChanged(cfg.scope);
+      if (APPEARANCE_KEY_SET.has(key)) renderPresets();
+      saveSettings();
+    });
+
+    const commitNumeric = () => {
+      const rawNum = Number(numEl.value);
+      if (numEl.value.trim() !== '' && Number.isFinite(rawNum)) {
+        const converted = cfg.fromUi ? cfg.fromUi(rawNum) : rawNum;
+        state.settings[key] = Math.min(cfg.max, Math.max(cfg.min, converted));
+        afterSettingChanged(cfg.scope);
+        if (APPEARANCE_KEY_SET.has(key)) renderPresets();
+        saveSettings();
+      }
+      syncSliderControl(key);
+    };
+    numEl.addEventListener('change', commitNumeric);
+    numEl.addEventListener('blur', commitNumeric);
+  }
+}
+
+function bindColorControl(key) {
+  const cfg = COLOR_CONFIG[key];
+  const inputEl = document.getElementById(cfg.id);
+  const swatchEl = document.querySelector(`[data-color-trigger="${key}"]`);
+  if (inputEl) {
+    inputEl.addEventListener('input', () => {
+      const parsed = WeavyAppearance.parseColor(inputEl.value);
+      if (!parsed) {
+        if (inputEl.value.trim()) inputEl.classList?.add('invalid');
+        return;
+      }
+      inputEl.classList?.remove('invalid');
+      state.settings[key] = parsed;
+      if (swatchEl) swatchEl.style.backgroundColor = parsed;
+      const resetBtn = document.querySelector(`[data-reset-key="${key}"]`);
+      if (resetBtn) resetBtn.disabled = parsed === String(getEffectiveDefault(key)).toLowerCase();
+      if (activeColorPopover?.key === key) activeColorPopover.sync(parsed);
+      afterSettingChanged(cfg.scope);
+      if (APPEARANCE_KEY_SET.has(key)) renderPresets();
+      saveSettings();
+    });
+    const commitColor = () => {
+      const parsed = WeavyAppearance.parseColor(inputEl.value);
+      inputEl.classList?.remove('invalid');
+      if (parsed && parsed !== state.settings[key]) {
+        state.settings[key] = parsed;
+        afterSettingChanged(cfg.scope);
+        if (APPEARANCE_KEY_SET.has(key)) renderPresets();
+        saveSettings();
+      }
+      inputEl.value = state.settings[key];
+      syncColorControl(key);
+    };
+    inputEl.addEventListener('change', commitColor);
+    inputEl.addEventListener('blur', commitColor);
+  }
+  if (swatchEl) {
+    swatchEl.addEventListener('click', e => {
+      e.stopPropagation();
+      openColorPopover(key, swatchEl);
+    });
+  }
+}
+
+async function copySettingsSnapshot(scope = 'appearance') {
+  const snap = WeavyDefaults.createSnapshot({
+    settings: state.settings,
+    scope,
+    saveState: (savingSettings || settingsJobs.length) ? 'pending' : 'saved'
+  });
+  const json = JSON.stringify(snap, null, 2);
+  try {
+    await navigator.clipboard.writeText(json);
+    notify(scope === 'appearance' ? 'Appearance snapshot copied' : 'Settings snapshot copied');
+  } catch {
+    openSnapshotDialog({ initialText: json, mode: 'copy-fallback', scope });
+  }
+}
+
+function downloadJsonFile(filename, data) {
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a'), url = URL.createObjectURL(blob);
+  a.href = url; a.download = filename; a.hidden = true;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+async function promoteValuesToLocalDefaults(values) {
+  const res = await chrome.runtime.sendMessage({ action: 'setCustomDefaults', values });
+  if (!res?.success) throw new Error(res?.error || 'Could not save local defaults');
+  customDefaults = res.customDefaults || values;
+  updateCustomDefaultsUI();
+  renderSettings();
+}
+
+async function restoreFactoryDefaults() {
+  if (!confirm('Remove custom local defaults and reset appearance/settings reset targets back to factory values?')) return;
+  const res = await chrome.runtime.sendMessage({ action: 'clearCustomDefaults' });
+  if (!res?.success) { notify(res?.error || 'Could not restore factory defaults'); return; }
+  customDefaults = null;
+  updateCustomDefaultsUI();
+  renderSettings();
+  notify('Factory defaults restored');
+}
+
+function openSnapshotDialog({ initialText = '', mode = 'paste', scope = 'settings' } = {}) {
+  document.getElementById('wc-snapshot-dialog')?.remove();
+  const previousFocus = document.activeElement;
+  const dialog = document.createElement('dialog');
+  dialog.id = 'wc-snapshot-dialog'; dialog.className = 'wc-modal-dialog';
+  dialog.setAttribute('aria-label', mode === 'copy-fallback' ? 'Copy settings snapshot' : 'Paste or import settings snapshot');
+  const titleText = mode === 'copy-fallback' ? 'Copy Settings Snapshot' : 'Paste / Import Settings Snapshot';
+  dialog.innerHTML = `
+    <div class="history-header">
+      <div><strong>${titleText}</strong><div class="clip-meta">Portable, allowlisted JSON · zero clips, paths or secrets</div></div>
+      <button type="button" class="history-close" aria-label="Close snapshot dialog">×</button>
+    </div>
+    <div class="button-row" style="margin-bottom:8px">
+      <button type="button" class="btn-ghost" id="wc-snap-fill-appearance">Load current appearance</button>
+      <button type="button" class="btn-ghost" id="wc-snap-fill-settings">Load all settings</button>
+      <button type="button" class="btn-ghost" id="wc-snap-read-clip">Read clipboard</button>
+    </div>
+    <textarea id="wc-snap-textarea" class="wc-dialog-textarea" aria-label="Settings JSON snapshot" placeholder='Paste a WeavyClips snapshot or JSON object, e.g. {"borderRadius": 14, "dockBlur": 12}'></textarea>
+    <p class="wc-dialog-status" id="wc-snap-status" role="status"></p>
+    <div class="wc-dialog-footer">
+      <div class="button-row">
+        <button type="button" class="btn-secondary" id="wc-snap-copy">Copy JSON</button>
+        <button type="button" class="btn-ghost" id="wc-snap-export-default">Download default-backup.json</button>
+      </div>
+      <div class="button-row">
+        <button type="button" class="btn-secondary" id="wc-snap-promote">Apply &amp; set as defaults</button>
+        <button type="button" class="btn-primary" id="wc-snap-apply">Apply now</button>
+      </div>
+    </div>`;
+  document.body.appendChild(dialog);
+  const textarea = dialog.querySelector('#wc-snap-textarea');
+  const statusEl = dialog.querySelector('#wc-snap-status');
+  const applyBtn = dialog.querySelector('#wc-snap-apply');
+  const promoteBtn = dialog.querySelector('#wc-snap-promote');
+  const exportDefBtn = dialog.querySelector('#wc-snap-export-default');
+  textarea.value = initialText;
+
+  let lastParsed = null;
+  const validate = () => {
+    const text = textarea.value.trim();
+    if (!text) {
+      lastParsed = null;
+      statusEl.textContent = 'Paste a JSON snapshot or load current settings above.';
+      statusEl.dataset.error = 'false';
+      applyBtn.disabled = promoteBtn.disabled = exportDefBtn.disabled = true;
+      return;
+    }
+    try {
+      const parsed = WeavyDefaults.parseSnapshot(text);
+      lastParsed = parsed;
+      const changed = parsed.appliedKeys.filter(k => state.settings[k] !== parsed.values[k]);
+      const notes = [`Valid ${parsed.scope} snapshot`, `${parsed.appliedKeys.length} setting${parsed.appliedKeys.length === 1 ? '' : 's'}`, `${changed.length} change${changed.length === 1 ? '' : 's'} vs current`];
+      if (parsed.invalidFields.length) notes.push(`skipped invalid: ${parsed.invalidFields.slice(0, 2).join(', ')}`);
+      if (parsed.ignoredKeys.length) notes.push(`ignored ${parsed.ignoredKeys.length} unknown`);
+      statusEl.textContent = notes.join(' · ');
+      statusEl.dataset.error = 'false';
+      applyBtn.disabled = promoteBtn.disabled = exportDefBtn.disabled = false;
+    } catch (error) {
+      lastParsed = null;
+      statusEl.textContent = error.message || 'Invalid snapshot';
+      statusEl.dataset.error = 'true';
+      applyBtn.disabled = promoteBtn.disabled = exportDefBtn.disabled = true;
+    }
+  };
+  validate();
+  textarea.addEventListener('input', validate);
+
+  const close = () => { if (dialog.open) dialog.close(); dialog.remove(); previousFocus?.focus?.({ preventScroll: true }); };
+  dialog.addEventListener('cancel', e => { e.preventDefault(); close(); });
+  dialog.addEventListener('click', e => { if (e.target === dialog) close(); });
+  dialog.querySelector('.history-close').onclick = close;
+
+  dialog.querySelector('#wc-snap-fill-appearance').onclick = () => {
+    textarea.value = JSON.stringify(WeavyDefaults.createSnapshot({ settings: state.settings, scope: 'appearance', saveState: savingSettings || settingsJobs.length ? 'pending' : 'saved' }), null, 2);
+    validate();
+  };
+  dialog.querySelector('#wc-snap-fill-settings').onclick = () => {
+    textarea.value = JSON.stringify(WeavyDefaults.createSnapshot({ settings: state.settings, scope: 'settings', saveState: savingSettings || settingsJobs.length ? 'pending' : 'saved' }), null, 2);
+    validate();
+  };
+  dialog.querySelector('#wc-snap-read-clip').onclick = async () => {
+    try {
+      textarea.value = await navigator.clipboard.readText();
+      validate();
+    } catch {
+      statusEl.textContent = 'Clipboard read blocked — paste manually with Ctrl+V';
+      statusEl.dataset.error = 'true';
+    }
+  };
+  dialog.querySelector('#wc-snap-copy').onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(textarea.value);
+      notify('Snapshot JSON copied');
+    } catch {
+      textarea.focus(); textarea.select();
+      notify('Press Ctrl+C to copy selected JSON');
+    }
+  };
+  applyBtn.onclick = () => {
+    if (!lastParsed) return;
+    Object.assign(state.settings, lastParsed.values);
+    saveSettings(); renderSettings(); close();
+    notify(`Applied ${lastParsed.appliedKeys.length} settings`);
+  };
+  promoteBtn.onclick = async () => {
+    if (!lastParsed) return;
+    try {
+      Object.assign(state.settings, lastParsed.values);
+      saveSettings();
+      await promoteValuesToLocalDefaults(lastParsed.values);
+      close();
+      notify(`Applied & saved ${lastParsed.appliedKeys.length} local defaults`);
+    } catch (error) {
+      statusEl.textContent = error.message || 'Could not save defaults';
+      statusEl.dataset.error = 'true';
+    }
+  };
+  exportDefBtn.onclick = () => {
+    if (!lastParsed) return;
+    const backup = WeavyDefaults.buildDefaultBackup({ ...state.settings, ...lastParsed.values });
+    downloadJsonFile('default-backup.json', backup);
+    notify('default-backup.json downloaded');
+  };
+
+  dialog.showModal();
+  textarea.focus();
+  if (mode === 'copy-fallback') textarea.select();
+}
+
+function attachListeners() {
+  Object.keys(SLIDER_CONFIG).forEach(bindSliderControl);
+  Object.keys(COLOR_CONFIG).forEach(bindColorControl);
+
+  document.querySelectorAll('[data-reset-key]').forEach(btn => {
+    btn.addEventListener('click', () => resetSingleSetting(btn.dataset.resetKey));
+  });
+
+  for (const [key, cfg] of Object.entries(SEGMENTED_CONFIG)) {
+    const radios = [...document.querySelectorAll(`[name="${cfg.name}"]`)];
+    radios.forEach(radio => {
+      radio.addEventListener('change', () => {
+        if (!radio.checked) return;
+        radios.forEach(other => { if (other !== radio) other.checked = false; });
+        state.settings[key] = cfg.numeric ? Number(radio.value) : radio.value;
+        saveSettings();
+        cfg.after?.();
+        if (APPEARANCE_KEY_SET.has(key)) renderPresets();
+      });
+    });
+  }
+  const nudgeRadios = [...document.querySelectorAll('[name="dock-nudge-step"]')];
+  nudgeRadios.forEach(r => r.addEventListener('change', () => {
+    if (r.checked) nudgeRadios.forEach(o => { if (o !== r) o.checked = false; });
+  }));
+
+  bindSetting('dock-auto-hide', 'dockAutoHide', 'checked');
+  bindSetting('settings-pattern-enabled', 'settingsPatternEnabled', 'checked', updatePageAppearance);
+  bindSetting('show-delete-confirm', 'showDeleteConfirm', 'checked');
+  bindSetting('capture-selection-before-save', 'captureSelectionBeforeSave', 'checked', () => renderSettings());
+  bindSetting('verify-selection-copy', 'verifySelectionCopy', 'checked');
+  bindSetting('smart-allow-debugger', 'smartAllowDebugger', 'checked');
+  bindSetting('restore-clipboard-after-debugger', 'restoreClipboardAfterDebuggerPaste', 'checked');
+  bindSetting('quick-paste-enabled', 'quickPasteEnabled', 'checked');
+  bindSetting('clamp-dock', 'clampDock', 'checked');
+  bindSetting('snap-dock', 'snapDock', 'checked');
+  bindSetting('per-project-position', 'perProjectPosition', 'checked');
+  bindSetting('show-drag-guides', 'showDragGuides', 'checked');
+
+  document.querySelectorAll('[name="capture-selection-method"]').forEach(r => { r.onchange = () => { if (r.checked) { state.settings.captureSelectionMethod = r.value; saveSettings(); } }; });
+  document.querySelectorAll('[name="paste-method"]').forEach(r => { r.onchange = () => { if (r.checked) { state.settings.pasteMethod = r.value; saveSettings(); } }; });
+  document.querySelectorAll('[name="site-mode"]').forEach(r => { r.onchange = () => { if (r.checked) { state.settings.siteMode = r.value; saveSettings(); } }; });
+
+  [['default-dock-x', 'defaultDockHorizontalOffset'], ['default-dock-y', 'defaultDockVerticalOffset']].forEach(([id, k]) => {
+    bindSetting(id, k, 'value', () => updatePositionPreview());
+  });
+
+  document.getElementById('appearance-preset').onchange = () => {
+    const preset = allPresets().find(p => p.id === document.getElementById('appearance-preset').value);
+    if (!preset) return;
+    selectedPreset = preset.id;
+    Object.assign(state.settings, preset.values);
+    saveSettings(); renderSettings();
+    document.getElementById('preset-name').value = preset.id.startsWith('custom-') ? preset.name : '';
+  };
+  document.getElementById('preset-apply').onclick = applySelectedPreset;
+  document.getElementById('preset-create').onclick = () => persistPreset('create');
+  document.getElementById('preset-update').onclick = () => persistPreset('update');
+  document.getElementById('preset-delete').onclick = () => persistPreset('delete');
+
+  document.getElementById('quick-find-btn').onclick = openQuickFind;
+  document.getElementById('retry-settings-btn').onclick = () => drainSettings();
+  document.getElementById('retry-clips-btn').onclick = () => clipStore.flush();
+  document.getElementById('apply-defaults-btn').onclick = applyBundledDefaults;
+  document.getElementById('copy-settings-btn').onclick = () => copySettingsSnapshot('settings');
+  document.getElementById('paste-settings-btn').onclick = () => openSnapshotDialog({ mode: 'paste', scope: 'settings' });
+  document.getElementById('copy-appearance-btn').onclick = () => copySettingsSnapshot('appearance');
+  document.getElementById('paste-appearance-btn').onclick = () => openSnapshotDialog({ mode: 'paste', scope: 'appearance' });
+  document.getElementById('promote-current-defaults-btn').onclick = async () => {
+    try {
+      const snap = WeavyDefaults.createSnapshot({ settings: state.settings, scope: 'settings' });
+      await promoteValuesToLocalDefaults(snap.values);
+      notify('Current settings saved as local defaults');
+    } catch (err) { notify(err.message || 'Could not save defaults'); }
+  };
+  document.getElementById('download-default-backup-btn').onclick = () => {
+    downloadJsonFile('default-backup.json', WeavyDefaults.buildDefaultBackup(state.settings));
+    notify('default-backup.json downloaded');
+  };
+  document.getElementById('restore-factory-defaults-btn').onclick = restoreFactoryDefaults;
+
+  document.getElementById('new-clip-btn').onclick = openNewClipDialog;
+  document.querySelectorAll('[data-filter]').forEach(button => {
+    button.onclick = () => {
+      state.filter = button.dataset.filter;
+      document.querySelectorAll('[data-filter]').forEach(b => b.setAttribute('aria-pressed', String(b === button)));
+      document.getElementById('clips-list').scrollTop = 0;
+      renderClipsList();
+    };
+  });
+  document.getElementById('clips-group-filter').onchange = e => {
+    state.groupFilter = e.target.value || 'all';
+    document.getElementById('clips-list').scrollTop = 0;
+    renderClipsList();
+  };
+  document.getElementById('clips-search').addEventListener('input', e => {
+    state.search = e.target.value;
+    document.getElementById('clips-list').scrollTop = 0;
+    renderClipsList();
+  });
+  document.addEventListener('keydown', e => {
+    if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyK') { e.preventDefault(); openQuickFind(); }
+  });
+
+  document.getElementById('reset-page-appearance-btn').onclick = () => {
+    ['settingsBgColor', 'settingsPanelColor', 'settingsAccentColor', 'settingsPatternSpacing', 'settingsPatternOpacity', 'settingsPatternEnabled']
+      .forEach(key => { state.settings[key] = getEffectiveDefault(key); });
+    renderSettings(); saveSettings(); notify('Settings page appearance reset');
+  };
+  document.getElementById('reset-appearance-btn').onclick = () => {
+    ['accentColor', 'bgColor', 'borderRadius', 'dockButtonSize', 'dockOpacity', 'dockBlur', 'dockShadow', 'accentMode', 'dockShadowSoftness', 'dockShadowDirection', 'dockShadowDistance', 'dockBorderWidth', 'dockBorderColor', 'dockBorderOpacity']
+      .forEach(k => { state.settings[k] = getEffectiveDefault(k); });
+    saveSettings(); renderSettings(); notify('Appearance reset');
+  };
+
+  document.querySelectorAll('.nudge-btn').forEach(b => { b.onclick = () => nudge(b.dataset.target, b.dataset.dir); });
+  document.getElementById('apply-default-dock-btn').onclick = () => resetOpenWeavyDocks();
+  document.getElementById('use-current-as-default-btn').onclick = useCurrentAsDefault;
+  document.getElementById('factory-position-btn').onclick = () => {
+    Object.assign(state.settings, {
+      defaultDockHorizontalAnchor: getEffectiveDefault('defaultDockHorizontalAnchor'),
+      defaultDockHorizontalOffset: getEffectiveDefault('defaultDockHorizontalOffset'),
+      defaultDockVerticalAnchor: getEffectiveDefault('defaultDockVerticalAnchor'),
+      defaultDockVerticalOffset: getEffectiveDefault('defaultDockVerticalOffset')
+    });
+    saveSettings(); renderSettings(); notify('Default position restored');
+  };
+
+  document.getElementById('import-btn').onclick = () => document.getElementById('import-file').click();
+  document.getElementById('import-file').onchange = handleImport;
+  document.getElementById('export-btn').onclick = handleExport;
+  document.getElementById('clear-btn').onclick = handleClear;
+  document.getElementById('refresh-diagnostics-btn').onclick = refreshDiagnostics;
+  document.getElementById('copy-diagnostics-btn').onclick = copyDiagnostics;
+}
+
+async function resetOpenWeavyDocks() {
   try {
     const result = await new Promise((resolve, reject) => {
       chrome.runtime.sendMessage({ action: 'applyDefaultDockAll' }, response => {
@@ -497,85 +1709,178 @@ async function resetOpenWeavyDocks(){
   }
 }
 
-function nudge(target,dir){
-  const step=Number(document.getElementById('dock-nudge-step').value||5);
-  let x=Number(state.settings.defaultDockHorizontalOffset||0),y=Number(state.settings.defaultDockVerticalOffset||0);
-  if(dir==='left')x-=step;if(dir==='right')x+=step;
-  if(dir==='up')y+=(state.settings.defaultDockVerticalAnchor==='bottom'?step:-step);
-  if(dir==='down')y+=(state.settings.defaultDockVerticalAnchor==='bottom'?-step:step);
-  state.settings.defaultDockHorizontalOffset=x;state.settings.defaultDockVerticalOffset=y;
-  saveSettings();renderSettings();
+function nudge(target, dir) {
+  const checkedStep = document.querySelector('[name="dock-nudge-step"]:checked');
+  const step = Number(checkedStep?.value || 5);
+  let x = Number(state.settings.defaultDockHorizontalOffset || 0);
+  let y = Number(state.settings.defaultDockVerticalOffset || 0);
+  if (dir === 'left') x -= step;
+  if (dir === 'right') x += step;
+  if (dir === 'up') y += (state.settings.defaultDockVerticalAnchor === 'bottom' ? step : -step);
+  if (dir === 'down') y += (state.settings.defaultDockVerticalAnchor === 'bottom' ? -step : step);
+  state.settings.defaultDockHorizontalOffset = x;
+  state.settings.defaultDockVerticalOffset = y;
+  saveSettings(); renderSettings();
 }
 
-async function refreshCurrentPosition(){
-  const el=document.getElementById('current-dock-position');if(!el)return;
-  try{const g=await messageWeavy({action:'getDockGeometry'});el.textContent=`Current dock: left ${Math.round(g.rect.left)} px · top ${Math.round(g.rect.top)} px · ${Math.round(g.rect.width)}×${Math.round(g.rect.height)} px`;}
-  catch{el.textContent='Current dock: open Weavy to read position.';}
-}
-async function useCurrentAsDefault(){try{const g=await messageWeavy({action:'getDockGeometry'});const x=g.rect.left+g.rect.width/2-g.viewport.width/2;const bottom=g.viewport.height-(g.rect.top+g.rect.height);state.settings.defaultDockHorizontalAnchor='center';state.settings.defaultDockHorizontalOffset=Math.round(x);state.settings.defaultDockVerticalAnchor='bottom';state.settings.defaultDockVerticalOffset=Math.max(0,Math.round(bottom));saveSettings();renderSettings();notify('Current dock position saved as default')}catch{notify('Open a Weavy tab first')}}
-function messageWeavy(message){return new Promise((resolve,reject)=>chrome.tabs.query({url:'*://app.weavy.ai/*',currentWindow:true},tabs=>{const tab=tabs.find(t=>t.active)||tabs[0];if(!tab){reject(new Error('No Weavy tab'));return;}chrome.tabs.sendMessage(tab.id,message,r=>{if(chrome.runtime.lastError||!r){reject(new Error(chrome.runtime.lastError?.message||'No response'));return;}resolve(r)})}))}
-
-
-async function handleImport(e){const file=e.target.files[0];e.target.value='';return WeavyBackup.importFile(file,{before:()=>clipStore.flush(),report:notify});}
-function handleExport(){return WeavyBackup.exportFile({before:()=>clipStore.flush(),report:notify});}
-async function applyBundledDefaults(){
-  if(!confirm('Apply bundled settings and add missing starter clips? Existing clips will be kept.'))return;
-  if(!await clipStore.flush())return;
-  try{
-    const result=await chrome.runtime.sendMessage({action:'applyFactoryDefaults'});
-    notify(result?.success?`Defaults applied · ${result.added} starter clips added`:'Could not apply defaults: '+(result?.error||'Unknown error'));
-  }catch(error){
-    notify('Could not apply defaults: '+(error?.message||'Unknown error'));
+async function refreshCurrentPosition() {
+  const el = document.getElementById('current-dock-position'); if (!el) return;
+  try {
+    const g = await messageWeavy({ action: 'getDockGeometry' });
+    el.textContent = `Current dock: left ${Math.round(g.rect.left)} px · top ${Math.round(g.rect.top)} px · ${Math.round(g.rect.width)}×${Math.round(g.rect.height)} px`;
+  } catch {
+    el.textContent = 'Current dock: open Weavy to read position.';
   }
 }
+async function useCurrentAsDefault() {
+  try {
+    const g = await messageWeavy({ action: 'getDockGeometry' });
+    const x = g.rect.left + g.rect.width / 2 - g.viewport.width / 2;
+    const bottom = g.viewport.height - (g.rect.top + g.rect.height);
+    state.settings.defaultDockHorizontalAnchor = 'center';
+    state.settings.defaultDockHorizontalOffset = Math.round(x);
+    state.settings.defaultDockVerticalAnchor = 'bottom';
+    state.settings.defaultDockVerticalOffset = Math.max(0, Math.round(bottom));
+    saveSettings(); renderSettings(); notify('Current dock position saved as default');
+  } catch {
+    notify('Open a Weavy tab first');
+  }
+}
+function messageWeavy(message) {
+  return new Promise((resolve, reject) => chrome.tabs.query({ url: '*://app.weavy.ai/*', currentWindow: true }, tabs => {
+    const tab = tabs.find(t => t.active) || tabs[0];
+    if (!tab) { reject(new Error('No Weavy tab')); return; }
+    chrome.tabs.sendMessage(tab.id, message, r => {
+      if (chrome.runtime.lastError || !r) { reject(new Error(chrome.runtime.lastError?.message || 'No response')); return; }
+      resolve(r);
+    });
+  }));
+}
 
-function handleClear(){if(!confirm('Delete ALL clips? Export a backup first if needed.'))return;if(state.settings.showDeleteConfirm&&!confirm('Really delete all clips?'))return;state.clips=[];saveClips(true);renderClipsList();notify('All clips cleared')}
+async function handleImport(e) { const file = e.target.files[0]; e.target.value = ''; return WeavyBackup.importFile(file, { before: () => clipStore.flush(), report: notify }); }
+function handleExport() { return WeavyBackup.exportFile({ before: () => clipStore.flush(), report: notify }); }
+async function applyBundledDefaults() {
+  if (!confirm('Apply bundled settings and add missing starter clips? Existing clips will be kept.')) return;
+  if (!await clipStore.flush()) return;
+  try {
+    const result = await chrome.runtime.sendMessage({ action: 'applyFactoryDefaults' });
+    notify(result?.success ? `Defaults applied · ${result.added} starter clips added` : 'Could not apply defaults: ' + (result?.error || 'Unknown error'));
+  } catch (error) {
+    notify('Could not apply defaults: ' + (error?.message || 'Unknown error'));
+  }
+}
+function handleClear() {
+  if (!confirm('Delete ALL clips? Export a backup first if needed.')) return;
+  if (state.settings.showDeleteConfirm && !confirm('Really delete all clips?')) return;
+  state.clips = []; saveClips(true); renderClipsList(); notify('All clips cleared');
+}
 
-let diagnosticsInFlight=null;
-function refreshDiagnostics(){
-  if(!diagnosticsInFlight)diagnosticsInFlight=collectDiagnostics().finally(()=>{diagnosticsInFlight=null});
+let diagnosticsInFlight = null;
+function refreshDiagnostics() {
+  if (!diagnosticsInFlight) diagnosticsInFlight = collectDiagnostics().finally(() => { diagnosticsInFlight = null; });
   return diagnosticsInFlight;
 }
-async function collectDiagnostics(){const root=document.getElementById('diagnostics');if(!root)return;const versions=state.clips.reduce((n,c)=>n+(c.versions?.length||0),0),locked=state.clips.filter(c=>c.locked).length,pinned=state.clips.filter(c=>c.pinned).length;const bytes=await new Promise(r=>chrome.storage.local.getBytesInUse(null,n=>r(n||0)));let runtime=null;try{runtime=await messageWeavy({action:'getRuntimeDiagnostics'})}catch{}const capture=runtime?.capture;const captureText=capture?`${capture.ok?'OK':'Failed'} · ${capture.method}${capture.verified?' · verified':''}${capture.copyEventSeen?' · copy event':''}`:'No runtime capture yet';const nativeTypes=capture?.nativeTypes?.length?capture.nativeTypes.join(', '):'—';const data=[['Version',chrome.runtime.getManifest().version],['Clips',String(state.clips.length)],['Pinned',String(pinned)],['Locked',String(locked)],['Stored versions',String(versions)],['Storage',formatBytes(bytes)],['Save method',state.settings.captureSelectionMethod],['Last selection copy',captureText],['Native copy types',nativeTypes],['Paste method',state.settings.pasteMethod],['Dock default',`${state.settings.defaultDockHorizontalAnchor} ${state.settings.defaultDockHorizontalOffset}px / ${state.settings.defaultDockVerticalAnchor} ${state.settings.defaultDockVerticalOffset}px`],['Current Weavy path',runtime?.projectKey||'—'],['Schema',String(state.settings.settingsSchemaVersion)]];root.innerHTML=data.map(([k,v])=>`<div class="diag-row"><span>${esc(k)}</span><code>${esc(v)}</code></div>`).join('');}
-function formatBytes(n){if(n<1024)return n+' B';if(n<1048576)return (n/1024).toFixed(1)+' KB';return (n/1048576).toFixed(2)+' MB'}
-async function copyDiagnostics(){
-  try{
+async function collectDiagnostics() {
+  const root = document.getElementById('diagnostics'); if (!root) return;
+  const versions = state.clips.reduce((n, c) => n + (c.versions?.length || 0), 0);
+  const locked = state.clips.filter(c => c.locked).length;
+  const pinned = state.clips.filter(c => c.pinned).length;
+  const bytes = await new Promise(r => chrome.storage.local.getBytesInUse(null, n => r(n || 0)));
+  let runtime = null;
+  try { runtime = await messageWeavy({ action: 'getRuntimeDiagnostics' }); } catch {}
+  const capture = runtime?.capture;
+  const captureText = capture ? `${capture.ok ? 'OK' : 'Failed'} · ${capture.method}${capture.verified ? ' · verified' : ''}${capture.copyEventSeen ? ' · copy event' : ''}` : 'No runtime capture yet';
+  const nativeTypes = capture?.nativeTypes?.length ? capture.nativeTypes.join(', ') : '—';
+  const data = [
+    ['Version', chrome.runtime.getManifest().version],
+    ['Clips', String(state.clips.length)],
+    ['Pinned', String(pinned)],
+    ['Locked', String(locked)],
+    ['Stored versions', String(versions)],
+    ['Storage', formatBytes(bytes)],
+    ['Save method', state.settings.captureSelectionMethod],
+    ['Last selection copy', captureText],
+    ['Native copy types', nativeTypes],
+    ['Paste method', state.settings.pasteMethod],
+    ['Dock default', `${state.settings.defaultDockHorizontalAnchor} ${state.settings.defaultDockHorizontalOffset}px / ${state.settings.defaultDockVerticalAnchor} ${state.settings.defaultDockVerticalOffset}px`],
+    ['Current Weavy path', runtime?.projectKey || '—'],
+    ['Schema', String(state.settings.settingsSchemaVersion)],
+    ['Custom defaults', hasCustomDefaults() ? 'Active' : 'Factory']
+  ];
+  root.innerHTML = data.map(([k, v]) => `<div class="diag-row"><span>${esc(k)}</span><code>${esc(v)}</code></div>`).join('');
+}
+function formatBytes(n) { if (n < 1024) return n + ' B'; if (n < 1048576) return (n / 1024).toFixed(1) + ' KB'; return (n / 1048576).toFixed(2) + ' MB'; }
+async function copyDiagnostics() {
+  try {
     await refreshDiagnostics();
-    const text=[...document.querySelectorAll('.diag-row')].map(r=>`${r.children[0].textContent}: ${r.children[1].textContent}`).join('\n');
+    const text = [...document.querySelectorAll('.diag-row')].map(r => `${r.children[0].textContent}: ${r.children[1].textContent}`).join('\n');
     await navigator.clipboard.writeText(text);
     notify('Diagnostics copied');
-  }catch{
-    notify('Could not copy diagnostics');
-  }
+  } catch { notify('Could not copy diagnostics'); }
 }
-let notifyTimer=0;
-function notify(message,undo){clearTimeout(notifyTimer);document.querySelector('.toast')?.remove();const t=document.createElement('div');t.className='toast';t.setAttribute('role','status');const text=document.createElement('span');text.textContent=message;t.appendChild(text);if(undo){const button=document.createElement('button');button.textContent='Undo';button.onclick=()=>{clearTimeout(notifyTimer);undo();t.remove()};t.appendChild(button)}document.body.appendChild(t);notifyTimer=setTimeout(()=>t.remove(),undo?6000:2200)}
-function renderUI(){renderSettings();renderClipsList()}
-async function init(){await chrome.runtime.sendMessage({action:'initializeDefaults'});chrome.storage.local.get(['clips','clipsRevision','settings','appearancePresets'],r=>{state.clips=r.clips||[];clipStore.reset(state.clips,r.clipsRevision);customPresets=WeavyAppearance.sanitizePresets(r.appearancePresets);state.settings=normalizeSettings(r.settings||{});settingsSnapshot={...state.settings};document.querySelectorAll('[data-version]').forEach(el=>el.textContent='v'+chrome.runtime.getManifest().version);normalizeClips();renderUI();attachListeners();initNavigation();updatePreviewAlignment()})}
-chrome.storage.onChanged.addListener((ch,area)=>{
-  if(area !== 'local') return;
-  if(ch.appearancePresets){customPresets=WeavyAppearance.sanitizePresets(ch.appearancePresets.newValue);renderPresets()}
-  if(ch.clips){clipStore.receive(ch.clips.newValue||[],ch.clipsRevision?.newValue);normalizeClips()}
-  if(ch.settings){
+
+let notifyTimer = 0;
+function notify(message, undo) {
+  clearTimeout(notifyTimer); document.querySelector('.toast')?.remove();
+  const t = document.createElement('div'); t.className = 'toast'; t.setAttribute('role', 'status');
+  const text = document.createElement('span'); text.textContent = message; t.appendChild(text);
+  if (undo) {
+    const button = document.createElement('button'); button.textContent = 'Undo';
+    button.onclick = () => { clearTimeout(notifyTimer); undo(); t.remove(); };
+    t.appendChild(button);
+  }
+  document.body.appendChild(t);
+  notifyTimer = setTimeout(() => t.remove(), undo ? 6000 : 2200);
+}
+
+function renderUI() { renderSettings(); renderClipsList(); }
+async function init() {
+  await chrome.runtime.sendMessage({ action: 'initializeDefaults' });
+  chrome.storage.local.get(['clips', 'clipsRevision', 'settings', 'appearancePresets', 'customDefaults'], r => {
+    state.clips = r.clips || [];
+    clipStore.reset(state.clips, r.clipsRevision);
+    customPresets = WeavyAppearance.sanitizePresets(r.appearancePresets);
+    customDefaults = r.customDefaults && typeof r.customDefaults === 'object' ? r.customDefaults : null;
+    state.settings = normalizeSettings(r.settings || {});
+    settingsSnapshot = { ...state.settings };
+    document.querySelectorAll('[data-version]').forEach(el => { el.textContent = 'v' + chrome.runtime.getManifest().version; });
+    normalizeClips(); renderUI(); attachListeners(); initNavigation(); updatePreviewAlignment();
+  });
+}
+
+chrome.storage.onChanged.addListener((ch, area) => {
+  if (area !== 'local') return;
+  if (ch.appearancePresets) { customPresets = WeavyAppearance.sanitizePresets(ch.appearancePresets.newValue); renderPresets(); }
+  if (ch.customDefaults) {
+    customDefaults = ch.customDefaults.newValue && typeof ch.customDefaults.newValue === 'object' ? ch.customDefaults.newValue : null;
+    renderSettings();
+  }
+  if (ch.clips) { clipStore.receive(ch.clips.newValue || [], ch.clipsRevision?.newValue); normalizeClips(); }
+  if (ch.settings) {
     if (Number(ch.settings.newValue?._revision || 0) < acknowledgedRevision) return;
-    const next = normalizeSettings(ch.settings.newValue||{});
-    settingsJobs.forEach(patch=>Object.assign(next,patch));
-    const changed = Object.keys(next).some(k=>next[k]!==state.settings[k]);
-    state.settings=next;
-    settingsSnapshot={...next};
-    if(changed) renderSettings();
+    const next = normalizeSettings(ch.settings.newValue || {});
+    settingsJobs.forEach(patch => Object.assign(next, patch));
+    const changed = Object.keys(next).some(k => next[k] !== state.settings[k]);
+    state.settings = next;
+    settingsSnapshot = { ...next };
+    if (changed) renderSettings();
   }
 });
+
 // Hand remaining edits to the worker when the settings tab closes.
-window.addEventListener('pagehide',()=>{
+window.addEventListener('pagehide', () => {
   clipStore.flush();
-  if (settingsJobs.length > 1) chrome.runtime.sendMessage({action:'patchSettings',patch:Object.assign({},...settingsJobs)}).catch(()=>{});
+  if (settingsJobs.length > 1) chrome.runtime.sendMessage({ action: 'patchSettings', patch: Object.assign({}, ...settingsJobs) }).catch(() => {});
   clearTimeout(notifyTimer);
-  if(previewFrame){cancelAnimationFrame(previewFrame);previewFrame=0;}
-  if(clipsRenderFrame){cancelAnimationFrame(clipsRenderFrame);clipsRenderFrame=0;}
-  if(resizeFrame){cancelAnimationFrame(resizeFrame);resizeFrame=0;}
+  if (previewFrame) { cancelAnimationFrame(previewFrame); previewFrame = 0; }
+  if (clipsRenderFrame) { cancelAnimationFrame(clipsRenderFrame); clipsRenderFrame = 0; }
+  if (resizeFrame) { cancelAnimationFrame(resizeFrame); resizeFrame = 0; }
   closeIconPicker();
+  closeColorPopover(false);
   document.getElementById('clip-history-overlay')?._close?.();
+  document.getElementById('wc-snapshot-dialog')?.remove();
+  document.getElementById('wc-clip-inspector')?.remove();
+  document.getElementById('wc-new-clip-dialog')?.remove();
   clipsView?.destroy();
 });
 init();

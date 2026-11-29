@@ -13,14 +13,14 @@ test('help renders Russian automatically and persists an English override',async
  const c=vm.createContext({document,navigator:{languages:['ru-RU']},chrome:{storage:{local:{get:async()=>({}),set:async v=>saved.push(v)}}},console});
  vm.runInContext(read('help.js'),c);await new Promise(r=>setTimeout(r,0));
  assert.equal(document.documentElement.lang,'ru');assert.equal(document.getElementById('help-title').textContent,'Справка Weavy Clips');
- const select=document.getElementById('help-language');Object.defineProperty(select,'value',{value:'en',writable:true});select.dispatchEvent(new window.Event('change'));await new Promise(r=>setTimeout(r,0));
+ const enRadio=document.querySelector('input[name="help-language"][value="en"]');enRadio.checked=true;enRadio.dispatchEvent(new window.Event('change'));await new Promise(r=>setTimeout(r,0));
  assert.equal(document.documentElement.lang,'en');assert.equal(saved.at(-1).helpLanguage,'en');
 });
 test('help follows the saved light theme and disabled background pattern',async()=>{
  const {document}=parseHTML(read('help.html'));
  const c=vm.createContext({document,navigator:{languages:['en']},chrome:{storage:{local:{get:async()=>({settings:{settingsBgColor:'#ffffff',settingsPanelColor:'#eeeeee',settingsPatternEnabled:false}}),set:async()=>{}}}}});
  vm.runInContext(read('appearance.js'),c);vm.runInContext(read('help.js'),c);await new Promise(r=>setTimeout(r,0));
- assert.equal(document.documentElement.style.getPropertyValue('--page-bg'),'#ffffff');assert.equal(document.documentElement.style.getPropertyValue('--panel-fg'),'#16161d');assert.equal(document.documentElement.style.getPropertyValue('--pattern'),'transparent');
+ assert.equal(document.documentElement.style.getPropertyValue('--page-bg'),'#ffffff');assert.equal(document.documentElement.style.getPropertyValue('--panel-fg'),'#161616');assert.equal(document.documentElement.style.getPropertyValue('--pattern'),'transparent');
 });
 function ui(){const c=vm.createContext({});vm.runInContext(read('ui.js'),c);return c.WeavyUI;}
 test('search handles accents and multiple words and invalidates after renaming',()=>{

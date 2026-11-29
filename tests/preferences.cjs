@@ -52,3 +52,20 @@ test('worker rejects invalid settings patches',async()=>{
  const bad=await w.send({action:'patchSettings',patch:['not','an','object']});
  assert.equal(bad.success,false);
 });
+test('settings snapshot creation, validation, default promotion and backup build',async()=>{
+ const w=worker({settings:{settingsSchemaVersion:8},clips:[]});await w.send({action:'initializeDefaults'});
+ const snap=w.c.WeavyDefaults.createSnapshot({settings:{borderRadius:0,dockAutoHide:false,dockBlur:36,maxVersions:0,dockLeft:'999px'},scope:'settings',saveState:'pending'});
+ assert.equal(snap.schemaVersion,1);assert.equal(snap.product,'WeavyClips');assert.equal(snap.saveState,'pending');
+ assert.equal(snap.values.borderRadius,0);assert.equal(snap.values.dockAutoHide,false);assert.equal(snap.values.dockBlur,36);assert.equal(snap.values.maxVersions,0);
+ assert.equal('dockLeft' in snap.values,false);assert.equal(snap.units.borderRadius,'px');
+ const parsed=w.c.WeavyDefaults.parseSnapshot(JSON.stringify(snap));
+ assert.equal(parsed.values.borderRadius,0);assert.equal(parsed.values.dockBlur,36);assert.equal(parsed.values.maxVersions,0);
+ assert.throws(()=>w.c.WeavyDefaults.parseSnapshot('{"schemaVersion":1,"product":"OtherApp","values":{"borderRadius":5}}'));
+ assert.throws(()=>w.c.WeavyDefaults.parseSnapshot('{"schemaVersion":1,"product":"WeavyClips","units":{"borderRadius":"em"},"values":{"borderRadius":5}}'));
+ const promoted=await w.send({action:'setCustomDefaults',values:{borderRadius:18,dockBlur:14}});
+ assert.equal(promoted.success,true);assert.equal(w.store.customDefaults.borderRadius,18);
+ const cleared=await w.send({action:'clearCustomDefaults'});
+ assert.equal(cleared.success,true);assert.equal(w.store.customDefaults,null);
+ const defBackup=w.c.WeavyDefaults.buildDefaultBackup({borderRadius:18});
+ assert.equal(defBackup.schemaVersion,3);assert.equal(defBackup.clips.length,0);assert.equal(defBackup.settings.borderRadius,18);
+});

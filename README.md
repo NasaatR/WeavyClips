@@ -2,180 +2,107 @@
 
 **English** · [Русский](README-RU.md)
 
-**v2.5.1 · Chrome 116+ · app.weavy.ai**
+**v2.6.0 · Chrome 116+ · [app.weavy.ai](https://app.weavy.ai/)**
 
-**Chrome extension for [Weavy](https://app.weavy.ai/).** Save text, images and JSON as reusable clips, then search and paste them from a compact floating dock.
+Chrome MV3 extension for **Weavy** that captures text, JSON subgraphs and images from the canvas into a compact floating dock with instant search, version history and portable appearance themes.
 
-**Start here:** [Installation](#download-and-install) · [Everyday use](#everyday-use) · [Safe updates](#update-without-losing-your-clips) · [Data and permissions](#backup-data-and-permissions) · [Русский](README-RU.md)
+---
 
-- Search your library with **Alt+K**, pin favorites, organize groups and keep clip history.
-- Customize the dock and settings page with independent colors, radii, opacity, blur, shadows and outlines.
-- Use built-in or personal appearance presets and export your library as JSON.
-- Open settings in a full tab by default, or choose Chrome’s native side panel.
-- Read the bundled **Help** guide in English or Russian, selected from your browser language with a manual override.
+## Key features
 
-## Download and install
+- **Fast capture & paste:** Save selections from Weavy with **💾**, paste back via DataTransfer, Debugger `Ctrl+V` or Copy-only, and reorder pinned clips directly on the dock or in Library.
+- **Quick search (`Alt+K`):** Multiword, accent-insensitive search across names, groups and text/JSON payloads. `Enter` pastes on Weavy (or copies in Settings); `Shift+Enter` copies directly on Weavy.
+- **Clips Manager & Inspector:** Filter by type (`All`, `Pinned`, `Images`, `Text`, `JSON`) or **Group**, create clips manually or from clipboard (**+ New clip**), inspect/edit text & JSON (with JSON formatting and auto-versioning), duplicate clips, download images, and reorder via drag or **↑ / ↓** (`Alt+Arrow`).
+- **Pro appearance & monochrome UI:** Strict `R=G=B` neutral dark/light themes, live dock preview, independent settings-page theme, 4 built-in presets (`Default`, `Glass`, `Solid`, `Compact`) + custom presets.
+- **Precision controls:** Segmented radio groups for 2–5 choices, paired sliders + unbounded exact numeric inputs (dynamic rail extension), **double-click slider reset**, and compact color editors with a theme-matched 2D SV + EyeDropper popover.
+- **Portable Settings Snapshots:** One-click **Copy settings** / **Copy appearance** (allowlisted JSON with units and save state — zero clips or secrets), **Paste / Import**, local **custom default promotion**, and **`default-backup.json` export**.
+- **Offline bilingual Help:** Bundled EN/RU guide (`help.html`) with automatic browser detection and manual segmented switcher.
 
-1. **[Download the latest source ZIP](https://github.com/Gitasman/WeavyClips/archive/refs/heads/main.zip)** and extract it to a permanent folder.
-2. Open `chrome://extensions` in Chrome and enable **Developer mode**.
-3. Select **Load unpacked** and choose the folder containing `manifest.json` — normally `WeavyClips-main` in the GitHub archive.
-4. Open or refresh [app.weavy.ai](https://app.weavy.ai/). Click the extension icon or the dock’s ⚙️ button to open settings.
+---
 
-Keep the extracted folder after installation. **No Node.js, npm or build step is needed to use the extension.** This is a source installation, not a Chrome Web Store listing.
+## Settings snapshot & shortcuts
 
-## Update without losing your clips
+### Keyboard shortcuts
 
-1. In the existing extension, choose **Backup → Export JSON**.
-2. Download the new ZIP and extract it separately.
-3. Copy its files into **the same folder Chrome already uses**, replacing the previous files. Include the new `clips.js` and `help.*` files.
-4. Click **Reload** for Weavy Clips in `chrome://extensions`, refresh **all** open Weavy tabs and reopen settings.
+| Shortcut | Scope | Action |
+| --- | --- | --- |
+| `Alt+K` | Weavy & Settings | Open Quick Clip Search |
+| `Enter` / `Shift+Enter` | Quick Search | Paste (or copy in Settings) / Copy on Weavy |
+| `Alt+1…9` | Weavy (optional) | Quick-paste first 9 pinned clips |
+| `Alt+↑` / `Alt+↓` | Clips Manager / Library | Reorder focused clip up or down |
+| `Alt+←` / `Alt+→` | Weavy Dock | Reorder focused pinned clip |
+| `Double-click slider` | Settings | Reset parameter to effective default |
+| `←` / `→` / `Home` / `End` | Settings top nav | Jump between sections |
 
-Do not remove the extension or load a different folder: a different path can create a different extension ID and separate local storage. GitHub installations do not update automatically.
+### Portable settings snapshot format
 
-## Everyday use
+**Copy appearance** and **Copy settings** emit a versioned, allowlisted JSON object (`schemaVersion: 1`, `product: "WeavyClips"`, `scope`, `saveState`, `units`, `values`) excluding clips, screen coordinates and secrets. Use **Paste settings…** to preview diffs, apply live, save as local defaults, or download a ready-to-bundle `default-backup.json`.
 
-Select content on the Weavy canvas, then click **💾** to capture a clip. Depending on **Clipboard & Paste**, saving first attempts to copy the selection or reads the existing clipboard. Click a pinned clip to use the selected paste method.
+<details>
+<summary>Factory appearance defaults</summary>
 
-- **Alt+K:** open quick search. ↑ / ↓ select, Enter uses the clip, Escape closes. In settings, choosing a result copies it; on Weavy, it uses your selected paste method.
-- **Clips Manager:** filter, search, click a name to rename, change its icon or group, pin, lock, update from the clipboard, inspect history or delete. Enter commits a rename; Escape cancels it.
-- **Drag:** reorder clips, or move the dock by its handle and empty space around its buttons.
-- **History:** updating a clip stores the previous content. Restore a version to bring it back. Locked clips cannot be updated, restored or individually deleted until unlocked.
-- **Help:** open the guide from the top bar. Automatic language follows the first supported English/Russian browser preference; other languages fall back to English. You can override it in the guide. The settings interface remains English.
-
-This GitHub README is English with a manual Russian link. Automatic language selection is implemented in the extension’s Help page.
-
-## Appearance
-
-See [DESIGN.md](DESIGN.md) for the reusable visual style and appearance rules.
-
-**Appearance** controls the dock. **Settings Page** controls the settings background, section/menu surfaces and dot pattern. Live preview shares the settings-page background and dot alignment.
-
-| Default | Value |
+| Setting | Default |
 | --- | --- |
 | Dock accent / background | `#ffffff` / `#1e1e1e` |
-| Corner radius / button size | 11 px / 36 px |
-| Opacity / backdrop blur | 0% / 5 px |
-| Shadow strength / softness | 85% / 18 px |
-| Shadow direction / distance | 90° / 3.25 px |
-| Outline width / color / opacity | 1 px / `#ffffff` / 6% |
-| Settings background / sections / accent | `#1e1e1e` / `#2b2b2b` / `#ffffff` |
-| Background dots | enabled, 16 px spacing, 11% contrast |
+| Corner radius / button size | `11 px` / `36 px` |
+| Background opacity / backdrop blur | `0%` / `5 px` |
+| Shadow strength / softness | `85%` (`41/48`) / `18 px` |
+| Shadow direction / distance | `90°` / `3.25 px` |
+| Outline width / color / opacity | `1 px` / `#ffffff` / `6%` |
+| Settings background / panels / accent | `#1e1e1e` / `#2b2b2b` / `#ffffff` |
+| Background dots | Enabled, `16 px` spacing, `11%` contrast |
 
-Blur is visible only through a partly transparent background. At 100% opacity the background hides it. Shadow strength changes opacity; softness changes blur; direction and distance control the offset. Directions: 0° right, 90° down, 180° left, 270° up. Zero strength removes the shadow; zero outline width removes the border.
+</details>
 
-**Default, Glass, Solid and Compact** presets include both dock and settings-page appearance. Choose a preset to apply it. **Apply** reapplies it after manual edits. **Save new**, **Update** and **Delete** manage personal presets; built-in presets are protected. Resets affect appearance only. Existing saved preferences are preserved through updates.
+---
 
-The top header/navigation has an opaque sticky background. All sections appear on one page; click a navigation link to scroll to it. The current section is highlighted as you scroll. Left/Right and Home/End also navigate between sections. Preset, history and restore controls are expanded by default and can be collapsed manually. Manage custom presets under **Manage my presets**; restore/clear actions are under **Restore defaults & clear data** in Backup. Optional dock auto-hide and Alt+1…9 quick paste are disabled by default. Animations respect reduced-motion preferences. Lists render a bounded window; list rows do not render or decode image previews. Clip payloads remain intact in storage and exports; the complete stored library is still loaded into memory.
+## Install & update
 
-## Backup, data and permissions
+### Install from source
 
-**Export JSON** includes your clips, versions, settings and custom presets. **Import JSON** adds clips with new IDs, skips IDs already present and imports supported settings/presets. Keep backups private: they contain your actual clip data.
+1. **[Download the latest ZIP](https://github.com/NasaatR/WeavyClips/archive/refs/heads/main.zip)** and extract it to a permanent folder.
+2. Open `chrome://extensions` and enable **Developer mode**.
+3. Click **Load unpacked** and select the folder containing `manifest.json`.
+4. Open or refresh [app.weavy.ai](https://app.weavy.ai/). No Node.js or build step is required to run the extension.
 
-Clips and settings live in `chrome.storage.local` in the current browser profile. GitHub does not store or synchronize your personal clips. A failed write can only remain pending while its page is open; Retry and verify the result before closing it.
+### Update safely without losing clips
+
+1. Export a backup via **Backup → Export JSON**.
+2. Extract the new ZIP separately and copy all files into **the same folder Chrome already uses**.
+3. Click **Reload** in `chrome://extensions`, refresh all Weavy tabs and reopen Settings.
+
+---
+
+## Data, permissions & privacy
+
+Clips, version history, presets and custom defaults stay locally in `chrome.storage.local` within your browser profile. Nothing is sent to external servers.
 
 | Permission | Purpose |
 | --- | --- |
-| `app.weavy.ai` host access | Dock, clip capture and paste on Weavy pages |
-| `clipboardRead`, `clipboardWrite` | Clipboard capture and paste |
-| `storage`, `unlimitedStorage` | Local library, including image clips |
-| `tabs` | Find and message open Weavy tabs |
-| `debugger` | Simulated system copy/paste for the corresponding Clipboard & Paste methods |
-| `sidePanel` | Native settings side panel |
+| `app.weavy.ai` | Inject floating dock, capture & paste on Weavy |
+| `clipboardRead`, `clipboardWrite` | Read selections & copy/paste clip content |
+| `storage`, `unlimitedStorage` | Persist clips, history, presets and settings locally |
+| `tabs` | Query and update open Weavy tabs |
+| `debugger` | Optional hardware-like `Ctrl+C` / `Ctrl+V` simulation |
+| `sidePanel` | Optional native Chrome side panel for Settings |
 
-## Share, report and contribute
+---
 
-Share [this repository](https://github.com/Gitasman/WeavyClips) or the download link above. Recipients can follow the installation steps without developer tools beyond Chrome’s Load unpacked.
+## Development & verified checks
 
-- **Code / main:** current source.
-- **Commits:** the saved change history.
-- **Issues:** bug reports and ideas. Include the extension version, reproduction steps, expected/actual behavior and sanitized diagnostics.
-- **Pull requests:** proposed changes for review before merging.
-
-Do not attach private clips or backups to public issues. To publish a new version, update `manifest.json` and `package.json` together, update the lockfile/release notes, run the tests and check the affected flow in Chrome.
-
-## What changed in 2.5.1
-
-- Keep all nine settings sections on one scrollable page, with preset/history/restore controls expanded by default.
-- Make top navigation scroll to a section under the sticky header and highlight the current section during manual scrolling. Keyboard navigation and reduced-motion support remain available.
-- Tighten section spacing, fields, preset editing and backup cards; place position controls beside their preview on wider screens and use two-column method choices.
-- Defer offscreen list/diagnostics work, reserve the list height to prevent anchor jumps, combine scroll updates in one animation frame and reuse pending diagnostics requests.
-
-## What changed in 2.5.0
-
-- Rebuild settings as nine focused workspaces with active tabs, keyboard navigation and a remembered destination. Backup stays first and Clipboard & Paste stays penultimate.
-- Group Appearance into Shape & color, Transparency & blur, Shadow and Outline. Keep the live preview visible near the controls, on the settings-page background.
-- Give Import and Export their own cards; place restore/clear operations in an expandable area. Move save/history preferences beside Clips Manager.
-- Use a geometric Library icon and center native emoji from the installed font’s painted bounds. Keep the colored Save emoji and use the same icon treatment in live preview.
-- Render manager rows and fetch diagnostics only when their section is opened. Remove duplicate dock button styling and replace the accumulated settings CSS with a shared theme and responsive control layout.
-
-## What changed in 2.4.1
-
-- Fix popup stacking: context menus and tooltips now appear above the dock and Library.
-- Replace the Library backup popover with separate, direct **Import** and **Export** header buttons.
-- Compact Library rows show only the clip icon, name, updated date and actions. Type badges, payload previews, thumbnails and usage/history counters are removed from the list.
-- Make Clips Manager similarly compact. Use the 🏷️ action to edit a group when needed.
-- Reduce settings spacing and control heights, and put section navigation on one horizontally scrollable line.
-- Keep virtual row heights aligned with the compact desktop/narrow layouts, skip empty image-observer work and reuse one date formatter per page.
-- Add regression checks for backup-button actions, group editing and popup layer ordering.
-
-## What changed in 2.4.0
-
-- **Backup comes first** in settings, with Import, Export and Apply bundled defaults.
-- **Settings open in a new tab by default.** Change Backup → Open settings in to use the native side panel. The dock gear and extension toolbar follow the preference.
-- **Library backup access.** The square ⇅ button beside Reset position and Close offers Export JSON and Import JSON using the same logic as settings.
-- **Minimal clip tooltips.** Only the name and one updated date, with wrapping and viewport clamping.
-- **Themed menus.** Context menus follow dock background, accent, foreground, radius, outline and shadow. Popup surfaces remain opaque for readability even when the dock itself is transparent.
-- **Focused context actions.** Copy, Update, Version history, Rename and Delete. Pin and Lock remain in Library and Clips Manager. Menus support keyboard navigation and Escape.
-- **Current factory appearance.** Transparent dock, 5 px blur, 85% shadow strength, 18 px softness and 6% outline opacity.
-
-### Bundled defaults and personal builds
-
-`default-backup.json` supplies settings and optional starter clips. Fresh installs apply it once; updates and intentionally empty existing libraries are preserved. **Apply bundled defaults** restores the bundled settings and adds missing starter IDs without replacing existing clips. Absolute saved screen coordinates are replaced by the configured relative dock anchor so the default works on different screens.
-
-The public repository includes the factory settings and an empty starter library. A personal build may include a private starter library and history. Do not commit personal backups or a populated starter file to the public repository.
-
-## What changed in 2.3.0
-
-- **Safer editing across tabs.** Clip changes go through a serialized service-worker queue. Additions and independent field edits are merged; a stale edit does not resurrect a deleted clip. Simultaneous edits to the same field use the last processed value.
-- **Smaller messages.** Renaming or pinning sends the changed fields rather than every image and history entry. The existing local storage format is retained; the stored library is still read and written as a whole.
-- **Less UI rebuilding.** Usage updates preserve dock buttons; background refreshes preserve the active editor. Arrow-key navigation in quick search updates selection without rebuilding the result list.
-- **Better search.** A shared cached index handles multiple words and diacritics. It covers names, groups, types and the first 2,000 characters of text/JSON content, and excludes image payloads.
-- **Library filters.** Switch between All, Pinned, Images, Text and JSON, with a matching/total count.
-- **Recovery.** Failed clip writes remain pending while the page stays open, with a Retry action. Deferred edits are handed to the worker on page exit. Deleting a clip in Clips Manager now offers Undo.
-- **Validated imports.** Reject unsupported backup versions, duplicate/unsafe IDs, invalid clip types and malformed history before adding clips. Import files are limited to 64 MB and 50,000 clips; imported settings are limited to known keys.
-- **English-first documentation**, with a Russian translation and a browser-aware offline help guide.
-
-See [CHANGELOG.md](CHANGELOG.md) for the release history.
-
-## Development and checks
-
-Plain JavaScript, HTML and CSS; no runtime dependencies or compilation. Node.js 22+ is recommended for development.
+Plain JavaScript, HTML and CSS — zero runtime dependencies. Node.js 22+ is recommended for test tooling.
 
 ```sh
 npm ci --ignore-scripts
 npm test
 ```
 
-Or run the original logic checks without installing dependencies:
+### Verified checks (v2.6.0)
 
-```sh
-node tests/regression.cjs
-```
+- **Syntax & manifest CI check:** All root `*.js` files pass `node --check`; `manifest.json` (`2.6.0`) matches `package.json` (`2.6.0`).
+- **Regression suite (`tests/regression.cjs`):** 52/52 checks passing (appearance CSS vars, coalesced writes, race protection, `dblclick` slider reset + trailing `change` guard, unbounded numeric inputs, color parsing, pure `R=G=B` dark foreground `#161616`, presets, virtual range).
+- **DOM integration (`tests/dom-integration.cjs`):** 81/81 checks passing in LinkeDOM (navigation, 1,200-clip virtualization, segmented radios, `role="switch"`, color popover, snapshot promote-to-defaults, group filter, Move Down, Clip Inspector JSON save, zero JS errors).
+- **Node test suites (`node --test`):** 37/37 passing (`appearance`, `backup`, `help`, `preferences`, `storage`, including snapshot validation and `customDefaults` worker actions).
+- **Headless Chromium CDP check:** Verified live rendering of `options.html` and `help.html` at `1440×900`, `390×844` and `320×700` with zero console errors, zero horizontal overflow, pure `R=G=B` surfaces, real mouse `dblclick` slider reset, color popover and EN/RU switcher. *(Live Weavy canvas clipboard/debugger paste requires manual verification in an active signed-in Weavy tab.)*
 
-The tests execute the real extension code with mocked Chrome transport and a LinkeDOM document. They cover appearance and glyph metric calculations, scroll navigation, deferred section work, presets, virtual lists, filters, editing, concurrent clip writes, retry behavior, import validation, search and help language selection. They do not establish real Chrome/Weavy clipboard compatibility or pixel-level layout correctness.
-
-| Source | Responsibility |
-| --- | --- |
-| `manifest.json` | Chrome entry points, version and permissions |
-| `background.js` | Service worker, serialized writes, native copy/paste shortcuts |
-| `factory.js`, `default-backup.json` | Shared factory settings and optional starter library |
-| `backup.js` | Shared import/export UI and validation |
-| `clips.js` | Shared clip diffs, validation and retryable client writes |
-| `content.js`, `content.css` | Dock and library on the Weavy page |
-| `options.*` | Settings and Clips Manager |
-| `appearance.js`, `appearance.css` | Shared appearance model and preview tokens |
-| `ui.js`, `ui.css` | Virtual lists, cached search and command palette |
-| `help.*` | Offline English/Russian guide |
-| `tests/` | Logic, DOM, storage and help/search regression tests |
-
-Do not commit secrets, exported backups, `node_modules` or generated archives. There is no automatic release or update pipeline in this repository.
+See [DESIGN.md](DESIGN.md) for visual tokens and [CHANGELOG.md](CHANGELOG.md) for full release history.

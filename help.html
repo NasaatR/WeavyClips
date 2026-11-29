@@ -3,13 +3,24 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
   <title>Weavy Clips · Help</title>
   <link rel="stylesheet" href="help.css">
 </head>
 <body>
   <main>
-    <header><a href="options.html" data-help="back">Settings</a><label><span data-help="languageLabel">Language</span><select id="help-language"><option value="auto">Automatic</option><option value="en">English</option><option value="ru">Русский</option></select></label></header>
-    <p class="eyebrow">WEAVY CLIPS · <span data-version>2.5.1</span></p>
+    <header>
+      <a href="options.html" data-help="back">Settings</a>
+      <div class="help-lang-wrap">
+        <span id="help-language-label" data-help="languageLabel">Language</span>
+        <div id="help-language" class="segmented" role="radiogroup" aria-labelledby="help-language-label">
+          <label class="seg-option"><input type="radio" name="help-language" value="auto" checked><span data-help="automatic">Automatic</span></label>
+          <label class="seg-option"><input type="radio" name="help-language" value="en"><span>English</span></label>
+          <label class="seg-option"><input type="radio" name="help-language" value="ru"><span>Русский</span></label>
+        </div>
+      </div>
+    </header>
+    <p class="eyebrow">WEAVY CLIPS · <span data-version>2.6.0</span></p>
     <h1 id="help-title" data-help="title">Weavy Clips Help</h1>
     <p class="intro" data-help="intro">Save once. Reuse on your Weavy canvas.</p>
     <section><h2 data-help="startTitle">Get started</h2><p data-help="start"></p></section>
@@ -18,7 +29,7 @@
     <section><h2 data-help="backupTitle">Keep a backup</h2><p data-help="backup"></p></section>
     <section><h2 data-help="updateTitle">Update safely</h2><p data-help="update"></p></section>
     <section><h2 data-help="troubleTitle">If something goes wrong</h2><p data-help="trouble"></p></section>
-    <footer><a href="https://github.com/Gitasman/WeavyClips" target="_blank" rel="noopener">GitHub</a><span data-help="offline">This guide is bundled with the extension and works offline.</span></footer>
+    <footer><a href="https://github.com/NasaatR/WeavyClips" target="_blank" rel="noopener">GitHub</a><span>Made by Nasaat</span><span data-help="offline">This guide is bundled with the extension and works offline.</span></footer>
   </main>
   <script src="appearance.js"></script>
   <script src="help.js"></script>
