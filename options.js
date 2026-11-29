@@ -1280,10 +1280,7 @@ function bindSliderControl(key) {
     rangeEl.addEventListener('pointerup', () => { st.pointerActive = false; });
 
     rangeEl.addEventListener('input', () => {
-      if (Date.now() - st.justResetAt < 120 && !st.pointerActive) {
-        rangeEl.value = String(state.settings[key]);
-        return;
-      }
+      st.justResetAt = 0;
       const v = Number(rangeEl.value);
       if (!Number.isFinite(v)) return;
       state.settings[key] = Math.min(cfg.max, Math.max(cfg.min, v));
@@ -1295,6 +1292,7 @@ function bindSliderControl(key) {
 
     rangeEl.addEventListener('change', () => {
       if (Date.now() - st.justResetAt < 120) {
+        st.justResetAt = 0;
         rangeEl.value = String(state.settings[key]);
         return;
       }
@@ -1313,6 +1311,7 @@ function bindSliderControl(key) {
 
   if (numEl) {
     numEl.addEventListener('input', () => {
+      st.justResetAt = 0;
       const text = numEl.value.trim();
       if (!text || text === '-' || text === '.') return;
       const rawNum = Number(text);
