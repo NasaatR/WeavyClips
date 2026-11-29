@@ -3,51 +3,12 @@ console.log('[WeavyClips] Content script loaded');
 const DEFAULT_SETTINGS = WeavyDefaults.settings;
 
 function normalizeSettings(rawSettings = {}) {
-  const settings = WeavyAppearance.normalize(Object.assign({}, DEFAULT_SETTINGS, rawSettings || {}));
-  const oldSchema = Number(rawSettings?.settingsSchemaVersion || 0);
-  let changed = false;
-
-  // The old floating reset button no longer exists.
-  delete settings.resetIconColor;
-  delete settings.resetButtonSide;
-  delete settings.resetButtonGap;
-  delete settings.resetButtonOffsetX;
-  delete settings.resetButtonOffsetY;
-
-  if (oldSchema < 6) {
-    if (!('defaultDockHorizontalOffset' in rawSettings) || Number(rawSettings.defaultDockHorizontalOffset) === 200) settings.defaultDockHorizontalOffset = 180;
-    if (!('defaultDockVerticalOffset' in rawSettings) || Number(rawSettings.defaultDockVerticalOffset) === 40) settings.defaultDockVerticalOffset = 11;
-    if (!('dockLeft' in rawSettings) || rawSettings.dockLeft === 'calc(50% + 200px)') settings.dockLeft = 'calc(50% + 180px)';
-    if (!('dockBottom' in rawSettings) || rawSettings.dockBottom === '40px') settings.dockBottom = '11px';
-    settings.captureSelectionBeforeSave = rawSettings.captureSelectionBeforeSave !== false;
-    settings.captureSelectionMethod = rawSettings.captureSelectionMethod || 'synthetic_ctrlc';
-    settings.perProjectPosition = true;
-    if (!('clampDock' in rawSettings)) settings.clampDock = true;
-    changed = true;
+  const { settings, changed } = WeavyDefaults.migrateSettings(rawSettings);
+  if (changed) {
+    const patch = { ...settings };
+    delete patch._revision;
+    chrome.runtime.sendMessage({ action: 'patchSettings', patch }).catch(() => {});
   }
-
-  // v2.0.2 factory default. Migrate only the exact previous factory position
-  // so hand-tuned user positions remain untouched.
-  if (oldSchema < 7) {
-    if ((settings.defaultDockHorizontalAnchor || 'center') === 'center' && Number(settings.defaultDockHorizontalOffset) === 180) {
-      settings.defaultDockHorizontalOffset = 140;
-      changed = true;
-    }
-    if (settings.dockLeft === 'calc(50% + 180px)') {
-      settings.dockLeft = 'calc(50% + 140px)';
-      changed = true;
-    }
-    settings.settingsSchemaVersion = 7;
-    changed = true;
-  }
-  // v2.0.3: delete confirmations are disabled by default.
-  if (oldSchema < 8) {
-    settings.showDeleteConfirm = false;
-    settings.settingsSchemaVersion = 8;
-    changed = true;
-  }
-
-  if (changed) chrome.storage.local.set({ settings });
   return settings;
 }
 
@@ -140,45 +101,25 @@ function generateClipName() {
   return `Node ${hours}:${minutes}`;
 }
 
-function detectContentType(text) {
-  if (!text) return 'text';
-  try {
-    JSON.parse(text);
-    return 'json';
-  } catch {
-    if (text.startsWith('data:image/') || text.includes('base64')) {
-      return 'image';
-    }
-    return 'text';
-  }
-}
-
-function getClipIcon(type, content) {
-  if (type === 'json') return '📦';
-  if (type === 'image') return '🖼';
-  const text = typeof content === 'string' ? content.trim() : '';
-  if (!text) return '�';
-  // Return first 1-2 uppercase letters
-  const letters = text.slice(0, 2).toUpperCase().trim();
-  return letters || '📝';
-}
-
 function blobToBase64(blob) {
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(reader.error || new Error('Failed to read image data'));
     reader.readAsDataURL(blob);
   });
 }
 
 function dataUrlToBlob(dataUrl) {
-  const [meta, b64] = dataUrl.split(',');
+  const comma = typeof dataUrl === 'string' ? dataUrl.indexOf(',') : -1;
+  if (comma < 0) throw new Error('Invalid image data URL');
+  const meta = dataUrl.slice(0, comma);
+  const b64 = dataUrl.slice(comma + 1);
   const mime = (meta.match(/data:([^;]+)/) || [])[1] || 'image/png';
   const bytes = atob(b64);
-  const ab = new ArrayBuffer(bytes.length);
-  const ia = new Uint8Array(ab);
+  const ia = new Uint8Array(bytes.length);
   for (let i = 0; i < bytes.length; i++) ia[i] = bytes.charCodeAt(i);
-  return new Blob([ab], { type: mime });
+  return new Blob([ia], { type: mime });
 }
 
 function getClipPreview(content) {
@@ -347,8 +288,8 @@ async function readClipboard() {
   try {
     const items = await navigator.clipboard.read();
     for (const item of items) {
-      if (item.types.includes('image/png') || item.types.includes('image/jpeg')) {
-        const imageType = item.types.find(t => t.startsWith('image/'));
+      const imageType = item.types.find(t => t.startsWith('image/'));
+      if (imageType) {
         const blob = await item.getType(imageType);
         const base64 = await blobToBase64(blob);
         return { type: 'image', content: base64 };
@@ -540,7 +481,7 @@ function pushVersionSnapshot(clip) {
   const snap = makeVersionSnapshot(clip);
   const last = versions[versions.length - 1];
   if (!last || (last.signature || contentSignature(last.type, last.content)) !== snap.signature) versions.push(snap);
-  const max = Number(state.settings.maxVersions || 25);
+  const max = WeavyDefaults.resolveMaxVersions(state.settings.maxVersions, 25);
   if (max > 0 && versions.length > max) versions.splice(0, versions.length - max);
 }
 
@@ -756,7 +697,7 @@ function attachDockListeners() {
       try {
         chrome.runtime.sendMessage({ action: 'openOptions', mode:state.settings.settingsOpenMode }, (response) => {
           if (chrome.runtime.lastError || response?.success === false) {
-            console.error('[WeavyClips] Failed to open panel:', chrome.runtime.lastError?.message||response.error);
+            console.error('[WeavyClips] Failed to open panel:', chrome.runtime.lastError?.message || response?.error);
             showToast('⚠️ Could not open settings. Try the extension icon in Chrome.');
           }
         });
@@ -791,6 +732,7 @@ function onDragStart(e) {
   state.dragStartY = e.clientY;
   
   const dock = document.getElementById('wc-dock');
+  if (!dock) return;
   const rect = dock.getBoundingClientRect();
   state.originLeft = rect.left;
   state.originTop = rect.top;
@@ -830,6 +772,7 @@ function onDragEnd() {
   document.removeEventListener('mouseup', onDragEnd);
   if (state.rafId) { cancelAnimationFrame(state.rafId); state.rafId = null; }
   const dock = document.getElementById('wc-dock');
+  if (!dock) return;
   const rect = dock.getBoundingClientRect();
   let finalLeft = rect.left;
   let finalTop = rect.top;
@@ -898,9 +841,7 @@ function hideTooltip(){
 }
 
 function escapeHtml(text) {
-  const div = document.createElement('div');
-  div.textContent = text;
-  return div.innerHTML;
+  return WeavyUI.escape(text);
 }
 
 async function writeClipToClipboard(clip) {
@@ -956,8 +897,9 @@ async function handleContextMenuClick(e) {
   else if(action==='delete'){
     if(clip.locked){showToast('🔒 Unlock clip before deleting');return;}
     if(state.settings.showDeleteConfirm&&!confirm(`Delete "${clip.name}"?`))return;
-    const index=state.clips.findIndex(c=>c.id===clipId); const removed=state.clips[index];
-    state.clips.splice(index,1); saveClips(true); renderDock(); showUndoToast('🗑️ Deleted',()=>{state.clips.splice(Math.min(index,state.clips.length),0,removed);normalizeClipOrder();saveClips(true);renderDock();});
+    const index=state.clips.findIndex(c=>c.id===clipId); if(index<0)return;
+    const removed=state.clips[index];
+    state.clips.splice(index,1); saveClips(true); renderDock(); showUndoToast('🗑️ Deleted',()=>{if(state.clips.some(c=>c.id===removed.id))return;state.clips.splice(Math.min(index,state.clips.length),0,removed);normalizeClipOrder();saveClips(true);renderDock();});
   }
 }
 
@@ -966,7 +908,7 @@ function startRename(clip,menuItem){
   const editor=document.createElement('div');editor.className='wc-context-editor';
   const input=document.createElement('input');input.type='text';input.value=clip.name;input.className='wc-rename-input';input.setAttribute('aria-label','Clip name');editor.appendChild(input);menuItem.replaceWith(editor);
   let finished=false;menu._cancelRename=()=>{finished=true};
-  const done=(cancel=false)=>{if(finished)return;finished=true;const current=state.clips.find(c=>c.id===clip.id),name=input.value.trim();if(!cancel&&current&&name&&name!==current.name){current.name=name;saveClips();renderDock();showToast('✏️ Renamed to: '+name)}hideContextMenu();menu._trigger?.focus({preventScroll:true});};
+  const done=(cancel=false)=>{if(finished)return;finished=true;const current=state.clips.find(c=>c.id===clip.id),name=input.value.trim().slice(0,300);if(!cancel&&current&&name&&name!==current.name){current.name=name;saveClips();renderDock();showToast('✏️ Renamed to: '+name)}hideContextMenu();menu._trigger?.focus({preventScroll:true});};
   input.addEventListener('click',event=>event.stopPropagation());
   input.addEventListener('keydown',event=>{if(event.key==='Enter'||event.key==='Escape'){event.preventDefault();event.stopPropagation();done(event.key==='Escape')}});
   input.addEventListener('blur',()=>done());input.focus();input.select();
@@ -979,6 +921,7 @@ function openLibraryModal(focusClipId = null) {
   revealDock();
   state.librarySearch = state.librarySearch || '';
   const dock = document.getElementById('wc-dock');
+  if (!dock) return;
   const dockRect = dock.getBoundingClientRect();
   const panel = document.createElement('div');
   panel.id = 'wc-library-panel';
@@ -1015,7 +958,7 @@ function openLibraryModal(focusClipId = null) {
     root.querySelectorAll('.wc-lib-name').forEach(nameEl=>nameEl.addEventListener('click',ev=>{
       ev.stopPropagation(); const clip=state.clips.find(c=>c.id===nameEl.dataset.clipId); if(!clip)return;
       const input=document.createElement('input'); input.value=clip.name; input.className='wc-lib-rename';input.setAttribute('aria-label','Clip name'); nameEl.replaceWith(input);input.focus();input.select();
-      let finished=false;const done=(cancel=false)=>{if(finished)return;finished=true;const v=input.value.trim();if(!cancel&&v){clip.name=v;saveClips(true);renderDock();}input.remove();renderList();};input.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key==='Escape'){e.preventDefault();e.stopPropagation();done(e.key==='Escape')}});input.addEventListener('blur',()=>done());
+      let finished=false;const done=(cancel=false)=>{if(finished)return;finished=true;const current=state.clips.find(c=>c.id===clip.id),v=input.value.trim().slice(0,300);if(!cancel&&current&&v){current.name=v;saveClips(true);renderDock();}input.remove();renderList();};input.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key==='Escape'){e.preventDefault();e.stopPropagation();done(e.key==='Escape')}});input.addEventListener('blur',()=>done());
     }));
     root.querySelectorAll('.wc-lib-icon-btn').forEach(btn=>btn.addEventListener('click',ev=>{ev.stopPropagation();openLibraryIconPicker(btn.dataset.clipId,btn,renderList);}));
 
@@ -1038,20 +981,53 @@ function openLibraryModal(focusClipId = null) {
   panel.querySelector('#wc-library-reset').onclick=e=>{e.stopPropagation();resetDockPosition();closeLibraryModal()};
   panel.querySelector('#wc-lib-search').oninput=e=>{state.librarySearch=e.target.value;root.scrollTop=0;renderList()};
   renderList();
-  setTimeout(()=>document.addEventListener('click',function outside(ev){if(!panel.isConnected){document.removeEventListener('click',outside);return;}if(!panel.contains(ev.target)&&!ev.target.closest('#wc-library-btn,#wc-icon-picker,.wc-history-overlay,#wc-command-palette')){closeLibraryModal();document.removeEventListener('click',outside);}},false),0);
+  const outside = ev => {
+    if (!panel.isConnected) { document.removeEventListener('click', outside); return; }
+    if (!panel.contains(ev.target) && !ev.target.closest('#wc-library-btn,#wc-icon-picker,.wc-history-overlay,#wc-command-palette')) {
+      closeLibraryModal();
+    }
+  };
+  panel._outside = outside;
+  panel._outsideTimer = setTimeout(() => {
+    if (panel.isConnected) document.addEventListener('click', outside, false);
+  }, 0);
+}
+
+function closeLibraryIconPicker() {
+  const picker = document.getElementById('wc-icon-picker');
+  if (!picker) return;
+  clearTimeout(picker._outsideTimer);
+  if (picker._outside) document.removeEventListener('click', picker._outside);
+  if (picker._onKeydown) document.removeEventListener('keydown', picker._onKeydown);
+  picker.remove();
 }
 
 function openLibraryIconPicker(clipId, anchor, refresh) {
-  document.getElementById('wc-icon-picker')?.remove();
+  closeLibraryIconPicker();
   const clip=state.clips.find(c=>c.id===clipId); if(!clip)return;
   const picker=document.createElement('div');picker.id='wc-icon-picker';picker.style.cssText='position:fixed;z-index:1000001;background:#2a2a35;border:1px solid rgba(255,255,255,.18);border-radius:10px;padding:10px;box-shadow:0 8px 32px rgba(0,0,0,.5);width:260px;max-width:calc(100vw - 16px)';
-  picker.innerHTML=`<div style="display:grid;grid-template-columns:repeat(8,24px);justify-content:space-between;gap:6px;margin-bottom:10px">${PRESET_ICONS.map(icon=>`<button data-icon="${icon}" style="width:24px;height:24px;border:0;border-radius:5px;background:rgba(255,255,255,.09);font-size:14px">${icon}</button>`).join('')}</div><input id="wc-custom-icon" maxlength="8" placeholder="Emoji or short text" style="width:100%;box-sizing:border-box;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.15);border-radius:6px;padding:7px 9px;color:#fff">`;
+  picker.innerHTML=`<div style="display:grid;grid-template-columns:repeat(8,24px);justify-content:space-between;gap:6px;margin-bottom:10px">${PRESET_ICONS.map(icon=>`<button type="button" data-icon="${escapeHtml(icon)}" style="width:24px;height:24px;border:0;border-radius:5px;background:rgba(255,255,255,.09);font-size:14px">${escapeHtml(icon)}</button>`).join('')}</div><input id="wc-custom-icon" maxlength="8" placeholder="Emoji or short text" style="width:100%;box-sizing:border-box;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.15);border-radius:6px;padding:7px 9px;color:#fff">`;
   document.body.appendChild(picker);const r=anchor.getBoundingClientRect(),pr=picker.getBoundingClientRect();picker.style.left=Math.min(Math.max(8,r.left),window.innerWidth-pr.width-8)+'px';picker.style.top=(r.bottom+pr.height+8<=window.innerHeight?r.bottom+8:Math.max(8,r.top-pr.height-8))+'px';
-  picker.querySelectorAll('[data-icon]').forEach(b=>b.addEventListener('click',()=>{clip.icon=b.dataset.icon;saveClips(true);renderDock();picker.remove();refresh();}));const ci=picker.querySelector('#wc-custom-icon');ci.focus();ci.addEventListener('keydown',e=>{if(e.key==='Enter'&&ci.value.trim()){clip.icon=ci.value.trim();saveClips(true);renderDock();picker.remove();refresh();}});
+  picker.querySelectorAll('[data-icon]').forEach(b=>b.addEventListener('click',()=>{clip.icon=b.dataset.icon;saveClips(true);renderDock();closeLibraryIconPicker();refresh();}));
+  const ci=picker.querySelector('#wc-custom-icon');ci.focus();
+  ci.addEventListener('keydown',e=>{if(e.key==='Enter'&&ci.value.trim()){clip.icon=ci.value.trim();saveClips(true);renderDock();closeLibraryIconPicker();refresh();}else if(e.key==='Escape'){e.preventDefault();e.stopPropagation();closeLibraryIconPicker();}});
+  const outside = ev => { if (!picker.contains(ev.target)) closeLibraryIconPicker(); };
+  const onKeydown = ev => { if (ev.key === 'Escape') closeLibraryIconPicker(); };
+  picker._outside = outside;
+  picker._onKeydown = onKeydown;
+  picker._outsideTimer = setTimeout(() => {
+    if (picker.isConnected) {
+      document.addEventListener('click', outside);
+      document.addEventListener('keydown', onKeydown);
+    }
+  }, 0);
 }
 
 function closeLibraryModal() {
+  closeLibraryIconPicker();
   if (state.libraryModal) {
+    clearTimeout(state.libraryModal._outsideTimer);
+    if (state.libraryModal._outside) document.removeEventListener('click', state.libraryModal._outside);
     state.libraryModal._virtualList?.destroy();
     state.libraryModal.remove();
     state.libraryModal = null;
@@ -1077,7 +1053,7 @@ async function handleLibraryAction(e) {
   else if(action==='delete'){
     if(clip.locked){showToast('🔒 Unlock clip before deleting');return;}
     if(state.settings.showDeleteConfirm&&!confirm(`Delete "${clip.name}"?`))return;
-    const idx=state.clips.findIndex(c=>c.id===clipId);const removed=state.clips[idx];state.clips.splice(idx,1);saveClips(true);renderDock();refreshLibraryModal();showUndoToast('🗑️ Deleted',()=>{state.clips.splice(Math.min(idx,state.clips.length),0,removed);normalizeClipOrder();saveClips(true);renderDock();refreshLibraryModal(removed.id);});
+    const idx=state.clips.findIndex(c=>c.id===clipId);if(idx<0)return;const removed=state.clips[idx];state.clips.splice(idx,1);saveClips(true);renderDock();refreshLibraryModal();showUndoToast('🗑️ Deleted',()=>{if(state.clips.some(c=>c.id===removed.id))return;state.clips.splice(Math.min(idx,state.clips.length),0,removed);normalizeClipOrder();saveClips(true);renderDock();refreshLibraryModal(removed.id);});
   }
 }
 
@@ -1149,7 +1125,7 @@ function showClipHistory(clip) {
   const overlay=document.createElement('div');overlay.className='wc-history-overlay';
   overlay.innerHTML=`<div class="wc-history-modal"><div class="wc-history-header"><div><div class="wc-history-title">🕘 ${escapeHtml(clip.name)} ${clip.locked?'🔒':''}</div><div class="wc-history-subtitle">${versions.length} previous version${versions.length===1?'':'s'}</div></div><button class="wc-history-close">&times;</button></div>
     <div class="wc-history-current"><strong>Current</strong> · ${formatDate(clip.updatedAt||clip.createdAt)} · ${String(clip.type).toUpperCase()}<div class="wc-history-preview">${clip.type==='image'?'[Image]':escapeHtml(getClipPreview(clip.content))}</div></div>
-    <div class="wc-history-list">${versions.length?versions.map((version,index)=>`<div class="wc-history-item"><div class="wc-history-info"><div><strong>Version ${versions.length-index}</strong> · ${formatDate(version.savedAt)} · ${String(version.type).toUpperCase()}</div><div class="wc-history-preview">${version.type==='image'?'[Image]':escapeHtml(getClipPreview(version.content))}</div><div class="wc-tooltip-meta2">${escapeHtml(versionDiffSummary(version,clip))}</div></div><button class="wc-history-restore" data-version-id="${version.id}">Restore</button></div>`).join(''):'<div class="wc-history-empty">No previous versions yet.</div>'}</div></div>`;
+    <div class="wc-history-list">${versions.length?versions.map((version,index)=>`<div class="wc-history-item"><div class="wc-history-info"><div><strong>Version ${versions.length-index}</strong> · ${formatDate(version.savedAt)} · ${escapeHtml(String(version.type).toUpperCase())}</div><div class="wc-history-preview">${version.type==='image'?'[Image]':escapeHtml(getClipPreview(version.content))}</div><div class="wc-tooltip-meta2">${escapeHtml(versionDiffSummary(version,clip))}</div></div><button class="wc-history-restore" data-version-id="${escapeHtml(version.id)}">Restore</button></div>`).join(''):'<div class="wc-history-empty">No previous versions yet.</div>'}</div></div>`;
   document.body.appendChild(overlay);state.historyModal=overlay;overlay.querySelector('.wc-history-close').addEventListener('click',closeClipHistory);overlay.addEventListener('click',e=>{if(e.target===overlay)closeClipHistory()});
   overlay.querySelectorAll('.wc-history-restore').forEach(btn=>btn.addEventListener('click',()=>{
     if(clip.locked){showToast('🔒 Unlock clip before restoring');return;}
@@ -1166,7 +1142,10 @@ function showUndoToast(message, undo, label='Undo') {
   toast.setAttribute('role','status');
   toast.innerHTML=`<span>${escapeHtml(message)}</span><button id="wc-undo-btn" style="border:0;border-radius:12px;background:var(--wc-accent,#fff);color:var(--wc-on-accent,#16161d);padding:5px 9px;cursor:pointer">${escapeHtml(label)}</button>`;
   const dock=document.getElementById('wc-dock');const r=dock?.getBoundingClientRect()||{left:innerWidth/2,width:0,top:innerHeight-40};toast.style.left=(r.left+r.width/2)+'px';toast.style.top=Math.max(8,r.top-46)+'px';toast.style.transform='translateX(-50%)';
-  clearTimeout(toast._timer);toast.querySelector('#wc-undo-btn').onclick=()=>{clearTimeout(toast._timer);undo?.();toast.style.opacity='0'};toast._timer=setTimeout(()=>{toast.style.opacity='0'},4500);
+  clearTimeout(toast._timer);
+  const hideToast=()=>{toast.style.opacity='0';toast.style.pointerEvents='none';};
+  toast.querySelector('#wc-undo-btn').onclick=()=>{clearTimeout(toast._timer);undo?.();hideToast();};
+  toast._timer=setTimeout(hideToast,4500);
 }
 function showToast(message) {
   let toast=document.getElementById('wc-toast');

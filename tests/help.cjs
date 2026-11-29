@@ -34,3 +34,12 @@ test('search never reads image payloads and stops at the result limit',()=>{
 test('clip dates handle unknown and invalid timestamps without breaking a row',()=>{
  const u=ui();assert.equal(u.formatDate(0),'—');assert.equal(u.formatDate(NaN),'—');assert.equal(u.formatDate(1e40),'—');assert.notEqual(u.formatDate(1750000000000),'—');
 });
+test('WeavyUI.escape escapes HTML attribute quotes and special characters',()=>{
+ const u=ui();assert.equal(u.escape('Hero "Main" & <script>\'x\'</script>'),'Hero &quot;Main&quot; &amp; &lt;script&gt;&#39;x&#39;&lt;/script&gt;');
+});
+test('help updates version badge from runtime manifest',async()=>{
+ const {document}=parseHTML(read('help.html'));
+ const c=vm.createContext({document,navigator:{languages:['en']},chrome:{runtime:{getManifest:()=>({version:'2.5.1'})},storage:{local:{get:async()=>({}),set:async()=>{}}}}});
+ vm.runInContext(read('help.js'),c);await new Promise(r=>setTimeout(r,0));
+ assert.equal(document.querySelector('[data-version]').textContent,'2.5.1');
+});

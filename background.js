@@ -32,7 +32,10 @@ function attachDebugger(tabId) {
 
 function detachDebugger(tabId) {
   return new Promise((resolve) => {
-    chrome.debugger.detach({ tabId }, () => resolve());
+    chrome.debugger.detach({ tabId }, () => {
+      void chrome.runtime.lastError;
+      resolve();
+    });
   });
 }
 
@@ -96,14 +99,6 @@ async function forceSystemShortcut(tabId, key) {
 }
 
 
-function storageGet(keys) {
-  return new Promise(resolve => chrome.storage.local.get(keys, resolve));
-}
-
-function storageSet(values) {
-  return new Promise(resolve => chrome.storage.local.set(values, resolve));
-}
-
 function sendTabMessage(tabId, message) {
   return new Promise(resolve => {
     chrome.tabs.sendMessage(tabId, message, response => {
@@ -144,29 +139,37 @@ async function applyDefaultDockToOpenWeavyTabs() {
   const tabs = await chrome.tabs.query({ url: '*://app.weavy.ai/*' });
   if (!tabs.length) return { success: false, error: 'No Weavy tabs', tabs: 0 };
 
-  const stored = await storageGet(['settings', 'dockPositions']);
-  const settings = stored.settings || {};
-  const css = getDefaultDockCssFromSettings(settings);
-  const nextSettings = {
-    dockLeft: css.left,
-    dockRight: css.right,
-    dockTop: css.top,
-    dockBottom: css.bottom
-  };
-  const valuesToStore = {};
+  const persist = storageWriteQueue.then(async () => {
+    const stored = await chrome.storage.local.get(['settings', 'dockPositions']);
+    const settings = stored.settings || {};
+    const css = getDefaultDockCssFromSettings(settings);
+    const revision = (Number(settings._revision) || 0) + 1;
+    const valuesToStore = {
+      settings: {
+        ...settings,
+        dockLeft: css.left,
+        dockRight: css.right,
+        dockTop: css.top,
+        dockBottom: css.bottom,
+        _revision: revision
+      }
+    };
 
-  // Persist the reset per path first. This also covers discarded/suspended tabs:
-  // when they wake up, the content script loads the already-reset position.
-  if (settings.perProjectPosition !== false) {
-    const map = stored.dockPositions || {};
-    for (const tab of tabs) {
-      const key = getProjectKeyFromUrl(tab.url);
-      if (key) map[key] = { ...css };
+    // Persist the reset per path first. This also covers discarded/suspended tabs:
+    // when they wake up, the content script loads the already-reset position.
+    if (settings.perProjectPosition !== false) {
+      const map = { ...(stored.dockPositions || {}) };
+      for (const tab of tabs) {
+        const key = getProjectKeyFromUrl(tab.url);
+        if (key) map[key] = { ...css };
+      }
+      valuesToStore.dockPositions = map;
     }
-    valuesToStore.dockPositions = map;
-  }
-  await patchSettings(nextSettings);
-  if (Object.keys(valuesToStore).length) await storageSet(valuesToStore);
+
+    await chrome.storage.local.set(valuesToStore);
+  });
+  storageWriteQueue = persist.catch(() => {});
+  await persist;
 
   const results = await Promise.all(tabs.map(tab => sendTabMessage(tab.id, { action: 'applyDefaultDock' })));
   const immediate = results.filter(result => result?.success).length;
@@ -188,6 +191,9 @@ function patchClips(operations) {
 }
 function patchSettings(patch) {
   const write = storageWriteQueue.then(async () => {
+    if (!patch || typeof patch !== 'object' || Array.isArray(patch)) {
+      throw new Error('Invalid settings patch');
+    }
     const stored = await chrome.storage.local.get('settings');
     const revision = (Number(stored.settings?._revision) || 0) + 1;
     await chrome.storage.local.set({settings:{...(stored.settings || {}), ...patch, _revision:revision}});
@@ -231,7 +237,9 @@ function mutatePreset(message) {
 let settingsOpenMode='tab',defaultsReady=null;
 async function configureOptions(mode){
   settingsOpenMode=mode==='sidePanel'?'sidePanel':'tab';
-  await chrome.sidePanel.setPanelBehavior({openPanelOnActionClick:settingsOpenMode==='sidePanel'});
+  if(chrome.sidePanel?.setPanelBehavior){
+    await chrome.sidePanel.setPanelBehavior({openPanelOnActionClick:settingsOpenMode==='sidePanel'});
+  }
 }
 function ensureDefaults(){
   if(defaultsReady)return defaultsReady;
@@ -308,14 +316,14 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return true;
   }
 
-  if (msg.action === 'applyDefaultDockAll') {
+  if (msg.action === 'applyDefaultDockAll' && sender.id === chrome.runtime.id) {
     applyDefaultDockToOpenWeavyTabs()
       .then(sendResponse)
       .catch(error => sendResponse({ success: false, error: error.message }));
     return true;
   }
 
-  if (msg.action === 'forceSystemCopy' || msg.action === 'forceSystemPaste') {
+  if ((msg.action === 'forceSystemCopy' || msg.action === 'forceSystemPaste') && sender.id === chrome.runtime.id) {
     const tabId = sender.tab?.id;
     if (!tabId) {
       sendResponse({ success: false, error: 'No source tab available' });

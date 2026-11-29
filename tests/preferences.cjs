@@ -34,3 +34,21 @@ test('invalid backups leave existing settings and clips untouched',async()=>{
  const w=worker({settings:{settingsSchemaVersion:8,dockOpacity:73},clips:[]});await w.send({action:'initializeDefaults'});const before=clone(w.store);
  const result=await w.send({action:'importBackup',data:{clips:[null],settings:{dockOpacity:1}}});assert.equal(result.success,false);assert.deepEqual(w.store,before);
 });
+test('resolveMaxVersions preserves 0 (Unlimited) and migrateSettings upgrades legacy schemas',()=>{
+ const w=worker();
+ assert.equal(w.c.WeavyDefaults.resolveMaxVersions(0),0);
+ assert.equal(w.c.WeavyDefaults.resolveMaxVersions('0'),0);
+ assert.equal(w.c.WeavyDefaults.resolveMaxVersions(null),25);
+ assert.equal(w.c.WeavyDefaults.resolveMaxVersions(-5),25);
+ const {settings,changed}=w.c.WeavyDefaults.migrateSettings({settingsSchemaVersion:5,dockLeft:'calc(50% + 200px)',resetIconColor:'#fff'});
+ assert.equal(changed,true);
+ assert.equal(settings.settingsSchemaVersion,8);
+ assert.equal(settings.dockLeft,'calc(50% + 140px)');
+ assert.equal(settings.showDeleteConfirm,false);
+ assert.equal('resetIconColor' in settings,false);
+});
+test('worker rejects invalid settings patches',async()=>{
+ const w=worker({settings:{settingsSchemaVersion:8},clips:[]});await w.send({action:'initializeDefaults'});
+ const bad=await w.send({action:'patchSettings',patch:['not','an','object']});
+ assert.equal(bad.success,false);
+});

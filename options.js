@@ -11,45 +11,13 @@ const clipStore=new WeavyClips.Client({get:()=>state.clips,set:clips=>{state.cli
 const PRESET_ICONS = ['📦','🔥','⚡','🎨','🖼','📝','✨','🎯','💡','🔷','⭐','🚀','🎬','❤️','💎','🌊'];
 
 function normalizeSettings(raw = {}) {
-  const s = WeavyAppearance.normalize({ ...DEFAULT_SETTINGS, ...raw });
-  const old = Number(raw.settingsSchemaVersion || 0);
-  let changed = false;
-  delete s.resetIconColor;
-  delete s.resetButtonSide;
-  delete s.resetButtonGap;
-  delete s.resetButtonOffsetX;
-  delete s.resetButtonOffsetY;
-  if (old < 6) {
-    if (!('defaultDockHorizontalOffset' in raw) || Number(raw.defaultDockHorizontalOffset) === 200) s.defaultDockHorizontalOffset = 180;
-    if (!('defaultDockVerticalOffset' in raw) || Number(raw.defaultDockVerticalOffset) === 40) s.defaultDockVerticalOffset = 11;
-    if (!('dockLeft' in raw) || raw.dockLeft === 'calc(50% + 200px)') s.dockLeft = 'calc(50% + 180px)';
-    if (!('dockBottom' in raw) || raw.dockBottom === '40px') s.dockBottom = '11px';
-    s.perProjectPosition = true;
-    if (!('clampDock' in raw)) s.clampDock = true;
-    changed = true;
+  const { settings, changed } = WeavyDefaults.migrateSettings(raw);
+  if (changed) {
+    const patch = { ...settings };
+    delete patch._revision;
+    chrome.runtime.sendMessage({ action: 'patchSettings', patch }).catch(() => {});
   }
-  // v2.0.2 factory default: move the dock 40px left from the previous default.
-  // Preserve custom positions; only migrate the exact old factory values.
-  if (old < 7) {
-    if ((s.defaultDockHorizontalAnchor || 'center') === 'center' && Number(s.defaultDockHorizontalOffset) === 180) {
-      s.defaultDockHorizontalOffset = 140;
-      changed = true;
-    }
-    if (s.dockLeft === 'calc(50% + 180px)') {
-      s.dockLeft = 'calc(50% + 140px)';
-      changed = true;
-    }
-    s.settingsSchemaVersion = 7;
-    changed = true;
-  }
-  // v2.0.3: delete confirmations are disabled by default.
-  if (old < 8) {
-    s.showDeleteConfirm = false;
-    s.settingsSchemaVersion = 8;
-    changed = true;
-  }
-  if (changed) chrome.storage.local.set({ settings: s });
-  return s;
+  return settings;
 }
 
 function normalizeClips() {
@@ -100,15 +68,15 @@ async function drainSettings() {
     console.error('[WeavyClips]',error);
   } finally { savingSettings = false; }
 }
-function esc(v=''){ const d=document.createElement('div'); d.textContent=String(v); return d.innerHTML; }
+function esc(v=''){ return WeavyUI.escape(v); }
 function fmt(ts){return WeavyUI.formatDate(ts);}
 function preview(content){ const s=typeof content==='string'?content:JSON.stringify(content); return (s||'').slice(0,120).replace(/\s+/g,' '); }
-function dataUrlToBlob(dataUrl){ const [meta,b64]=dataUrl.split(','); const mime=(meta.match(/data:([^;]+)/)||[])[1]||'image/png'; const bytes=atob(b64); const a=new Uint8Array(bytes.length); for(let i=0;i<bytes.length;i++)a[i]=bytes.charCodeAt(i); return new Blob([a],{type:mime}); }
+function dataUrlToBlob(dataUrl){ const comma=typeof dataUrl==='string'?dataUrl.indexOf(','):-1; if(comma<0)throw new Error('Invalid image data URL'); const meta=dataUrl.slice(0,comma),b64=dataUrl.slice(comma+1); const mime=(meta.match(/data:([^;]+)/)||[])[1]||'image/png'; const bytes=atob(b64); const a=new Uint8Array(bytes.length); for(let i=0;i<bytes.length;i++)a[i]=bytes.charCodeAt(i); return new Blob([a],{type:mime}); }
 function ensureVersions(c){ if(!Array.isArray(c.versions)) c.versions=[]; return c.versions; }
 function simpleHash(value=''){ let h=2166136261; const s=String(value); for(let i=0;i<s.length;i++){ h^=s.charCodeAt(i); h=Math.imul(h,16777619); } return (h>>>0).toString(16).padStart(8,'0'); }
 function signature(type,content){ const s=typeof content==='string'?content:JSON.stringify(content); return `${type}:${s.length}:${simpleHash(s)}`; }
 function snapshot(c){ return { id:crypto.randomUUID(), type:c.type, content:c.content, savedAt:c.updatedAt||c.createdAt||Date.now(), signature:signature(c.type,c.content) }; }
-function trimVersions(c){ const max=Number(state.settings.maxVersions||25); if(max>0 && c.versions.length>max)c.versions.splice(0,c.versions.length-max); }
+function trimVersions(c){ const max=WeavyDefaults.resolveMaxVersions(state.settings.maxVersions,25); if(max>0 && ensureVersions(c).length>max)c.versions.splice(0,c.versions.length-max); }
 function diffSummary(aType,aContent,bType,bContent){
   if(aType!==bType) return `Type: ${aType} → ${bType}`;
   if(aType==='image') return aContent===bContent?'No image change':'Image content changed';
@@ -121,7 +89,7 @@ function diffSummary(aType,aContent,bType,bContent){
 async function readClipboard(){
   try{
     const items=await navigator.clipboard.read();
-    for(const item of items){ const imageType=item.types.find(t=>t.startsWith('image/')); if(imageType){ const blob=await item.getType(imageType); const base64=await new Promise(r=>{const fr=new FileReader();fr.onload=()=>r(fr.result);fr.readAsDataURL(blob)}); return {type:'image',content:base64}; } if(item.types.includes('text/plain')){ const t=await (await item.getType('text/plain')).text(); let type='text'; try{JSON.parse(t);type='json'}catch{} return {type,content:t}; } }
+    for(const item of items){ const imageType=item.types.find(t=>t.startsWith('image/')); if(imageType){ const blob=await item.getType(imageType); const base64=await new Promise((res,rej)=>{const fr=new FileReader();fr.onload=()=>res(fr.result);fr.onerror=()=>rej(fr.error||new Error('Failed to read image'));fr.readAsDataURL(blob)}); return {type:'image',content:base64}; } if(item.types.includes('text/plain')){ const t=await (await item.getType('text/plain')).text(); let type='text'; try{JSON.parse(t);type='json'}catch{} return {type,content:t}; } }
   }catch{}
   const t=await navigator.clipboard.readText(); let type='text'; try{JSON.parse(t);type='json'}catch{} return {type,content:t};
 }
@@ -130,9 +98,9 @@ async function updateClipFromClipboard(clip){
   if(clip.locked) throw new Error('Clip is locked');
   const data=await readClipboard(); if(!data?.content)throw new Error('Clipboard empty');
   const oldSig=signature(clip.type,clip.content), newSig=signature(data.type,data.content); if(oldSig===newSig) return false;
-  clip.versions.push(snapshot(clip)); trimVersions(clip); clip.type=data.type; clip.content=data.content; clip.updatedAt=Date.now(); saveClips(true); return true;
+  ensureVersions(clip).push(snapshot(clip)); trimVersions(clip); clip.type=data.type; clip.content=data.content; clip.updatedAt=Date.now(); saveClips(true); return true;
 }
-function restoreVersion(clip,v){ if(clip.locked)return false; const current=snapshot(clip); clip.versions.push(current); trimVersions(clip); clip.type=v.type; clip.content=v.content; clip.updatedAt=Date.now(); saveClips(true); return true; }
+function restoreVersion(clip,v){ if(clip.locked)return false; const current=snapshot(clip); ensureVersions(clip).push(current); trimVersions(clip); clip.type=v.type; clip.content=v.content; clip.updatedAt=Date.now(); saveClips(true); return true; }
 
 function getFilteredClips(){
   const ordered=[...state.clips].sort((a,b)=>a.sortOrder-b.sortOrder);
@@ -186,7 +154,28 @@ function startRename(id,el,field='name'){
   const done=(cancel=false)=>{if(finished)return;finished=true;const current=state.clips.find(x=>x.id===id),v=input.value.trim();if(!cancel&&current&&(v||field==='group')){current[field]=v.slice(0,300);saveClips();}input.remove();renderClipsList();};
   input.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();done()}if(e.key==='Escape'){e.preventDefault();done(true)}};input.onblur=()=>done();
 }
-function openIconPicker(id,anchor,e){ e.stopPropagation(); document.getElementById('icon-picker')?.remove(); const c=state.clips.find(x=>x.id===id);if(!c)return; const p=document.createElement('div');p.id='icon-picker';p.className='icon-picker';p.innerHTML=`<div style="display:grid;grid-template-columns:repeat(8,1fr);gap:6px">${PRESET_ICONS.map(i=>`<button data-i="${i}" class="btn-icon">${i}</button>`).join('')}</div><input id="custom-icon" class="search-input" style="width:100%;margin-top:9px" maxlength="8" placeholder="Emoji or short text">`;document.body.appendChild(p);const r=anchor.getBoundingClientRect();const left=Math.min(innerWidth-p.offsetWidth-8,Math.max(8,r.left));const top=r.bottom+8+p.offsetHeight>innerHeight?Math.max(8,r.top-p.offsetHeight-8):r.bottom+8;p.style.left=left+'px';p.style.top=top+'px'; p.querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>{c.icon=b.dataset.i;saveClips(true);p.remove();renderClipsList()});const ci=p.querySelector('#custom-icon');ci.onkeydown=ev=>{if(ev.key==='Enter'&&ci.value.trim()){c.icon=ci.value.trim();saveClips(true);p.remove();renderClipsList()}};setTimeout(()=>document.addEventListener('click',function close(ev){if(!p.contains(ev.target)){p.remove();document.removeEventListener('click',close)}}, {once:false}),0); }
+function closeIconPicker(){
+  const p=document.getElementById('icon-picker');
+  if(!p)return;
+  clearTimeout(p._outsideTimer);
+  if(p._outside)document.removeEventListener('click',p._outside);
+  if(p._onKeydown)document.removeEventListener('keydown',p._onKeydown);
+  p.remove();
+}
+function openIconPicker(id,anchor,e){
+  e.stopPropagation(); closeIconPicker();
+  const c=state.clips.find(x=>x.id===id);if(!c)return;
+  const p=document.createElement('div');p.id='icon-picker';p.className='icon-picker';
+  p.innerHTML=`<div style="display:grid;grid-template-columns:repeat(8,1fr);gap:6px">${PRESET_ICONS.map(i=>`<button type="button" data-i="${esc(i)}" class="btn-icon">${esc(i)}</button>`).join('')}</div><input id="custom-icon" class="search-input" style="width:100%;margin-top:9px" maxlength="8" placeholder="Emoji or short text">`;
+  document.body.appendChild(p);const r=anchor.getBoundingClientRect();const left=Math.min(innerWidth-p.offsetWidth-8,Math.max(8,r.left));const top=r.bottom+8+p.offsetHeight>innerHeight?Math.max(8,r.top-p.offsetHeight-8):r.bottom+8;p.style.left=left+'px';p.style.top=top+'px';
+  p.querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>{c.icon=b.dataset.i;saveClips(true);closeIconPicker();renderClipsList()});
+  const ci=p.querySelector('#custom-icon');
+  ci.onkeydown=ev=>{if(ev.key==='Enter'&&ci.value.trim()){c.icon=ci.value.trim();saveClips(true);closeIconPicker();renderClipsList()}else if(ev.key==='Escape'){ev.preventDefault();closeIconPicker();}};
+  const outside=ev=>{if(!p.contains(ev.target))closeIconPicker();};
+  const onKeydown=ev=>{if(ev.key==='Escape')closeIconPicker();};
+  p._outside=outside;p._onKeydown=onKeydown;
+  p._outsideTimer=setTimeout(()=>{if(p.isConnected){document.addEventListener('click',outside);document.addEventListener('keydown',onKeydown);}},0);
+}
 
 async function handleClipAction(e){ const c=state.clips.find(x=>x.id===e.currentTarget.dataset.id);const a=e.currentTarget.dataset.action;if(!c)return;
   if(a==='group'){startRename(c.id,e.currentTarget.closest('.clip-item').querySelector('.clip-meta'),'group');return;}
@@ -195,7 +184,7 @@ async function handleClipAction(e){ const c=state.clips.find(x=>x.id===e.current
   if(a==='copy'){try{if(c.type==='image'){const b=dataUrlToBlob(c.content);await navigator.clipboard.write([new ClipboardItem({[b.type||'image/png']:b})])}else await navigator.clipboard.writeText(String(c.content));notify('Copied')}catch{notify('Copy failed')}}
   if(a==='update'){if(c.locked){notify('Unlock clip before updating');return;}try{const changed=await updateClipFromClipboard(c);renderClipsList();notify(changed?'Clip updated':'No content change')}catch(err){notify(err.message||'Update failed')}}
   if(a==='history')openHistory(c);
-  if(a==='delete'){if(c.locked){notify('Unlock clip before deleting');return;}if(state.settings.showDeleteConfirm&&!confirm(`Delete "${c.name}"?`))return;const idx=state.clips.indexOf(c);state.clips.splice(idx,1);saveClips(true);renderClipsList();notify('Clip deleted',()=>{if(state.clips.some(x=>x.id===c.id))return;state.clips.splice(Math.min(idx,state.clips.length),0,c);state.clips.forEach((item,i)=>item.sortOrder=i);saveClips(true);renderClipsList();});}
+  if(a==='delete'){if(c.locked){notify('Unlock clip before deleting');return;}if(state.settings.showDeleteConfirm&&!confirm(`Delete "${c.name}"?`))return;const idx=state.clips.indexOf(c);if(idx<0)return;state.clips.splice(idx,1);saveClips(true);renderClipsList();notify('Clip deleted',()=>{if(state.clips.some(x=>x.id===c.id))return;state.clips.splice(Math.min(idx,state.clips.length),0,c);state.clips.forEach((item,i)=>item.sortOrder=i);saveClips(true);renderClipsList();});}
 }
 
 function openHistory(c){ document.getElementById('clip-history-overlay')?.remove(); const versions=[...ensureVersions(c)].sort((a,b)=>b.savedAt-a.savedAt); const o=document.createElement('div');o.id='clip-history-overlay';o.className='history-overlay';o.innerHTML=`<div class="history-modal"><div class="history-header"><div><strong>${esc(c.name)}</strong><div class="clip-meta">${versions.length} previous versions</div></div><button class="history-close">×</button></div><div class="history-current"><strong>Current</strong> · ${fmt(c.updatedAt||c.createdAt)}<div class="history-preview">${c.type==='image'?'[Image]':esc(preview(c.content))}</div></div>${versions.map((v,i)=>`<div class="history-item"><div><strong>Version ${versions.length-i}</strong> · ${fmt(v.savedAt)} · ${esc(v.type)}<div class="history-preview">${v.type==='image'?'[Image]':esc(preview(v.content))}</div><div class="history-diff">${esc(diffSummary(v.type,v.content,c.type,c.content))}</div></div><button class="btn-secondary" data-restore="${esc(v.id)}">Restore</button></div>`).join('')||'<div class="empty-state">No previous versions.</div>'}</div>`;document.body.appendChild(o);o.querySelector('.history-close').onclick=()=>o.remove();o.onclick=e=>{if(e.target===o)o.remove()};o.querySelectorAll('[data-restore]').forEach(b=>b.onclick=()=>{if(c.locked){notify('Unlock clip before restoring');return;}const v=c.versions.find(x=>x.id===b.dataset.restore);if(v&&restoreVersion(c,v)){o.remove();renderClipsList();notify('Version restored')}}); }
@@ -236,7 +225,7 @@ async function persistPreset(operation){
     notify(operation==='delete'?'Preset deleted':operation==='update'?'Preset updated':'Preset created');
   }catch(error){notify(error.message)}finally{document.getElementById('preset-create').disabled=false;renderPresets();}
 }
-function openQuickFind(){WeavyUI.palette({clips:()=>getFilteredClipsForPalette(),onChoose:async clip=>{try{if(clip.type==='image'){const b=dataUrlToBlob(clip.content);await navigator.clipboard.write([new ClipboardItem({[b.type]:b})])}else await navigator.clipboard.writeText(String(clip.content));notify('Copied · paste into Weavy')}catch{notify('Could not copy clip')}}});}
+function openQuickFind(){WeavyUI.palette({clips:()=>getFilteredClipsForPalette(),onChoose:async clip=>{try{if(clip.type==='image'){const b=dataUrlToBlob(clip.content);await navigator.clipboard.write([new ClipboardItem({[b.type||'image/png']:b})])}else await navigator.clipboard.writeText(String(clip.content));notify('Copied · paste into Weavy')}catch{notify('Could not copy clip')}}});}
 function getFilteredClipsForPalette(){return [...state.clips].sort((a,b)=>a.sortOrder-b.sortOrder);}
 let currentSettingsSection = '';
 const sectionLinks = [];
@@ -320,7 +309,9 @@ function initNavigation() {
 }
 function updateSectionNavigation() {
   if (!sectionLinks.length) return;
-  const top = document.querySelector('.settings-topbar').getBoundingClientRect().bottom+20;
+  const bar = document.querySelector('.settings-topbar');
+  if (!bar) return;
+  const top = bar.getBoundingClientRect().bottom+20;
   let active = sectionLinks[0];
   for (const item of sectionLinks) {
     if (item.section.getBoundingClientRect().top <= top) active = item;
@@ -498,8 +489,12 @@ function handleExport(){return WeavyBackup.exportFile({before:()=>clipStore.flus
 async function applyBundledDefaults(){
   if(!confirm('Apply bundled settings and add missing starter clips? Existing clips will be kept.'))return;
   if(!await clipStore.flush())return;
-  const result=await chrome.runtime.sendMessage({action:'applyFactoryDefaults'});
-  notify(result?.success?`Defaults applied · ${result.added} starter clips added`:'Could not apply defaults: '+(result?.error||'Unknown error'));
+  try{
+    const result=await chrome.runtime.sendMessage({action:'applyFactoryDefaults'});
+    notify(result?.success?`Defaults applied · ${result.added} starter clips added`:'Could not apply defaults: '+(result?.error||'Unknown error'));
+  }catch(error){
+    notify('Could not apply defaults: '+(error?.message||'Unknown error'));
+  }
 }
 
 function handleClear(){if(!confirm('Delete ALL clips? Export a backup first if needed.'))return;if(state.settings.showDeleteConfirm&&!confirm('Really delete all clips?'))return;state.clips=[];saveClips(true);renderClipsList();notify('All clips cleared')}
@@ -511,7 +506,16 @@ function refreshDiagnostics(){
 }
 async function collectDiagnostics(){const root=document.getElementById('diagnostics');if(!root)return;const versions=state.clips.reduce((n,c)=>n+(c.versions?.length||0),0),locked=state.clips.filter(c=>c.locked).length,pinned=state.clips.filter(c=>c.pinned).length;const bytes=await new Promise(r=>chrome.storage.local.getBytesInUse(null,n=>r(n||0)));let runtime=null;try{runtime=await messageWeavy({action:'getRuntimeDiagnostics'})}catch{}const capture=runtime?.capture;const captureText=capture?`${capture.ok?'OK':'Failed'} · ${capture.method}${capture.verified?' · verified':''}${capture.copyEventSeen?' · copy event':''}`:'No runtime capture yet';const nativeTypes=capture?.nativeTypes?.length?capture.nativeTypes.join(', '):'—';const data=[['Version',chrome.runtime.getManifest().version],['Clips',String(state.clips.length)],['Pinned',String(pinned)],['Locked',String(locked)],['Stored versions',String(versions)],['Storage',formatBytes(bytes)],['Save method',state.settings.captureSelectionMethod],['Last selection copy',captureText],['Native copy types',nativeTypes],['Paste method',state.settings.pasteMethod],['Dock default',`${state.settings.defaultDockHorizontalAnchor} ${state.settings.defaultDockHorizontalOffset}px / ${state.settings.defaultDockVerticalAnchor} ${state.settings.defaultDockVerticalOffset}px`],['Current Weavy path',runtime?.projectKey||'—'],['Schema',String(state.settings.settingsSchemaVersion)]];root.innerHTML=data.map(([k,v])=>`<div class="diag-row"><span>${esc(k)}</span><code>${esc(v)}</code></div>`).join('');}
 function formatBytes(n){if(n<1024)return n+' B';if(n<1048576)return (n/1024).toFixed(1)+' KB';return (n/1048576).toFixed(2)+' MB'}
-async function copyDiagnostics(){await refreshDiagnostics();const text=[...document.querySelectorAll('.diag-row')].map(r=>`${r.children[0].textContent}: ${r.children[1].textContent}`).join('\n');await navigator.clipboard.writeText(text);notify('Diagnostics copied')}
+async function copyDiagnostics(){
+  try{
+    await refreshDiagnostics();
+    const text=[...document.querySelectorAll('.diag-row')].map(r=>`${r.children[0].textContent}: ${r.children[1].textContent}`).join('\n');
+    await navigator.clipboard.writeText(text);
+    notify('Diagnostics copied');
+  }catch{
+    notify('Could not copy diagnostics');
+  }
+}
 function notify(message,undo){document.querySelector('.toast')?.remove();const t=document.createElement('div');t.className='toast';t.setAttribute('role','status');const text=document.createElement('span');text.textContent=message;t.appendChild(text);if(undo){const button=document.createElement('button');button.textContent='Undo';button.onclick=()=>{undo();t.remove()};t.appendChild(button)}document.body.appendChild(t);setTimeout(()=>t.remove(),undo?6000:2200)}
 function renderUI(){renderSettings();renderClipsList()}
 async function init(){await chrome.runtime.sendMessage({action:'initializeDefaults'});chrome.storage.local.get(['clips','clipsRevision','settings','appearancePresets'],r=>{state.clips=r.clips||[];clipStore.reset(state.clips,r.clipsRevision);customPresets=WeavyAppearance.sanitizePresets(r.appearancePresets);state.settings=normalizeSettings(r.settings||{});settingsSnapshot={...state.settings};document.querySelectorAll('[data-version]').forEach(el=>el.textContent='v'+chrome.runtime.getManifest().version);normalizeClips();renderUI();attachListeners();initNavigation();updatePreviewAlignment()})}

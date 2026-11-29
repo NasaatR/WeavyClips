@@ -37,6 +37,8 @@
   }
   select.addEventListener('change',()=>{render(select.value);chrome.storage.local.set({helpLanguage:select.value}).catch(()=>{});});
   render('auto');
+  const manifestVersion=globalThis.chrome?.runtime?.getManifest?.()?.version;
+  if(manifestVersion)document.querySelectorAll('[data-version]').forEach(el=>el.textContent=manifestVersion);
   chrome.storage.local.get(['helpLanguage','settings']).then(result=>{
     select.value=['en','ru'].includes(result.helpLanguage)?result.helpLanguage:'auto';render(select.value);
     if(globalThis.WeavyAppearance){

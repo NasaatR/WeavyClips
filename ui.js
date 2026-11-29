@@ -1,6 +1,6 @@
 // Shared, dependency-free UI helpers; no clipboard data leaves the extension.
 (() => {
-  const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const reducedMotion = () => typeof matchMedia==='function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
   const escape = value => String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const searchCache=new WeakMap();
   const dateFormatter=new Intl.DateTimeFormat(undefined,{dateStyle:'short',timeStyle:'short'});
@@ -72,7 +72,7 @@
     dialog.innerHTML='<div class="wc-palette-head"><input id="wc-command-query" type="search" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="true" aria-controls="wc-command-results" aria-label="Search clips" placeholder="Search clips…"><button type="button" aria-label="Close search">×</button></div><div id="wc-command-results" class="wc-palette-results" role="listbox" aria-label="Matching clips"></div><div class="wc-palette-help">↑ ↓ choose · Enter use · Esc close</div>';
     document.body.appendChild(dialog);const input=dialog.querySelector('input'),results=dialog.querySelector('.wc-palette-results');
     let matches=[],selected=0;
-    function close(){dialog.close();dialog.remove();previous?.focus({preventScroll:true});}
+    function close(){if(dialog.open)dialog.close();dialog.remove();previous?.focus?.({preventScroll:true});}
     function choose(index){const item=matches[index];if(!item)return;close();onChoose(item);}
     function select(){results.querySelectorAll('[role="option"]').forEach((el,i)=>el.setAttribute('aria-selected',String(i===selected)));const active=results.querySelector('[aria-selected="true"]');if(active){input.setAttribute('aria-activedescendant',active.id);active.scrollIntoView({block:'nearest'});}else input.removeAttribute('aria-activedescendant');}
     function render(){matches=searchClips(clips(),input.value,60);selected=Math.min(selected,Math.max(0,matches.length-1));

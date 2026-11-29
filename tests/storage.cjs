@@ -73,3 +73,13 @@ test('synchronous transport errors do not lock the retry queue',async()=>{
  client.reset(state);state[0].name='Pending';assert.equal(await client.save(true),false);
  fail=false;assert.equal(await client.flush(),true);
 });
+test('diff treats structurally identical versions arrays as unchanged and Client receives before reset',()=>{
+ const s=setup();
+ const before=[clip('a',{versions:[{id:'v1',type:'text',content:'old',savedAt:10}]})];
+ const after=[clip('a',{versions:[{id:'v1',type:'text',content:'old',savedAt:10}]})];
+ assert.equal(s.context.WeavyClips.diff(before,after).length,0);
+ let state=[];
+ const client=new s.context.WeavyClips.Client({get:()=>state,set:v=>{state=v},send:async()=>({success:true,revision:1})});
+ assert.doesNotThrow(()=>client.receive([clip('x')],1));
+ assert.equal(state.length,1);
+});

@@ -2,7 +2,8 @@
 (() => {
   const fields=['name','type','content','icon','pinned','locked','group','createdAt','updatedAt','usageCount','versions','sortOrder'];
   const safeId=id=>typeof id==='string'&&/^[\w-]{1,128}$/.test(id);
-  const same=(a,b)=>a===b||(Array.isArray(a)&&Array.isArray(b)&&a.length===b.length&&a.every((v,i)=>v===b[i]));
+  const sameVersion=(a,b)=>a===b||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&a.id===b.id&&a.type===b.type&&a.content===b.content&&Number(a.savedAt||0)===Number(b.savedAt||0));
+  const same=(a,b)=>a===b||(Array.isArray(a)&&Array.isArray(b)&&a.length===b.length&&a.every((v,i)=>sameVersion(v,b[i])));
   const snapshot=clips=>clips.map(c=>({...c,versions:[...(c.versions||[])]}));
   function diff(before,after){
     const old=new Map(before.map(c=>[c.id,c])),next=new Set(after.map(c=>c.id)),ops=[];
@@ -45,7 +46,7 @@
     return {...data,clips};
   }
   class Client {
-    constructor({get,set,send=msg=>chrome.runtime.sendMessage(msg),status=()=>{}}){Object.assign(this,{get,set,send,status,base:[],pending:[],revision:0,timer:null,active:null});}
+    constructor({get,set,send=msg=>chrome.runtime.sendMessage(msg),status=()=>{}}){Object.assign(this,{get,set,send,status,base:[],server:[],serverRevision:0,pending:[],revision:0,timer:null,active:null});}
     reset(clips,revision=0){this.base=snapshot(clips);this.server=snapshot(clips);this.serverRevision=this.revision=Number(revision)||0;}
     commit(clips){
       const current=new Map(this.get().map(c=>[c.id,c]));
