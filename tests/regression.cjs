@@ -134,5 +134,10 @@ function context(doc){const c=vm.createContext({...base,document:doc,chrome:clie
  input('dock-shadow-direction-num','-0');await drain();check(Object.is(store.settings.dockShadowDirection,0),'slider numeric input normalizes -0 to +0');
  const dirNum=doc.getElementById('dock-shadow-direction-num');dirNum.value='bad';dirNum.dispatch('input');check(dirNum['aria-invalid']==='true','invalid slider numeric input marks aria-invalid');
  input('dock-shadow-direction-num','90');await drain();check(dirNum['aria-invalid']===undefined,'valid slider numeric input clears aria-invalid');
+ // Wave 4: narrow viewport dock clamping & light-dock group divider theme awareness.
+ dock.getBoundingClientRect=()=>({left:120,top:20,right:480,bottom:560,width:360,height:540});
+ vm.runInContext('innerWidth=320;window.innerWidth=320;innerHeight=500;window.innerHeight=500;clampDockToViewport();',content);
+ check(dock.style.left==='8px'&&dock.style.top==='8px','clampDockToViewport keeps left and top >= 8px when dock is wider than viewport');
+ check(read('content.css').includes('.wc-group-divider')&&!read('content.css').includes('rgba(255,255,255,.16);margin:0 3px'),'dock group divider adapts to light and dark dock themes');
  console.log(`\n${passed} checks passed. Real JS, mocked Chrome transport/DOM; no live-browser claim.`);
 })().catch(e=>{console.error(e);process.exitCode=1});

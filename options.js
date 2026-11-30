@@ -232,7 +232,7 @@ function renderClipsList() {
   const focusClip = active?.dataset?.id || active?.dataset?.nameFor || active?.dataset?.iconFor || active?.closest?.('[data-clip-id]')?.dataset?.clipId;
   const focusAction = active?.dataset?.action || (active?.dataset?.nameFor ? 'name' : active?.dataset?.iconFor ? 'icon' : null);
   const filtered = getFilteredClips();
-  const clipsRowHeight = () => root.clientWidth < 330 ? 124 : root.clientWidth < 620 ? 96 : 64;
+  const clipsRowHeight = () => root.clientWidth < 330 ? 130 : root.clientWidth < 620 ? 96 : 64;
   // Reserve the final list height before lazy rendering so anchor targets stay put.
   root.style.height = `min(400px,55vh,${Math.max(90, filtered.length * clipsRowHeight())}px)`;
   const count = document.getElementById('clips-count');
@@ -425,7 +425,7 @@ function openIconPicker(id, anchor, e) {
   p.innerHTML = `<div class="icon-picker-grid">${PRESET_ICONS.map(i => `<button type="button" data-i="${esc(i)}" class="btn-icon" aria-label="Use icon ${esc(i)}">${esc(i)}</button>`).join('')}</div><input id="custom-icon" class="search-input" maxlength="8" aria-label="Custom icon" placeholder="Emoji or short text">`;
   document.body.appendChild(p);
   const r = anchor.getBoundingClientRect();
-  const left = Math.min(innerWidth - p.offsetWidth - 8, Math.max(8, r.left));
+  const left = Math.max(8, Math.min(r.left, innerWidth - p.offsetWidth - 8));
   const preferredTop = r.bottom + 8 + p.offsetHeight > innerHeight ? r.top - p.offsetHeight - 8 : r.bottom + 8;
   const top = Math.max(8, Math.min(preferredTop, Math.max(8, innerHeight - p.offsetHeight - 8)));
   p.style.left = left + 'px'; p.style.top = top + 'px';
@@ -482,6 +482,28 @@ function duplicateClip(c) {
   return copy;
 }
 
+function deleteClipById(c) {
+  if (!c) return false;
+  if (c.locked) { notify('Unlock clip before deleting'); return false; }
+  if (state.settings.showDeleteConfirm && !confirm(`Delete "${c.name}"?`)) return false;
+  const idx = state.clips.indexOf(c); if (idx < 0) return false;
+  const listRoot = document.getElementById('clips-list');
+  const wasFocused = !!listRoot?.contains(document.activeElement);
+  state.clips.splice(idx, 1); saveClips(true); renderClipsList();
+  if (wasFocused) {
+    const rows = [...(listRoot?.querySelectorAll('.clip-item') || [])];
+    const nextRow = rows[Math.min(idx, rows.length - 1)] || rows[0];
+    (nextRow?.querySelector('.clip-name-text') || document.getElementById('clips-search'))?.focus?.({ preventScroll: true });
+  }
+  notify('Clip deleted', () => {
+    if (state.clips.some(x => x.id === c.id)) return;
+    state.clips.splice(Math.min(idx, state.clips.length), 0, c);
+    state.clips.forEach((item, i) => { item.sortOrder = i; });
+    saveClips(true); renderClipsList();
+  });
+  return true;
+}
+
 async function handleClipAction(e) {
   const c = state.clips.find(x => x.id === e.currentTarget.dataset.id);
   const a = e.currentTarget.dataset.action;
@@ -499,25 +521,7 @@ async function handleClipAction(e) {
     catch (err) { notify(err.message || 'Update failed'); }
   }
   if (a === 'history') openHistory(c);
-  if (a === 'delete') {
-    if (c.locked) { notify('Unlock clip before deleting'); return; }
-    if (state.settings.showDeleteConfirm && !confirm(`Delete "${c.name}"?`)) return;
-    const idx = state.clips.indexOf(c); if (idx < 0) return;
-    const listRoot = document.getElementById('clips-list');
-    const wasFocused = !!listRoot?.contains(document.activeElement);
-    state.clips.splice(idx, 1); saveClips(true); renderClipsList();
-    if (wasFocused) {
-      const rows = [...(listRoot?.querySelectorAll('.clip-item') || [])];
-      const nextRow = rows[Math.min(idx, rows.length - 1)] || rows[0];
-      (nextRow?.querySelector('.clip-name-text') || document.getElementById('clips-search'))?.focus?.({ preventScroll: true });
-    }
-    notify('Clip deleted', () => {
-      if (state.clips.some(x => x.id === c.id)) return;
-      state.clips.splice(Math.min(idx, state.clips.length), 0, c);
-      state.clips.forEach((item, i) => { item.sortOrder = i; });
-      saveClips(true); renderClipsList();
-    });
-  }
+  if (a === 'delete') deleteClipById(c);
 }
 
 function openHistory(c) {
@@ -1158,7 +1162,8 @@ function openQuickFind() {
       saveClips(true);
       renderClipsList();
       notify(clip.pinned ? 'Pinned' : 'Unpinned');
-    }
+    },
+    onDelete: clip => deleteClipById(clip)
   });
 }
 function getFilteredClipsForPalette() { return [...state.clips].sort((a, b) => a.sortOrder - b.sortOrder); }

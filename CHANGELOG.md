@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.8.0 — 2026-11-30
+
+- Add **Quick-Filter Chips & Dynamic Group Filter** to the on-page Weavy Library (`All`, `Pinned`, `Text`, `JSON`, `Images` + Group dropdown + one-click `Reset filters` empty state).
+- Upgrade `Alt+K` **Command Palette** with a dynamic **Group filter** and layout-independent (`KeyboardEvent.code`) keyboard power shortcuts (`Alt+1…5` type filters, `Alt+G` cycle groups, `Alt+P` toggle Pin, `Alt+I` open Clip Inspector, `Alt+Backspace` delete unlocked clip with Undo) plus a `Delete` preview action and `Quick Paste` collision guard while open.
+- Fix live headless Chrome CDP findings: clamp `clampDockToViewport()` `left`/`top` edges after right/bottom adjustments and constrain clamped dock `maxWidth` (`calc(100vw - 16px)`) with `#wc-clips-row` scroll so the dock never overflows `320 px` viewports; compute available above/below height dynamically for `#wc-library-panel` so tall lists never clip off-screen; adapt dock `.wc-group-divider` to light dock themes (`--wc-on-bg`); align `#wc-icon-picker` 8-column grid width (`264 px`) and safe left clamp order; and give `< 330 px` Clips Manager rows `130 px` height.
+- Add automated `tests/browser-verify.cjs` (`npm run test:browser`) driving real headless Chrome `158.0.8127.37` CDP across `1440×900`, `800×600`, `390×844`, and `320×568` in dark & light themes (`26` checks, `0` console/page errors, `0` horizontal overflow), alongside `65` regression, `119` LinkeDOM integration, and `39` `node --test` checks.
+
 ## 2.7.2 — 2026-11-30
 
 - Eliminate narrow-viewport action clipping & improve virtual list performance: widen the full-width `.clip-actions` container breakpoint (`<=399px`) and size narrow virtual rows (`124px` under `330px`, `96px` under `620px`) so zero buttons clip at `320px` or `390px`; cache clip signatures with a `WeakMap` for instant duplicate checks, skip redundant group `<select>`/`<datalist>` DOM rebuilds, and skip offscreen preview alignment work.

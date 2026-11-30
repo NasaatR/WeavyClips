@@ -1,0 +1,944 @@
+// Live headless Chrome / Edge CDP verification against served WeavyClips UI pages.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const http = require('node:http');
+const os = require('node:os');
+const path = require('node:path');
+const { spawn } = require('node:child_process');
+
+const ROOT = path.resolve(__dirname, '..');
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png'
+};
+
+function findBrowser() {
+  const candidates = [
+    process.env.CHROME_PATH,
+    'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+    'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
+    'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
+    'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
+    '/usr/bin/google-chrome',
+    '/usr/bin/chromium',
+    '/usr/bin/chromium-browser'
+  ].filter(Boolean);
+  for (const p of candidates) {
+    if (fs.existsSync(p)) return p;
+  }
+  return null;
+}
+
+const PNG_1X1 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+
+function buildWeavyHostHtml() {
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Weavy Canvas Mock</title>
+  <link rel="stylesheet" href="/content.css">
+  <link rel="stylesheet" href="/appearance.css">
+  <link rel="stylesheet" href="/ui.css">
+  <style>
+    html, body { margin: 0; padding: 0; height: 100%; background: #141414; color: #ededed; font: 14px/1.4 system-ui; }
+    main { width: 100%; min-height: 100vh; padding: 24px; box-sizing: border-box; }
+  </style>
+</head>
+<body>
+  <main tabindex="0"><h1>Weavy Mock Canvas</h1></main>
+  <script src="/appearance.js"></script>
+  <script src="/factory.js"></script>
+  <script src="/clips.js"></script>
+  <script src="/backup.js"></script>
+  <script src="/ui.js"></script>
+  <script src="/content.js"></script>
+</body>
+</html>`;
+}
+
+function buildChromePreloadScript(initialClips, initialSettings) {
+  return `(() => {
+    const INIT_CLIPS = ${JSON.stringify(initialClips)};
+    const INIT_SETTINGS = ${JSON.stringify(initialSettings)};
+    const STORAGE_KEY = '__wc_test_store_v1__';
+    const CLIPBOARD_KEY = '__wc_test_clipboard_v1__';
+
+    function loadStore() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) return JSON.parse(raw);
+      } catch {}
+      const init = {
+        clips: JSON.parse(JSON.stringify(INIT_CLIPS)),
+        clipsRevision: 1,
+        settings: JSON.parse(JSON.stringify(INIT_SETTINGS)),
+        appearancePresets: [],
+        customDefaults: null,
+        dockPositions: {},
+        iconCounters: { jsonIdx: 0, textIdx: 0, imageIdx: 0 },
+        helpLanguage: 'auto',
+        factorySeedVersion: 1
+      };
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(init));
+      return init;
+    }
+    function saveStore(store) {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(store));
+    }
+
+    const changeListeners = [];
+    const messageListeners = [];
+
+    function emitChanges(changes) {
+      for (const fn of changeListeners) {
+        try { fn(JSON.parse(JSON.stringify(changes)), 'local'); } catch {}
+      }
+    }
+
+    async function handleBgMessage(msg) {
+      if (!msg || typeof msg !== 'object') return { success: false, error: 'Invalid message' };
+      const store = loadStore();
+      if (msg.action === 'initializeDefaults') {
+        if (!store.settings) store.settings = JSON.parse(JSON.stringify(INIT_SETTINGS));
+        saveStore(store);
+        return { success: true };
+      }
+      if (msg.action === 'patchSettings') {
+        const patch = msg.patch || {};
+        if (typeof patch !== 'object' || Array.isArray(patch)) return { success: false, error: 'Invalid patch' };
+        const safe = {};
+        for (const [k, v] of Object.entries(patch)) {
+          if (k !== '__proto__' && k !== 'constructor' && k !== 'prototype') safe[k] = v;
+        }
+        const prev = JSON.parse(JSON.stringify(store.settings || {}));
+        const rev = (Number(prev._revision) || 0) + 1;
+        store.settings = { ...prev, ...safe, _revision: rev };
+        saveStore(store);
+        emitChanges({ settings: { oldValue: prev, newValue: store.settings } });
+        return { success: true, revision: rev };
+      }
+      if (msg.action === 'patchClips') {
+        const prev = JSON.parse(JSON.stringify(store.clips || []));
+        const prevRev = Number(store.clipsRevision) || 0;
+        const next = globalThis.WeavyClips ? globalThis.WeavyClips.apply(prev, msg.operations || []) : prev;
+        const rev = prevRev + 1;
+        store.clips = next;
+        store.clipsRevision = rev;
+        saveStore(store);
+        emitChanges({
+          clips: { oldValue: prev, newValue: next },
+          clipsRevision: { oldValue: prevRev, newValue: rev }
+        });
+        return { success: true, revision: rev };
+      }
+      if (msg.action === 'presetMutation') {
+        const prev = JSON.parse(JSON.stringify(store.appearancePresets || []));
+        let presets = globalThis.WeavyAppearance ? globalThis.WeavyAppearance.sanitizePresets(prev) : prev;
+        if (msg.operation === 'delete') presets = presets.filter(p => p.id !== msg.id);
+        else if (msg.operation === 'create') {
+          const item = { id: 'custom-' + crypto.randomUUID(), name: String(msg.name || '').trim().slice(0, 60), values: msg.values || {} };
+          presets.push(item);
+          store.appearancePresets = presets;
+          saveStore(store);
+          emitChanges({ appearancePresets: { oldValue: prev, newValue: presets } });
+          return { success: true, presets, selectedId: item.id };
+        } else if (msg.operation === 'update') {
+          const idx = presets.findIndex(p => p.id === msg.id);
+          if (idx < 0) return { success: false, error: 'Missing preset' };
+          presets[idx] = { id: msg.id, name: String(msg.name || '').trim().slice(0, 60), values: msg.values || {} };
+          store.appearancePresets = presets;
+          saveStore(store);
+          emitChanges({ appearancePresets: { oldValue: prev, newValue: presets } });
+          return { success: true, presets, selectedId: msg.id };
+        }
+        store.appearancePresets = presets;
+        saveStore(store);
+        emitChanges({ appearancePresets: { oldValue: prev, newValue: presets } });
+        return { success: true, presets };
+      }
+      if (msg.action === 'setCustomDefaults') {
+        const prev = store.customDefaults || null;
+        const parsed = globalThis.WeavyDefaults ? globalThis.WeavyDefaults.parseSnapshot({ values: msg.values || {} }) : { values: msg.values || {} };
+        const next = { ...(prev || {}), ...parsed.values };
+        store.customDefaults = next;
+        saveStore(store);
+        emitChanges({ customDefaults: { oldValue: prev, newValue: next } });
+        return { success: true, customDefaults: next };
+      }
+      if (msg.action === 'clearCustomDefaults') {
+        const prev = store.customDefaults || null;
+        store.customDefaults = null;
+        saveStore(store);
+        emitChanges({ customDefaults: { oldValue: prev, newValue: null } });
+        return { success: true };
+      }
+      if (msg.action === 'applyFactoryDefaults' || msg.action === 'importBackup') {
+        return { success: true, added: 0, skipped: 0 };
+      }
+      if (msg.action === 'openOptions') {
+        window.__wcOptionsOpenCalls = (window.__wcOptionsOpenCalls || 0) + 1;
+        return { success: true };
+      }
+      if (msg.action === 'applyDefaultDockAll') {
+        return { success: true, tabs: 1, immediate: 1 };
+      }
+      return { success: true };
+    }
+
+    const manifest = JSON.parse(${JSON.stringify(fs.readFileSync(path.join(ROOT, 'manifest.json'), 'utf8'))});
+
+    globalThis.chrome = {
+      storage: {
+        local: {
+          get(keys, cb) {
+            const store = loadStore();
+            const list = keys == null ? Object.keys(store) : Array.isArray(keys) ? keys : typeof keys === 'string' ? [keys] : Object.keys(keys);
+            const out = {};
+            for (const k of list) {
+              if (Object.hasOwn(store, k)) out[k] = JSON.parse(JSON.stringify(store[k]));
+              else if (keys && typeof keys === 'object' && !Array.isArray(keys)) out[k] = keys[k];
+            }
+            if (typeof cb === 'function') { queueMicrotask(() => cb(out)); return undefined; }
+            return Promise.resolve(out);
+          },
+          set(values, cb) {
+            const store = loadStore();
+            const changes = {};
+            for (const [k, v] of Object.entries(values || {})) {
+              changes[k] = { oldValue: store[k] ?? null, newValue: v };
+              store[k] = JSON.parse(JSON.stringify(v));
+            }
+            saveStore(store);
+            emitChanges(changes);
+            if (typeof cb === 'function') { queueMicrotask(() => cb()); return undefined; }
+            return Promise.resolve();
+          },
+          remove(keys, cb) {
+            const store = loadStore();
+            const arr = Array.isArray(keys) ? keys : [keys];
+            for (const k of arr) delete store[k];
+            saveStore(store);
+            if (typeof cb === 'function') { queueMicrotask(() => cb()); return undefined; }
+            return Promise.resolve();
+          },
+          getBytesInUse(_keys, cb) {
+            const bytes = new Blob([localStorage.getItem(STORAGE_KEY) || '{}']).size;
+            if (typeof cb === 'function') { queueMicrotask(() => cb(bytes)); return undefined; }
+            return Promise.resolve(bytes);
+          }
+        },
+        onChanged: {
+          addListener(fn) { changeListeners.push(fn); },
+          removeListener(fn) { const i = changeListeners.indexOf(fn); if (i >= 0) changeListeners.splice(i, 1); }
+        }
+      },
+      runtime: {
+        id: 'wc-cdp-test',
+        lastError: null,
+        getManifest: () => manifest,
+        getURL: p => '/' + String(p || '').replace(/^\\//, ''),
+        onMessage: {
+          addListener(fn) { messageListeners.push(fn); },
+          removeListener(fn) { const i = messageListeners.indexOf(fn); if (i >= 0) messageListeners.splice(i, 1); }
+        },
+        sendMessage(msg, cb) {
+          const p = handleBgMessage(msg);
+          if (typeof cb === 'function') { p.then(res => cb(res)); return undefined; }
+          return p;
+        }
+      },
+      tabs: {
+        query(_queryInfo, cb) {
+          const tabs = [{ id: 1, active: true, url: 'https://app.weavy.ai/flow/demo' }];
+          if (typeof cb === 'function') { queueMicrotask(() => cb(tabs)); return undefined; }
+          return Promise.resolve(tabs);
+        },
+        sendMessage(_tabId, msg, cb) {
+          const res = msg?.action === 'getDockGeometry'
+            ? { rect: { left: 400, top: 820, width: 320, height: 54 }, viewport: { width: innerWidth, height: innerHeight } }
+            : msg?.action === 'getRuntimeDiagnostics'
+              ? { capture: { ok: true, method: 'synthetic_ctrlc', verified: true, copyEventSeen: true, nativeTypes: ['text/plain'] }, projectKey: 'https://app.weavy.ai/flow/demo' }
+              : { success: true };
+          if (typeof cb === 'function') { queueMicrotask(() => cb(res)); return undefined; }
+          return Promise.resolve(res);
+        }
+      }
+    };
+
+    try {
+      const clipShim = {
+        writeText: async text => { localStorage.setItem(CLIPBOARD_KEY, String(text ?? '')); },
+        readText: async () => localStorage.getItem(CLIPBOARD_KEY) || '',
+        write: async () => {},
+        read: async () => []
+      };
+      Object.defineProperty(navigator, 'clipboard', { value: clipShim, configurable: true });
+    } catch {}
+  })();`;
+}
+
+function startStaticServer() {
+  const server = http.createServer((req, res) => {
+    const reqUrl = new URL(req.url, 'http://127.0.0.1');
+    let pathname = decodeURIComponent(reqUrl.pathname);
+    if (pathname === '/') pathname = '/options.html';
+    if (pathname === '/weavy.html') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(buildWeavyHostHtml());
+      return;
+    }
+    const target = path.resolve(ROOT, '.' + pathname);
+    if (!target.startsWith(ROOT) || !fs.existsSync(target) || fs.statSync(target).isDirectory()) {
+      res.writeHead(404);
+      res.end('Not found');
+      return;
+    }
+    const ext = path.extname(target).toLowerCase();
+    res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream' });
+    fs.createReadStream(target).pipe(res);
+  });
+  return new Promise(resolve => server.listen(0, '127.0.0.1', () => resolve(server)));
+}
+
+async function launchChrome(browserPath, userDataDir) {
+  const args = [
+    '--headless=new',
+    '--disable-gpu',
+    '--no-first-run',
+    '--no-default-browser-check',
+    '--remote-debugging-port=0',
+    `--user-data-dir=${userDataDir}`,
+    'about:blank'
+  ];
+  if (process.platform === 'linux' && process.env.CI) args.splice(1, 0, '--no-sandbox');
+  const proc = spawn(browserPath, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+  const wsUrl = await new Promise((resolve, reject) => {
+    let buffer = '';
+    const timer = setTimeout(() => reject(new Error('Timed out waiting for Chrome DevTools WS URL:\n' + buffer)), 15000);
+    const onData = chunk => {
+      buffer += chunk.toString();
+      const match = buffer.match(/DevTools listening on (ws:\/\/[^\s]+)/);
+      if (match) {
+        clearTimeout(timer);
+        proc.stdout.off('data', onData);
+        proc.stderr.off('data', onData);
+        resolve(match[1]);
+      }
+    };
+    proc.stdout.on('data', onData);
+    proc.stderr.on('data', onData);
+    proc.once('exit', code => {
+      clearTimeout(timer);
+      reject(new Error(`Chrome exited early (${code}):\n${buffer}`));
+    });
+  });
+  return { proc, wsUrl };
+}
+
+class CDP {
+  constructor(ws) {
+    this.ws = ws;
+    this.nextId = 1;
+    this.pending = new Map();
+    this.events = new Map();
+    ws.addEventListener('message', ev => {
+      const msg = JSON.parse(typeof ev.data === 'string' ? ev.data : ev.data.toString());
+      if (msg.id) {
+        const entry = this.pending.get(msg.id);
+        if (!entry) return;
+        this.pending.delete(msg.id);
+        if (msg.error) entry.reject(new Error(`${msg.error.message} (${msg.error.code})`));
+        else entry.resolve(msg.result);
+      } else if (msg.method) {
+        const handlers = this.events.get(msg.method);
+        if (handlers) for (const fn of handlers) fn(msg.params);
+      }
+    });
+  }
+  static async connect(wsUrl) {
+    const ws = new WebSocket(wsUrl);
+    await new Promise((resolve, reject) => {
+      ws.addEventListener('open', resolve, { once: true });
+      ws.addEventListener('error', reject, { once: true });
+    });
+    return new CDP(ws);
+  }
+  on(method, fn) {
+    if (!this.events.has(method)) this.events.set(method, new Set());
+    this.events.get(method).add(fn);
+  }
+  send(method, params = {}, sessionId = undefined) {
+    const id = this.nextId++;
+    const payload = { id, method, params };
+    if (sessionId) payload.sessionId = sessionId;
+    return new Promise((resolve, reject) => {
+      this.pending.set(id, { resolve, reject });
+      this.ws.send(JSON.stringify(payload));
+    });
+  }
+  close() {
+    this.ws.close();
+  }
+}
+
+async function run() {
+  const browserPath = findBrowser();
+  if (!browserPath) {
+    console.log('SKIP: Chrome/Edge binary not found.');
+    return;
+  }
+
+  const server = await startStaticServer();
+  const baseUrl = `http://127.0.0.1:${server.address().port}`;
+  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wc-cdp-'));
+  let proc = null;
+  let cdp = null;
+
+  const sampleClips = [
+    { id: 'c1', name: 'Hero Cinematic Prompt — Golden Hour 21:9', type: 'text', content: 'Wide anamorphic 21:9 frame, golden hour rim light', icon: '📝', group: 'Prompts', pinned: true, locked: false, createdAt: Date.now() - 86400000, updatedAt: Date.now() - 10000, usageCount: 14, sortOrder: 0, versions: [{ id: 'v1', type: 'text', content: 'Old draft prompt', savedAt: Date.now() - 50000 }] },
+    { id: 'c2', name: 'Flux Upscale Subgraph v4', type: 'json', content: '{"nodes":[{"id":1,"type":"Upscale"}],"links":[]}', icon: '📦', group: 'Subgraphs', pinned: true, locked: true, createdAt: Date.now() - 50000, updatedAt: Date.now() - 5000, usageCount: 8, sortOrder: 1, versions: [] },
+    { id: 'c3', name: 'Color Palette Reference Frame', type: 'image', content: PNG_1X1, icon: '🖼', group: 'Refs', pinned: true, locked: false, createdAt: Date.now() - 40000, updatedAt: Date.now() - 3000, usageCount: 3, sortOrder: 2, versions: [] },
+    { id: 'c4', name: 'Negative Prompt Cleanup', type: 'text', content: 'blurry, lowres, watermark', icon: '💬', group: 'Prompts', pinned: false, locked: false, createdAt: Date.now() - 30000, updatedAt: Date.now() - 2000, usageCount: 1, sortOrder: 3, versions: [] },
+    { id: 'c5', name: 'VeryLongUnbrokenClipIdentifierWithoutSpaces_2026_11_30_Final_Render_Pass_v12.json', type: 'json', content: '{"ok":true}', icon: '⚡', group: 'Subgraphs', pinned: true, locked: false, createdAt: Date.now() - 20000, updatedAt: Date.now() - 1000, usageCount: 22, sortOrder: 4, versions: [] }
+  ];
+  const defaultSettings = {
+    settingsSchemaVersion: 8,
+    accentColor: '#ffffff', bgColor: '#1e1e1e', borderRadius: 11,
+    dockButtonSize: 36, dockOpacity: 0, dockBlur: 5, dockShadow: 41, accentMode: 'normal',
+    dockShadowSoftness: 18, dockShadowDirection: 90, dockShadowDistance: 3.25,
+    dockBorderWidth: 1, dockBorderColor: '#ffffff', dockBorderOpacity: 6,
+    settingsBgColor: '#1e1e1e', settingsPanelColor: '#2b2b2b', settingsAccentColor: '#ffffff',
+    settingsPatternSpacing: 16, settingsPatternOpacity: 11, settingsPatternEnabled: true,
+    pasteMethod: 'datatransfer', captureSelectionBeforeSave: true, captureSelectionMethod: 'synthetic_ctrlc',
+    verifySelectionCopy: true, smartAllowDebugger: false, duplicateBehavior: 'warn', maxVersions: 25,
+    restoreClipboardAfterDebuggerPaste: false, quickPasteEnabled: false,
+    defaultDockHorizontalAnchor: 'center', defaultDockHorizontalOffset: 140,
+    defaultDockVerticalAnchor: 'bottom', defaultDockVerticalOffset: 11,
+    dockOverflowMode: 'unlimited', dockMaxWidth: 900, clampDock: true, snapDock: false,
+    perProjectPosition: true, showDragGuides: true, showDeleteConfirm: false,
+    siteMode: 'weavy_only', dockAutoHide: false,
+    dockLeft: 'calc(50% + 140px)', dockRight: 'auto', dockTop: 'auto', dockBottom: '11px',
+    settingsOpenMode: 'tab'
+  };
+
+  try {
+    const launched = await launchChrome(browserPath, userDataDir);
+    proc = launched.proc;
+    cdp = await CDP.connect(launched.wsUrl);
+    const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
+    const { sessionId } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
+
+    const consoleErrors = [];
+    const pageErrors = [];
+    cdp.on('Runtime.consoleAPICalled', params => {
+      if (params.type === 'error') {
+        consoleErrors.push(params.args.map(a => a.value ?? a.description ?? '').join(' '));
+      }
+    });
+    cdp.on('Runtime.exceptionThrown', params => {
+      const ex = params.exceptionDetails;
+      pageErrors.push(ex?.exception?.description || ex?.text || 'Uncaught exception');
+    });
+
+    await cdp.send('Page.enable', {}, sessionId);
+    await cdp.send('Runtime.enable', {}, sessionId);
+    await cdp.send('DOM.enable', {}, sessionId);
+    await cdp.send('Page.addScriptToEvaluateOnNewDocument', {
+      source: buildChromePreloadScript(sampleClips, defaultSettings)
+    }, sessionId);
+
+    const evalJs = async expr => {
+      const res = await cdp.send('Runtime.evaluate', {
+        expression: expr,
+        awaitPromise: true,
+        returnByValue: true
+      }, sessionId);
+      if (res.exceptionDetails) {
+        throw new Error('Eval error: ' + (res.exceptionDetails.exception?.description || res.exceptionDetails.text));
+      }
+      return res.result?.value;
+    };
+
+    const waitMs = ms => new Promise(r => setTimeout(r, ms));
+    const navigate = async (urlPath, width, height) => {
+      await cdp.send('Emulation.setDeviceMetricsOverride', {
+        width, height, deviceScaleFactor: 1, mobile: width <= 420
+      }, sessionId);
+      const loadDone = new Promise(resolve => {
+        const handler = () => { cdp.events.get('Page.loadEventFired')?.delete(handler); resolve(); };
+        cdp.on('Page.loadEventFired', handler);
+      });
+      await cdp.send('Page.navigate', { url: baseUrl + urlPath }, sessionId);
+      await loadDone;
+      await waitMs(180);
+    };
+
+    const setViewport = async (width, height) => {
+      await cdp.send('Emulation.setDeviceMetricsOverride', {
+        width, height, deviceScaleFactor: 1, mobile: width <= 420
+      }, sessionId);
+      await waitMs(160);
+    };
+
+    const checkOverflow = async label => {
+      const info = await evalJs(`(() => {
+        const docEl = document.documentElement;
+        const body = document.body;
+        const offenders = [];
+        const vw = window.innerWidth;
+        for (const el of document.querySelectorAll('body *')) {
+          const style = getComputedStyle(el);
+          if (style.display === 'none' || style.visibility === 'hidden') continue;
+          const r = el.getBoundingClientRect();
+          if (r.width === 0 && r.height === 0) continue;
+          if (r.right > vw + 1 || r.left < -1) {
+            if (!el.closest('#settings-nav') && !el.closest('#wc-clips-row') && !el.closest('.wc-virtual-list')) {
+              offenders.push({ tag: el.tagName, id: el.id, cls: el.className, left: Math.round(r.left), right: Math.round(r.right), vw });
+            }
+          }
+        }
+        return { scrollWidth: docEl.scrollWidth, innerWidth: vw, bodyScrollWidth: body.scrollWidth, offenders: offenders.slice(0, 8) };
+      })()`);
+      assert.ok(info.scrollWidth <= info.innerWidth, `${label}: horizontal overflow scrollWidth=${info.scrollWidth} > innerWidth=${info.innerWidth}; offenders=${JSON.stringify(info.offenders)}`);
+      if (info.offenders.length) {
+        console.log(`WARN ${label} right/left bounds:`, JSON.stringify(info.offenders));
+      }
+    };
+
+    const dispatchMouseClick = async (x, y, { button = 'left', clickCount = 1 } = {}) => {
+      const buttons = button === 'right' ? 2 : 1;
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y }, sessionId);
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button, buttons, clickCount }, sessionId);
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button, buttons: 0, clickCount }, sessionId);
+    };
+
+    const dispatchDblClick = async (x, y) => {
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y }, sessionId);
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1 }, sessionId);
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', buttons: 0, clickCount: 1 }, sessionId);
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 2 }, sessionId);
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', buttons: 0, clickCount: 2 }, sessionId);
+      await evalJs(`(() => {
+        const el = document.elementFromPoint(${x}, ${y});
+        if (el) el.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true, clientX: ${x}, clientY: ${y} }));
+      })()`);
+    };
+
+    const dispatchKey = async (key, code, modifiers = 0, windowsVirtualKeyCode = 0) => {
+      await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key, code, modifiers, windowsVirtualKeyCode }, sessionId);
+      await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key, code, modifiers, windowsVirtualKeyCode }, sessionId);
+    };
+
+    let checks = 0;
+    const pass = msg => { checks++; console.log('PASS ' + msg); };
+
+    // 1. Settings page across Dark theme & all viewports (1440, 800x600 MV3 popup/sidepanel, 390, 320)
+    await navigate('/options.html', 1440, 900);
+    for (const [w, h, label] of [
+      [1440, 900, 'options dark 1440x900'],
+      [800, 600, 'options dark 800x600 MV3 bounds'],
+      [390, 844, 'options dark 390x844'],
+      [320, 568, 'options dark 320x568']
+    ]) {
+      await setViewport(w, h);
+      await checkOverflow(label);
+      pass(label + ' zero overflow');
+    }
+
+    // 2. Test dblclick slider reset on real Chromium slider + verify numeric input dblclick does NOT reset
+    await setViewport(1440, 900);
+    const sliderRect = await evalJs(`(() => {
+      const s = document.getElementById('border-radius');
+      s.scrollIntoView({ block: 'center' });
+      s.value = '22';
+      s.dispatchEvent(new Event('input', { bubbles: true }));
+      s.dispatchEvent(new Event('change', { bubbles: true }));
+      const r = s.getBoundingClientRect();
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2, numVal: document.getElementById('border-radius-num').value, cssRadius: document.getElementById('dock-preview-box').style.getPropertyValue('--wc-radius') };
+    })()`);
+    assert.equal(sliderRect.numVal, '22');
+    assert.equal(sliderRect.cssRadius, '22px');
+    await dispatchDblClick(sliderRect.x, sliderRect.y);
+    await waitMs(100);
+    const afterDbl = await evalJs(`({
+      sliderVal: document.getElementById('border-radius').value,
+      numVal: document.getElementById('border-radius-num').value,
+      cssRadius: document.getElementById('dock-preview-box').style.getPropertyValue('--wc-radius')
+    })`);
+    assert.equal(afterDbl.sliderVal, '11');
+    assert.equal(afterDbl.numVal, '11');
+    assert.equal(afterDbl.cssRadius, '11px');
+    pass('real Chromium slider dblclick resets borderRadius to 11px');
+
+    const numRect = await evalJs(`(() => {
+      const s = document.getElementById('border-radius');
+      s.value = '20';
+      s.dispatchEvent(new Event('input', { bubbles: true }));
+      const n = document.getElementById('border-radius-num');
+      const r = n.getBoundingClientRect();
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    })()`);
+    await dispatchDblClick(numRect.x, numRect.y);
+    await waitMs(80);
+    assert.equal(await evalJs(`document.getElementById('border-radius-num').value`), '20');
+    pass('real Chromium numeric input dblclick preserves value (20)');
+
+    // 3. Open Color Picker Popover at 1440px and 320px, interact with SV pad, Hue, HSL switch, LIFO Escape
+    for (const [w, h, label] of [[1440, 900, '1440px'], [320, 568, '320px']]) {
+      await setViewport(w, h);
+      const popBounds = await evalJs(`(() => {
+        const btn = document.querySelector('[data-color-trigger="settingsAccentColor"]');
+        btn.scrollIntoView({ block: 'center' });
+        btn.click();
+        const p = document.getElementById('wc-color-popover');
+        const r = p.getBoundingClientRect();
+        return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, vw: innerWidth, vh: innerHeight, expanded: btn.getAttribute('aria-expanded') };
+      })()`);
+      assert.equal(popBounds.expanded, 'true');
+      assert.ok(popBounds.left >= 0 && popBounds.right <= popBounds.vw + 1 && popBounds.top >= 0 && popBounds.bottom <= popBounds.vh + 1, `Color popover out of bounds at ${label}: ${JSON.stringify(popBounds)}`);
+      await checkOverflow(`color popover open at ${label}`);
+
+      // Test SV pad click + LIFO Escape
+      const padBox = await evalJs(`(() => {
+        const r = document.querySelector('#wc-color-popover .color-sv-pad').getBoundingClientRect();
+        return { x: r.left + r.width * 0.7, y: r.top + r.height * 0.3 };
+      })()`);
+      await dispatchMouseClick(padBox.x, padBox.y);
+      await waitMs(50);
+      await evalJs(`(() => {
+        const inp = document.querySelector('#wc-color-popover .color-popover-input');
+        inp.focus();
+        inp.value = 'not-valid';
+        inp.dispatchEvent(new Event('input', { bubbles: true }));
+      })()`);
+      await dispatchKey('Escape', 'Escape', 0, 27);
+      await waitMs(50);
+      const lifo1 = await evalJs(`({ stillOpen: !!document.getElementById('wc-color-popover'), invalid: document.querySelector('#wc-color-popover .color-popover-input')?.classList.contains('invalid') })`);
+      assert.equal(lifo1.stillOpen, true);
+      assert.equal(lifo1.invalid, false);
+      await dispatchKey('Escape', 'Escape', 0, 27);
+      await waitMs(50);
+      const lifo2 = await evalJs(`({ closed: !document.getElementById('wc-color-popover'), activeAttr: document.activeElement?.getAttribute('data-color-trigger') })`);
+      assert.equal(lifo2.closed, true);
+      assert.equal(lifo2.activeAttr, 'settingsAccentColor');
+      pass(`color popover SV drag, bounds & LIFO Escape verified at ${label}`);
+    }
+
+    // 4. Copy / Paste Settings JSON + Pre-flight Diff + Switch to Light Theme & verify Light Theme across all viewports
+    await setViewport(1440, 900);
+    await evalJs(`document.getElementById('copy-settings-btn').click()`);
+    await waitMs(80);
+    const copiedText = await evalJs(`navigator.clipboard.readText()`);
+    const copiedObj = JSON.parse(copiedText);
+    assert.equal(copiedObj.product, 'WeavyClips');
+    assert.equal(copiedObj.schemaVersion, 1);
+    pass('Copy settings produces valid schemaVersion 1 WeavyClips JSON');
+
+    await evalJs(`document.getElementById('paste-settings-btn').click()`);
+    await waitMs(80);
+    const snapJson = JSON.stringify({
+      schemaVersion: 1,
+      product: 'WeavyClips',
+      scope: 'settings',
+      values: {
+        borderRadius: 16,
+        dockBlur: 12,
+        bgColor: '#f5f5f5',
+        accentColor: '#161616',
+        settingsBgColor: '#ffffff',
+        settingsPanelColor: '#efefef',
+        settingsAccentColor: '#161616'
+      }
+    });
+    const diffCheck = await evalJs(`(() => {
+      const ta = document.getElementById('wc-snap-textarea');
+      ta.value = ${JSON.stringify(snapJson)};
+      ta.dispatchEvent(new Event('input', { bubbles: true }));
+      return {
+        rows: document.querySelectorAll('#wc-snap-diff .wc-snap-diff-row').length,
+        applyDisabled: document.getElementById('wc-snap-apply').disabled
+      };
+    })()`);
+    assert.equal(diffCheck.rows, 7);
+    assert.equal(diffCheck.applyDisabled, false);
+    await evalJs(`document.getElementById('wc-snap-apply').click()`);
+    await waitMs(120);
+    const themeState = await evalJs(`({ colorScheme: document.documentElement.style.colorScheme, pageBg: getComputedStyle(document.documentElement).getPropertyValue('--page-bg').trim(), radius: document.getElementById('border-radius-num').value })`);
+    assert.equal(themeState.colorScheme, 'light');
+    assert.equal(themeState.radius, '16');
+    pass('Paste Settings JSON pre-flight diff & Apply switches to Light theme');
+
+    for (const [w, h, label] of [
+      [1440, 900, 'options light 1440x900'],
+      [800, 600, 'options light 800x600 MV3 bounds'],
+      [390, 844, 'options light 390x844'],
+      [320, 568, 'options light 320x568']
+    ]) {
+      await setViewport(w, h);
+      await checkOverflow(label);
+      pass(label + ' zero overflow');
+    }
+
+    // 5. Open Command Palette (Alt+K), Clip Inspector, Icon Picker, History Modal in Light & Dark at 320px & 1440px
+    for (const [w, h, label] of [[1440, 900, '1440px'], [390, 844, '390px'], [320, 568, '320px'], [800, 600, '800x600']]) {
+      await setViewport(w, h);
+      await dispatchKey('k', 'KeyK', 1, 75); // Alt+K
+      await waitMs(100);
+      const palState = await evalJs(`(() => {
+        const pal = document.getElementById('wc-command-palette');
+        if (!pal) return null;
+        const r = pal.getBoundingClientRect();
+        return { open: pal.open, left: r.left, right: r.right, top: r.top, bottom: r.bottom, vw: innerWidth, vh: innerHeight, scrollW: pal.scrollWidth, clientW: pal.clientWidth };
+      })()`);
+      assert.ok(palState && palState.open, `Command palette failed to open at ${label}`);
+      assert.ok(palState.left >= 0 && palState.right <= palState.vw + 1, `Command palette overflows horizontally at ${label}: ${JSON.stringify(palState)}`);
+      assert.ok(palState.scrollW <= palState.clientW + 1, `Command palette internal horizontal overflow at ${label}: ${JSON.stringify(palState)}`);
+      await evalJs(`document.querySelector('#wc-command-palette [data-palette-filter="json"]').click()`);
+      await waitMs(60);
+      await dispatchKey('k', 'KeyK', 1, 75); // toggle closed via Alt+K
+      await waitMs(60);
+      assert.equal(await evalJs(`!document.getElementById('wc-command-palette')`), true);
+
+      // Clips Manager: New Clip dialog, Inspector, Icon Picker, History
+      await evalJs(`document.getElementById('new-clip-btn').click()`);
+      await waitMs(70);
+      const newClipBounds = await evalJs(`(() => {
+        const d = document.getElementById('wc-new-clip-dialog');
+        const r = d.getBoundingClientRect();
+        return { open: d.open, left: r.left, right: r.right, top: r.top, bottom: r.bottom, vw: innerWidth, vh: innerHeight, scrollW: d.scrollWidth, clientW: d.clientWidth };
+      })()`);
+      assert.ok(newClipBounds.open && newClipBounds.left >= 0 && newClipBounds.right <= newClipBounds.vw + 1 && newClipBounds.scrollW <= newClipBounds.clientW + 1, `New Clip dialog overflow at ${label}: ${JSON.stringify(newClipBounds)}`);
+      await dispatchKey('Escape', 'Escape', 0, 27);
+      await waitMs(50);
+
+      await evalJs(`document.getElementById('clips-section').scrollIntoView()`);
+      await waitMs(120);
+      const clipRowBounds = await evalJs(`(() => {
+        const vrow = document.querySelector('#clips-list .wc-virtual-row');
+        const row = vrow?.querySelector('.clip-item');
+        if (!vrow || !row) return null;
+        const vr = vrow.getBoundingClientRect();
+        const rr = row.getBoundingClientRect();
+        const clipped = [...row.querySelectorAll('.clip-actions button')].filter(b => {
+          const br = b.getBoundingClientRect();
+          return br.right > rr.right + 1 || br.bottom > vr.bottom + 1 || br.top < vr.top - 1;
+        }).length;
+        return { clipped, rowRight: rr.right, vrowBottom: vr.bottom, vw: innerWidth };
+      })()`);
+      assert.ok(clipRowBounds && clipRowBounds.clipped === 0, `Clip row actions clipped at ${label}: ${JSON.stringify(clipRowBounds)}`);
+
+      await evalJs(`document.querySelector('#clips-list [data-action="inspect"]').click()`);
+      await waitMs(80);
+      const inspBounds = await evalJs(`(() => {
+        const d = document.getElementById('wc-clip-inspector');
+        const r = d.getBoundingClientRect();
+        return { open: d.open, left: r.left, right: r.right, vw: innerWidth, scrollW: d.scrollWidth, clientW: d.clientWidth };
+      })()`);
+      assert.ok(inspBounds.open && inspBounds.left >= 0 && inspBounds.right <= inspBounds.vw + 1 && inspBounds.scrollW <= inspBounds.clientW + 1, `Clip Inspector overflow at ${label}: ${JSON.stringify(inspBounds)}`);
+      await dispatchKey('Escape', 'Escape', 0, 27);
+      await waitMs(60);
+
+      await evalJs(`document.querySelector('#clips-list [data-icon-for]').click()`);
+      await waitMs(80);
+      const iconPopBounds = await evalJs(`(() => {
+        const p = document.getElementById('icon-picker');
+        const r = p.getBoundingClientRect();
+        return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, vw: innerWidth, vh: innerHeight };
+      })()`);
+      assert.ok(iconPopBounds.left >= 0 && iconPopBounds.right <= iconPopBounds.vw + 1 && iconPopBounds.top >= 0 && iconPopBounds.bottom <= iconPopBounds.vh + 1, `Icon picker out of bounds at ${label}: ${JSON.stringify(iconPopBounds)}`);
+      await dispatchKey('Escape', 'Escape', 0, 27);
+      await waitMs(60);
+
+      await evalJs(`document.querySelector('#clips-list [data-action="history"]').click()`);
+      await waitMs(80);
+      const histState = await evalJs(`(() => {
+        const m = document.querySelector('#clip-history-overlay .history-modal');
+        const r = m.getBoundingClientRect();
+        return { inert: document.querySelector('.container').inert, left: r.left, right: r.right, vw: innerWidth, scrollW: m.scrollWidth, clientW: m.clientWidth };
+      })()`);
+      assert.equal(histState.inert, true);
+      assert.ok(histState.left >= 0 && histState.right <= histState.vw + 1 && histState.scrollW <= histState.clientW + 1, `History modal overflow at ${label}: ${JSON.stringify(histState)}`);
+      await dispatchKey('Escape', 'Escape', 0, 27);
+      await waitMs(60);
+      assert.equal(await evalJs(`document.querySelector('.container').inert`), false);
+
+      pass(`Modals, palette, inspector, icon picker & clip rows clean at ${label}`);
+    }
+
+    // 6. Verify help.html in Light & Dark across 320px, 390px, 800x600, 1440px (EN & RU)
+    for (const lang of ['en', 'ru']) {
+      await navigate('/help.html', 1440, 900);
+      await evalJs(`document.querySelector('input[name="help-language"][value="${lang}"]').click()`);
+      await waitMs(60);
+      for (const [w, h] of [[1440, 900], [800, 600], [390, 844], [320, 568]]) {
+        await setViewport(w, h);
+        await checkOverflow(`help.html (${lang}) ${w}x${h}`);
+      }
+      pass(`help.html (${lang}) verified across all viewports`);
+    }
+
+    // 7. Verify injected content.js Dock, Context Menu, Library Panel, Icon Picker, History & Alt+K on /weavy.html
+    await navigate('/weavy.html', 1440, 900);
+    for (const [w, h, label] of [[1440, 900, '1440px'], [800, 600, '800x600'], [390, 844, '390px'], [320, 568, '320px']]) {
+      await setViewport(w, h);
+      await waitMs(120);
+      const dockBounds = await evalJs(`(() => {
+        const d = document.getElementById('wc-dock');
+        const r = d.getBoundingClientRect();
+        return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, vw: innerWidth, vh: innerHeight };
+      })()`);
+      assert.ok(dockBounds.left >= 0 && dockBounds.right <= dockBounds.vw + 1 && dockBounds.top >= 0 && dockBounds.bottom <= dockBounds.vh + 1, `Dock out of bounds at ${label}: ${JSON.stringify(dockBounds)}`);
+
+      // Context menu on first dock clip
+      const clipPt = await evalJs(`(() => {
+        const r = document.querySelector('#wc-clips-row .wc-clip-btn').getBoundingClientRect();
+        return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+      })()`);
+      await dispatchMouseClick(clipPt.x, clipPt.y, { button: 'right' });
+      await waitMs(80);
+      const ctxBounds = await evalJs(`(() => {
+        const m = document.querySelector('.wc-context-menu');
+        const r = m.getBoundingClientRect();
+        return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, vw: innerWidth, vh: innerHeight };
+      })()`);
+      assert.ok(ctxBounds.left >= 0 && ctxBounds.right <= ctxBounds.vw + 1 && ctxBounds.top >= 0 && ctxBounds.bottom <= ctxBounds.vh + 1, `Context menu out of bounds at ${label}: ${JSON.stringify(ctxBounds)}`);
+      await dispatchKey('Escape', 'Escape', 0, 27);
+      await waitMs(50);
+
+      // Open Library panel & test Wave 4 filter chips + group filter + bounds
+      await evalJs(`document.getElementById('wc-library-btn').click()`);
+      await waitMs(100);
+      const libBounds = await evalJs(`(() => {
+        const p = document.getElementById('wc-library-panel');
+        const r = p.getBoundingClientRect();
+        const vrow = p.querySelector('#wc-lib-list .wc-virtual-row');
+        const row = vrow?.querySelector('.wc-lib-item');
+        const rr = row.getBoundingClientRect();
+        const vr = vrow.getBoundingClientRect();
+        const clipped = [...row.querySelectorAll('.wc-lib-action')].filter(b => {
+          const br = b.getBoundingClientRect();
+          return br.right > rr.right + 1 || br.bottom > vr.bottom + 1;
+        }).length;
+        return {
+          left: r.left, right: r.right, top: r.top, bottom: r.bottom, vw: innerWidth, vh: innerHeight,
+          scrollW: p.scrollWidth, clientW: p.clientWidth, clipped,
+          filterCount: p.querySelectorAll('[data-lib-filter]').length,
+          groupVisible: !p.querySelector('#wc-lib-group-filter').hidden
+        };
+      })()`);
+      assert.ok(libBounds.left >= 0 && libBounds.right <= libBounds.vw + 1 && libBounds.top >= 0 && libBounds.bottom <= libBounds.vh + 1, `Library panel out of bounds at ${label}: ${JSON.stringify(libBounds)}`);
+      assert.ok(libBounds.scrollW <= libBounds.clientW + 1, `Library panel horizontal overflow at ${label}: ${JSON.stringify(libBounds)}`);
+      assert.equal(libBounds.clipped, 0, `Library item actions clipped at ${label}: ${JSON.stringify(libBounds)}`);
+      assert.equal(libBounds.filterCount, 5);
+      assert.equal(libBounds.groupVisible, true);
+
+      // Test Library filter chip + reset + Group filter
+      await evalJs(`document.querySelector('#wc-library-panel [data-lib-filter="json"]').click()`);
+      await waitMs(50);
+      const libFilteredCount = await evalJs(`document.getElementById('wc-library-count').textContent`);
+      assert.ok(libFilteredCount.includes('(2/'), `Expected 2 JSON clips in Library, got: ${libFilteredCount}`);
+      await evalJs(`document.querySelector('#wc-library-panel [data-lib-filter="all"]').click()`);
+      await waitMs(50);
+
+      // Library icon picker
+      await evalJs(`document.querySelector('#wc-lib-list .wc-lib-icon-btn').click()`);
+      await waitMs(80);
+      const libIconBounds = await evalJs(`(() => {
+        const p = document.getElementById('wc-icon-picker');
+        const r = p.getBoundingClientRect();
+        return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, vw: innerWidth, vh: innerHeight, scrollW: p.scrollWidth, clientW: p.clientWidth };
+      })()`);
+      assert.ok(libIconBounds.left >= 0 && libIconBounds.right <= libIconBounds.vw + 1 && libIconBounds.top >= 0 && libIconBounds.bottom <= libIconBounds.vh + 1 && libIconBounds.scrollW <= libIconBounds.clientW + 1, `Library icon picker out of bounds at ${label}: ${JSON.stringify(libIconBounds)}`);
+      await dispatchKey('Escape', 'Escape', 0, 27);
+      await waitMs(50);
+      await dispatchKey('Escape', 'Escape', 0, 27);
+      await waitMs(50);
+      pass(`Weavy host dock, context menu, Library & icon picker verified at ${label}`);
+    }
+
+    // 8. Verify Weavy Command Palette keyboard shortcuts (Alt+K, Alt+1..5, Alt+G, Alt+P, Alt+Backspace)
+    await setViewport(1440, 900);
+    await dispatchKey('k', 'KeyK', 1, 75);
+    await waitMs(90);
+    await dispatchKey('4', 'Digit4', 1, 52); // Alt+4 -> JSON
+    await waitMs(50);
+    assert.equal(await evalJs(`document.querySelector('#wc-command-palette [data-palette-filter="json"]').getAttribute('aria-pressed')`), 'true');
+    await dispatchKey('1', 'Digit1', 1, 49); // Alt+1 -> All
+    await dispatchKey('p', 'KeyP', 1, 80); // Alt+P -> toggle Pin on first item
+    await waitMs(60);
+    assert.ok(await evalJs(`!!document.getElementById('wc-command-palette')`));
+    await dispatchKey('g', 'KeyG', 1, 71); // Alt+G -> cycle group
+    await waitMs(50);
+    const groupVal = await evalJs(`document.getElementById('wc-command-group').value`);
+    assert.notEqual(groupVal, 'all');
+    await evalJs(`(() => { const g = document.getElementById('wc-command-group'); g.value = 'all'; g.dispatchEvent(new Event('change')); })()`);
+    await waitMs(50);
+    const beforeDelCount = await evalJs(`document.querySelectorAll('#wc-command-results [role="option"]').length`);
+    await dispatchKey('Backspace', 'Backspace', 1, 8); // Alt+Backspace -> delete first unlocked clip
+    await waitMs(70);
+    const afterDelCount = await evalJs(`document.querySelectorAll('#wc-command-results [role="option"]').length`);
+    assert.equal(afterDelCount, beforeDelCount - 1);
+    await dispatchKey('Escape', 'Escape', 0, 27);
+    await waitMs(50);
+    pass('Weavy Command Palette Alt+1..5, Alt+P, Alt+G, Alt+Backspace keyboard shortcuts verified');
+
+    // 9. Verify Light Dock theme on /weavy.html (contrast, group divider, Library chips/reset & palette)
+    await evalJs(`chrome.runtime.sendMessage({ action: 'patchSettings', patch: { bgColor: '#f5f5f5', accentColor: '#161616', dockOpacity: 92, dockBorderColor: '#161616', dockBorderOpacity: 16 } })`);
+    await waitMs(100);
+    const lightDock = await evalJs(`(() => {
+      const d = document.getElementById('wc-dock');
+      return {
+        onBg: d.style.getPropertyValue('--wc-on-bg').trim(),
+        bg: d.style.getPropertyValue('--wc-bg').trim(),
+        dividerBg: getComputedStyle(document.querySelector('#wc-clips-row .wc-group-divider')).backgroundColor
+      };
+    })()`);
+    assert.equal(lightDock.onBg, '#161616');
+    assert.equal(lightDock.bg, '#f5f5f5');
+    assert.notEqual(lightDock.dividerBg, 'rgba(255, 255, 255, 0.16)');
+    await evalJs(`document.getElementById('wc-library-btn').click()`);
+    await waitMs(80);
+    await evalJs(`(() => {
+      document.querySelector('#wc-library-panel [data-lib-filter="json"]').click();
+      const g = document.getElementById('wc-lib-group-filter');
+      g.value = 'Refs';
+      g.dispatchEvent(new Event('change'));
+    })()`);
+    await waitMs(60);
+    const lightEmpty = await evalJs(`(() => {
+      const p = document.getElementById('wc-library-panel');
+      const btn = p?.querySelector('.wc-lib-reset-btn');
+      const r = btn?.getBoundingClientRect();
+      return { color: getComputedStyle(p).color, hasReset: !!btn, resetHeight: r ? Math.round(r.height) : 0 };
+    })()`);
+    assert.equal(lightEmpty.color, 'rgb(22, 22, 22)');
+    assert.equal(lightEmpty.hasReset, true);
+    assert.ok(lightEmpty.resetHeight >= 24, `Library reset button target height < 24px: ${lightEmpty.resetHeight}`);
+    await evalJs(`document.querySelector('#wc-library-panel .wc-lib-reset-btn').click()`);
+    await waitMs(50);
+    assert.equal(await evalJs(`document.querySelector('#wc-library-panel [data-lib-filter="all"]').getAttribute('aria-pressed')`), 'true');
+    await dispatchKey('Escape', 'Escape', 0, 27);
+    await waitMs(50);
+    pass('Light Dock theme tokens, Library reset & group divider visibility verified');
+
+    assert.equal(consoleErrors.length, 0, 'Console errors found: ' + consoleErrors.join('; '));
+    assert.equal(pageErrors.length, 0, 'Page uncaught errors found: ' + pageErrors.join('; '));
+    console.log(`\nALL ${checks} LIVE HEADLESS CHROME CHECKS PASSED (0 console errors, 0 page errors).`);
+  } finally {
+    if (cdp) try { cdp.close(); } catch {}
+    if (proc) try { proc.kill('SIGKILL'); } catch {}
+    server.close();
+    try { fs.rmSync(userDataDir, { recursive: true, force: true }); } catch {}
+  }
+}
+
+run().catch(err => {
+  console.error(err);
+  process.exitCode = 1;
+});

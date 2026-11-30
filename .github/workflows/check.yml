@@ -50,3 +50,6 @@ jobs:
 
       - name: Run test suite
         run: npm test
+
+      - name: Run headless browser verification (if Chrome available)
+        run: npm run test:browser

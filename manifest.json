@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Weavy Clips",
-  "version": "2.7.2",
+  "version": "2.8.0",
   "description": "Clipboard and reusable clip manager for Weavy",
   "permissions": [
     "clipboardRead",
