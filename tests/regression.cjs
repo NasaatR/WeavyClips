@@ -14,6 +14,7 @@ class Element {
  addEventListener(name,fn){(this.listeners[name]??=[]).push(fn)}
  dispatch(name){for(const fn of this.listeners[name]||[])fn({target:this});this['on'+name]?.({target:this})}
  setAttribute(k,v){this[k]=String(v)}
+ removeAttribute(k){delete this[k]}
  querySelectorAll(){return []}querySelector(){return null}appendChild(){}remove(){}
  matches(){return false}contains(){return false}
  getBoundingClientRect(){return {left:20,top:100,right:260,bottom:152,width:240,height:52}}
@@ -126,5 +127,12 @@ function context(doc){const c=vm.createContext({...base,document:doc,chrome:clie
  check(options.WeavyUI.virtualRange(0,1000,500,150).end===0,'empty virtual list range');
  const headings=[...read('options.html').matchAll(/<h2>([^<]+)<\/h2>/g)].map(m=>m[1]);check(headings[0].includes('Backup')&&headings[1].includes('Appearance')&&headings[2].includes('Settings Page')&&headings[3].includes('Clips Manager'),'Backup, Appearance, Settings Page, Clips Manager order');
  check(manifest.side_panel.default_path==='options.html'&&manifest.minimum_chrome_version==='116','native side panel declared');
+ // Wave 3: WCAG 2.2 AA landmarks, scroll-padding-top, forced-colors, decimal keypad & -0 slider normalization.
+ check(html.includes('<main class="container">')&&html.includes('aria-keyshortcuts="Alt+K"')&&html.includes('inputmode="decimal"')&&html.includes('role="group" aria-label="Filter clips"'),'options.html exposes semantic main landmark, shortcut metadata and decimal keypads');
+ check(read('options.css').includes('scroll-padding-top: var(--settings-topbar-offset')&&read('options.css').includes('@media(forced-colors: active)'),'options.css protects sticky focus clearance and Windows forced-colors');
+ check(read('ui.css').includes('@media(forced-colors:active)')&&read('content.css').includes('@media(forced-colors:active)')&&read('help.css').includes('@media(forced-colors:active)'),'palette, content and help stylesheets support forced-colors');
+ input('dock-shadow-direction-num','-0');await drain();check(Object.is(store.settings.dockShadowDirection,0),'slider numeric input normalizes -0 to +0');
+ const dirNum=doc.getElementById('dock-shadow-direction-num');dirNum.value='bad';dirNum.dispatch('input');check(dirNum['aria-invalid']==='true','invalid slider numeric input marks aria-invalid');
+ input('dock-shadow-direction-num','90');await drain();check(dirNum['aria-invalid']===undefined,'valid slider numeric input clears aria-invalid');
  console.log(`\n${passed} checks passed. Real JS, mocked Chrome transport/DOM; no live-browser claim.`);
 })().catch(e=>{console.error(e);process.exitCode=1});

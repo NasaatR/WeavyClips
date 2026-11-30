@@ -225,6 +225,9 @@ function renderClipsList() {
   updateGroupControls();
   const root = document.getElementById('clips-list');
   if (!root) return;
+  const active = root.contains(document.activeElement) ? document.activeElement : null;
+  const focusClip = active?.dataset?.id || active?.dataset?.nameFor || active?.dataset?.iconFor || active?.closest?.('[data-clip-id]')?.dataset?.clipId;
+  const focusAction = active?.dataset?.action || (active?.dataset?.nameFor ? 'name' : active?.dataset?.iconFor ? 'icon' : null);
   const filtered = getFilteredClips();
   // Reserve the final list height before lazy rendering so anchor targets stay put.
   root.style.height = `min(400px,55vh,${Math.max(90, filtered.length * (root.clientWidth < 620 ? 92 : 64))}px)`;
@@ -250,6 +253,14 @@ function renderClipsList() {
         emptyEl.innerHTML = '<span>No clips match your current search or filter.</span><button type="button" class="btn-secondary" data-empty-action="clear-filters">Clear filters</button>';
         emptyEl.querySelector('[data-empty-action="clear-filters"]')?.addEventListener('click', clearClipFilters);
       }
+    }
+  } else if (focusClip && focusAction && !root.contains(document.activeElement)) {
+    const targetRow = [...root.querySelectorAll('.clip-item')].find(r => r.dataset.clipId === focusClip);
+    if (targetRow) {
+      const sel = focusAction === 'name' ? `[data-name-for="${focusClip}"]` : focusAction === 'icon' ? `[data-icon-for="${focusClip}"]` : `[data-action="${focusAction}"]`;
+      const targetBtn = targetRow.querySelector(sel);
+      if (targetBtn && !targetBtn.disabled) targetBtn.focus?.({ preventScroll: true });
+      else targetRow.querySelector('.clip-name-text')?.focus?.({ preventScroll: true });
     }
   }
 }
@@ -410,9 +421,13 @@ function openIconPicker(id, anchor, e) {
     else if (ev.key === 'Escape') { ev.preventDefault(); closeIconPicker(); anchor?.focus?.({ preventScroll: true }); }
   };
   const outside = ev => { if (!p.contains(ev.target)) closeIconPicker(); };
-  const onKeydown = ev => { if (ev.key === 'Escape') { closeIconPicker(); anchor?.focus?.({ preventScroll: true }); } };
+  const onKeydown = ev => {
+    if (ev.key === 'Escape') { ev.preventDefault(); closeIconPicker(); anchor?.focus?.({ preventScroll: true }); }
+    else WeavyUI.trapModalFocus?.(p, ev);
+  };
   p._outside = outside; p._onKeydown = onKeydown;
-  p._outsideTimer = setTimeout(() => { if (p.isConnected) { document.addEventListener('click', outside); document.addEventListener('keydown', onKeydown); } }, 0);
+  document.addEventListener('keydown', onKeydown);
+  p._outsideTimer = setTimeout(() => { if (p.isConnected) document.addEventListener('click', outside); }, 0);
 }
 
 async function copyClipPayload(c) {
@@ -473,7 +488,14 @@ async function handleClipAction(e) {
     if (c.locked) { notify('Unlock clip before deleting'); return; }
     if (state.settings.showDeleteConfirm && !confirm(`Delete "${c.name}"?`)) return;
     const idx = state.clips.indexOf(c); if (idx < 0) return;
+    const listRoot = document.getElementById('clips-list');
+    const wasFocused = !!listRoot?.contains(document.activeElement);
     state.clips.splice(idx, 1); saveClips(true); renderClipsList();
+    if (wasFocused) {
+      const rows = [...(listRoot?.querySelectorAll('.clip-item') || [])];
+      const nextRow = rows[Math.min(idx, rows.length - 1)] || rows[0];
+      (nextRow?.querySelector('.clip-name-text') || document.getElementById('clips-search'))?.focus?.({ preventScroll: true });
+    }
     notify('Clip deleted', () => {
       if (state.clips.some(x => x.id === c.id)) return;
       state.clips.splice(Math.min(idx, state.clips.length), 0, c);
@@ -775,7 +797,10 @@ function syncSliderControl(key, force = false) {
   }
   if (numEl) {
     numEl.disabled = disabled;
-    if (force || document.activeElement !== numEl) numEl.value = String(uiVal);
+    if (force || document.activeElement !== numEl) {
+      numEl.value = String(uiVal);
+      numEl.removeAttribute?.('aria-invalid');
+    }
   }
   if (extEl) extEl.hidden = val >= cfg.rail[0] && val <= cfg.rail[1];
   if (resetBtn) {
@@ -795,6 +820,7 @@ function syncColorControl(key, force = false) {
   if (inputEl && (force || document.activeElement !== inputEl)) {
     inputEl.value = hex;
     inputEl.classList?.remove('invalid');
+    inputEl.removeAttribute?.('aria-invalid');
   }
   if (swatchEl) swatchEl.style.backgroundColor = hex;
   if (resetBtn) {
@@ -821,9 +847,10 @@ function resetSingleSetting(key) {
 let activeColorPopover = null;
 function closeColorPopover(returnFocus = false) {
   if (!activeColorPopover) return;
-  const { el, trigger, onOutside, onKey } = activeColorPopover;
+  const { el, trigger, onOutside, onKey, cleanupDrag } = activeColorPopover;
   activeColorPopover = null;
   clearTimeout(el._outsideTimer);
+  cleanupDrag?.();
   document.removeEventListener('click', onOutside);
   document.removeEventListener('keydown', onKey);
   trigger?.setAttribute('aria-expanded', 'false');
@@ -845,7 +872,7 @@ function openColorPopover(key, trigger) {
   let currentHsv = WeavyAppearance.rgbToHsv(...WeavyAppearance.rgb(state.settings[key] || '#ffffff'));
 
   pop.innerHTML = `
-    <div class="color-sv-pad" tabindex="0" role="slider" aria-label="Saturation and brightness">
+    <div class="color-sv-pad" tabindex="0" role="slider" aria-label="Saturation and brightness" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${currentHsv[1]}" aria-valuetext="Saturation ${currentHsv[1]}%, Brightness ${currentHsv[2]}%">
       <div class="color-sv-white"></div><div class="color-sv-black"></div>
       <div class="color-sv-thumb"></div>
     </div>
@@ -891,10 +918,16 @@ function openColorPopover(key, trigger) {
     const [h, s, v] = currentHsv;
     const pureRgb = WeavyAppearance.hsvToRgb(h, 100, 100);
     pad.style.backgroundColor = WeavyAppearance.toHex(...pureRgb);
+    pad.setAttribute('aria-valuenow', String(s));
+    pad.setAttribute('aria-valuetext', `Saturation ${s}%, Brightness ${v}%`);
     thumb.style.left = `${s}%`;
     thumb.style.top = `${100 - v}%`;
     hueEl.value = String(h);
-    if (document.activeElement !== valInput) valInput.value = WeavyAppearance.formatColor(state.settings[key], format);
+    if (document.activeElement !== valInput) {
+      valInput.value = WeavyAppearance.formatColor(state.settings[key], format);
+      valInput.classList?.remove('invalid');
+      valInput.removeAttribute?.('aria-invalid');
+    }
   };
   const commitHex = (hex, keepHsv = false) => {
     state.settings[key] = hex;
@@ -913,14 +946,23 @@ function openColorPopover(key, trigger) {
     commitHex(WeavyAppearance.toHex(...WeavyAppearance.hsvToRgb(...currentHsv)), true);
   };
 
+  let activeDragCleanup = null;
   pad.addEventListener('pointerdown', e => {
     e.preventDefault();
+    activeDragCleanup?.();
     pad.setPointerCapture?.(e.pointerId);
     applyPadClientPoint(e.clientX, e.clientY);
     const onMove = ev => applyPadClientPoint(ev.clientX, ev.clientY);
-    const onUp = () => { document.removeEventListener('pointermove', onMove); document.removeEventListener('pointerup', onUp); };
+    const cleanup = () => {
+      document.removeEventListener('pointermove', onMove);
+      document.removeEventListener('pointerup', cleanup);
+      document.removeEventListener('pointercancel', cleanup);
+      if (activeDragCleanup === cleanup) activeDragCleanup = null;
+    };
+    activeDragCleanup = cleanup;
     document.addEventListener('pointermove', onMove);
-    document.addEventListener('pointerup', onUp);
+    document.addEventListener('pointerup', cleanup);
+    document.addEventListener('pointercancel', cleanup);
   });
   pad.addEventListener('keydown', e => {
     const step = e.shiftKey ? 10 : 2;
@@ -939,12 +981,27 @@ function openColorPopover(key, trigger) {
     commitHex(WeavyAppearance.toHex(...WeavyAppearance.hsvToRgb(...currentHsv)), true);
   });
   pop.querySelectorAll('input[name="wc-color-fmt"]').forEach(r => {
-    r.addEventListener('change', () => { if (r.checked) { format = r.value; valInput.value = WeavyAppearance.formatColor(state.settings[key], format); } });
+    r.addEventListener('change', () => {
+      if (r.checked) {
+        format = r.value;
+        valInput.value = WeavyAppearance.formatColor(state.settings[key], format);
+        valInput.classList?.remove('invalid');
+        valInput.removeAttribute?.('aria-invalid');
+      }
+    });
   });
   valInput.addEventListener('input', () => {
     const parsed = WeavyAppearance.parseColor(valInput.value);
-    if (parsed) { valInput.classList?.remove('invalid'); commitHex(parsed); }
-    else if (valInput.value.trim()) valInput.classList?.add('invalid');
+    if (parsed) {
+      valInput.classList?.remove('invalid');
+      valInput.removeAttribute?.('aria-invalid');
+      commitHex(parsed);
+    } else {
+      const hasText = !!valInput.value.trim();
+      valInput.classList?.toggle('invalid', hasText);
+      if (hasText) valInput.setAttribute?.('aria-invalid', 'true');
+      else valInput.removeAttribute?.('aria-invalid');
+    }
   });
   valInput.addEventListener('keydown', ev => {
     if (ev.key === 'Enter') {
@@ -952,11 +1009,23 @@ function openColorPopover(key, trigger) {
       const parsed = WeavyAppearance.parseColor(valInput.value);
       if (parsed) commitHex(parsed);
       valInput.classList?.remove('invalid');
+      valInput.removeAttribute?.('aria-invalid');
       valInput.value = WeavyAppearance.formatColor(state.settings[key], format);
+    } else if (ev.key === 'Escape') {
+      const formatted = WeavyAppearance.formatColor(state.settings[key], format);
+      const isInvalid = valInput.classList?.contains('invalid') || valInput.value.trim() !== formatted;
+      if (isInvalid) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        valInput.classList?.remove('invalid');
+        valInput.removeAttribute?.('aria-invalid');
+        valInput.value = formatted;
+      }
     }
   });
   valInput.addEventListener('blur', () => {
     valInput.classList?.remove('invalid');
+    valInput.removeAttribute?.('aria-invalid');
     valInput.value = WeavyAppearance.formatColor(state.settings[key], format);
   });
   pop.querySelectorAll('[data-swatch]').forEach(b => b.addEventListener('click', () => commitHex(b.dataset.swatch)));
@@ -976,10 +1045,13 @@ function openColorPopover(key, trigger) {
     if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); closeColorPopover(true); }
     else WeavyUI.trapModalFocus?.(pop, ev);
   });
-  pop._outsideTimer = setTimeout(() => { if (pop.isConnected) { document.addEventListener('click', onOutside); document.addEventListener('keydown', onKey); } }, 0);
+  document.addEventListener('keydown', onKey);
+  pop._outsideTimer = setTimeout(() => { if (pop.isConnected) document.addEventListener('click', onOutside); }, 0);
 
   activeColorPopover = {
     key, el: pop, trigger, onOutside, onKey,
+    cleanupDrag: () => activeDragCleanup?.(),
+    reposition: positionPopover,
     sync: hex => {
       currentHsv = WeavyAppearance.rgbToHsv(...WeavyAppearance.rgb(hex));
       renderPad();
@@ -1179,7 +1251,7 @@ function updatePreviewAlignment() {
 }
 function onWindowResize() {
   if (resizeFrame) return;
-  resizeFrame = requestAnimationFrame(() => { resizeFrame = 0; updatePreviewAlignment(); updatePositionPreview(); scheduleClipsRender(); });
+  resizeFrame = requestAnimationFrame(() => { resizeFrame = 0; updatePreviewAlignment(); updatePositionPreview(); scheduleClipsRender(); activeColorPopover?.reposition?.(); });
 }
 window.addEventListener('scroll', updatePreviewAlignment, { passive: true });
 window.addEventListener('resize', onWindowResize, { passive: true });
@@ -1248,7 +1320,8 @@ function updatePageAppearance() {
     '--page-fg': pageFg,
     '--panel-fg': fg,
     '--panel-muted': isDarkPanel ? `rgba(${WeavyAppearance.rgb(fg).join(',')},.72)` : `rgba(${WeavyAppearance.rgb(fg).join(',')},.74)`,
-    '--control-border': `color-mix(in srgb, var(--panel-fg) ${isDarkPanel ? '36%' : '46%'}, var(--panel-bg))`,
+    '--control-border': `color-mix(in srgb, var(--panel-fg) ${isDarkPanel ? '36%' : '50%'}, var(--panel-bg))`,
+    '--danger': isDarkPanel ? 'color-mix(in srgb, #e23445 62%, var(--panel-fg))' : 'color-mix(in srgb, #c81e2e 86%, var(--panel-fg))',
     '--ui-accent': s.settingsAccentColor,
     '--ui-on-accent': WeavyAppearance.foreground(s.settingsAccentColor),
     '--pattern-size': s.settingsPatternSpacing + 'px',
@@ -1309,13 +1382,15 @@ function bindSetting(id, key, type = 'value', after) {
         const clean = num === 0 ? 0 : num;
         if (clean !== state.settings[key]) { state.settings[key] = clean; saveSettings(); after?.(); }
       }
+      e.removeAttribute?.('aria-invalid');
       e.value = String(state.settings[key] ?? getEffectiveDefault(key));
     };
+    e.addEventListener('wheel', ev => { if (document.activeElement === e) ev.preventDefault(); }, { passive: false });
     e.addEventListener('change', syncNumber);
     e.addEventListener('blur', syncNumber);
     e.addEventListener('keydown', ev => {
       if (ev.key === 'Enter') { ev.preventDefault(); syncNumber(); }
-      else if (ev.key === 'Escape') { ev.preventDefault(); e.value = String(state.settings[key] ?? getEffectiveDefault(key)); }
+      else if (ev.key === 'Escape') { ev.preventDefault(); e.removeAttribute?.('aria-invalid'); e.value = String(state.settings[key] ?? getEffectiveDefault(key)); }
     });
   }
 }
@@ -1337,7 +1412,8 @@ function bindSliderControl(key) {
       st.justResetAt = 0;
       const v = Number(rangeEl.value);
       if (!Number.isFinite(v)) return;
-      state.settings[key] = Math.min(cfg.max, Math.max(cfg.min, v));
+      const clamped = Math.min(cfg.max, Math.max(cfg.min, v));
+      state.settings[key] = clamped === 0 ? 0 : clamped;
       syncSliderControl(key);
       afterSettingChanged(cfg.scope);
       if (APPEARANCE_KEY_SET.has(key)) renderPresets();
@@ -1364,15 +1440,17 @@ function bindSliderControl(key) {
   }
 
   if (numEl) {
+    numEl.addEventListener('wheel', ev => { if (document.activeElement === numEl) ev.preventDefault(); }, { passive: false });
     numEl.addEventListener('input', () => {
       st.justResetAt = 0;
       const text = numEl.value.trim();
-      if (!text || text === '-' || text === '.') return;
+      if (!text || text === '-' || text === '.') { numEl.removeAttribute?.('aria-invalid'); return; }
       const rawNum = Number(text);
-      if (!Number.isFinite(rawNum)) return;
+      if (!Number.isFinite(rawNum)) { numEl.setAttribute?.('aria-invalid', 'true'); return; }
       const converted = cfg.fromUi ? cfg.fromUi(rawNum) : rawNum;
-      if (converted < cfg.min || converted > cfg.max) return;
-      state.settings[key] = converted;
+      if (converted < cfg.min || converted > cfg.max) { numEl.setAttribute?.('aria-invalid', 'true'); return; }
+      numEl.removeAttribute?.('aria-invalid');
+      state.settings[key] = converted === 0 ? 0 : converted;
       syncSliderControl(key);
       afterSettingChanged(cfg.scope);
       if (APPEARANCE_KEY_SET.has(key)) renderPresets();
@@ -1383,18 +1461,20 @@ function bindSliderControl(key) {
       const rawNum = Number(numEl.value);
       if (numEl.value.trim() !== '' && Number.isFinite(rawNum)) {
         const converted = cfg.fromUi ? cfg.fromUi(rawNum) : rawNum;
-        state.settings[key] = Math.min(cfg.max, Math.max(cfg.min, converted));
+        const clamped = Math.min(cfg.max, Math.max(cfg.min, converted));
+        state.settings[key] = clamped === 0 ? 0 : clamped;
         afterSettingChanged(cfg.scope);
         if (APPEARANCE_KEY_SET.has(key)) renderPresets();
         saveSettings();
       }
-      syncSliderControl(key);
+      numEl.removeAttribute?.('aria-invalid');
+      syncSliderControl(key, true);
     };
     numEl.addEventListener('change', commitNumeric);
     numEl.addEventListener('blur', commitNumeric);
     numEl.addEventListener('keydown', ev => {
       if (ev.key === 'Enter') { ev.preventDefault(); commitNumeric(); }
-      else if (ev.key === 'Escape') { ev.preventDefault(); syncSliderControl(key, true); }
+      else if (ev.key === 'Escape') { ev.preventDefault(); numEl.removeAttribute?.('aria-invalid'); syncSliderControl(key, true); }
     });
   }
 }
@@ -1407,10 +1487,14 @@ function bindColorControl(key) {
     inputEl.addEventListener('input', () => {
       const parsed = WeavyAppearance.parseColor(inputEl.value);
       if (!parsed) {
-        if (inputEl.value.trim()) inputEl.classList?.add('invalid');
+        const hasText = !!inputEl.value.trim();
+        inputEl.classList?.toggle('invalid', hasText);
+        if (hasText) inputEl.setAttribute?.('aria-invalid', 'true');
+        else inputEl.removeAttribute?.('aria-invalid');
         return;
       }
       inputEl.classList?.remove('invalid');
+      inputEl.removeAttribute?.('aria-invalid');
       state.settings[key] = parsed;
       if (swatchEl) swatchEl.style.backgroundColor = parsed;
       const resetBtn = document.querySelector(`[data-reset-key="${key}"]`);
@@ -1423,6 +1507,7 @@ function bindColorControl(key) {
     const commitColor = () => {
       const parsed = WeavyAppearance.parseColor(inputEl.value);
       inputEl.classList?.remove('invalid');
+      inputEl.removeAttribute?.('aria-invalid');
       if (parsed && parsed !== state.settings[key]) {
         state.settings[key] = parsed;
         afterSettingChanged(cfg.scope);
@@ -1439,6 +1524,7 @@ function bindColorControl(key) {
       else if (ev.key === 'Escape') {
         ev.preventDefault();
         inputEl.classList?.remove('invalid');
+        inputEl.removeAttribute?.('aria-invalid');
         inputEl.value = state.settings[key];
         syncColorControl(key, true);
       }
@@ -1668,6 +1754,15 @@ function openSnapshotDialog({ initialText = '', mode = 'paste', scope = 'setting
   if (mode === 'copy-fallback') textarea.select();
 }
 
+function onGlobalKeydown(e) {
+  if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyK') {
+    e.preventDefault();
+    const existing = document.getElementById('wc-command-palette');
+    if (existing) existing._close?.();
+    else openQuickFind();
+  }
+}
+
 function attachListeners() {
   Object.keys(SLIDER_CONFIG).forEach(bindSliderControl);
   Object.keys(COLOR_CONFIG).forEach(bindColorControl);
@@ -1773,14 +1868,7 @@ function attachListeners() {
     document.getElementById('clips-list').scrollTop = 0;
     renderClipsList();
   });
-  document.addEventListener('keydown', e => {
-    if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyK') {
-      e.preventDefault();
-      const existing = document.getElementById('wc-command-palette');
-      if (existing) existing._close?.();
-      else openQuickFind();
-    }
-  });
+  document.addEventListener('keydown', onGlobalKeydown);
 
   document.getElementById('reset-page-appearance-btn').onclick = () => {
     ['settingsBgColor', 'settingsPanelColor', 'settingsAccentColor', 'settingsPatternSpacing', 'settingsPatternOpacity', 'settingsPatternEnabled']
@@ -1997,6 +2085,9 @@ window.addEventListener('pagehide', () => {
   if (previewFrame) { cancelAnimationFrame(previewFrame); previewFrame = 0; }
   if (clipsRenderFrame) { cancelAnimationFrame(clipsRenderFrame); clipsRenderFrame = 0; }
   if (resizeFrame) { cancelAnimationFrame(resizeFrame); resizeFrame = 0; }
+  window.removeEventListener('scroll', updatePreviewAlignment);
+  window.removeEventListener('resize', onWindowResize);
+  document.removeEventListener('keydown', onGlobalKeydown);
   closeIconPicker();
   closeColorPopover(false);
   document.getElementById('clip-history-overlay')?._close?.();

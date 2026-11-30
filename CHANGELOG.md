@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.7.1 — 2026-11-30
+
+- Harden MV3 Service Worker lifecycle: register `onStartup`, validate null/non-object runtime messages, strip prototype keys in `patchSettings`, eliminate cold-start `openOptions` mode race while keeping synchronous `sidePanel.open()`, and remove redundant cross-tab writes on `applyDefaultDock`.
+- Improve memory & listener lifecycle: clean up global `scroll`/`resize`/`keydown` listeners on `pagehide`, dispose active SV-pad drag listeners on color popover close, guard `VirtualList` against post-`destroy()` redraws and redundant `scrollTop` mutations, clear detached dock tooltips on rerender, and support `Alt+Digit1…9` via `event.code`.
+- Upgrade WCAG 2.2 AA accessibility, contrast & reflow: add `html { scroll-padding-top }` for sticky-bar Focus Not Obscured (`Shift+Tab`), raise `--danger`, footer, muted metadata and placeholder contrast above 4.5:1 across dark & light themes, expand small click/touch targets (`help-link`, `summary`, `.clip-name-text`, `.wc-lib-name`, `.toggle-label`, compact nudge steps, color swatches, hue slider, help footer link) to `>= 24×24 CSS px`, fix 320 px modal header wrapping, add `<main>`/ARIA group/toolbar labels and `aria-invalid` tracking, preserve keyboard focus across Clips Manager & Library refreshes, enforce LIFO `Escape` inside the color popover & icon picker, block stray wheel stepping on focused numeric inputs, and add `@media (forced-colors: active)` High Contrast styles.
+- Refresh `README.md` and `README-RU.md` with clear, scannable documentation and the copy/paste settings snapshot workflow.
+
 ## 2.7.0 — 2026-11-30
 
 - Upgrade `Alt+K` Quick Clip Search into a toggleable split-pane command palette with type/pinned filter chips (`All`, `Pinned`, `Text`, `JSON`, `Images`), `PageUp`/`PageDown` navigation, and a live preview pane (pretty-printed JSON/text and active image preview) with direct `Paste`/`Copy`/`Pin`/`Inspect` actions.

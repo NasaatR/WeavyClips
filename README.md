@@ -2,43 +2,35 @@
 
 **English** · [Русский](README-RU.md)
 
-**v2.7.0 · Chrome 116+ · [app.weavy.ai](https://app.weavy.ai/)**
+**v2.7.1 · Chrome 116+ (MV3) · [app.weavy.ai](https://app.weavy.ai/)**
 
-Chrome MV3 extension for **Weavy** that captures text, JSON subgraphs and images from the canvas into a compact floating dock with split-preview command search, version history and portable monochrome themes.
-
----
-
-## Key features
-
-- **Fast capture & paste:** Save selections from Weavy with **💾**, paste back via DataTransfer, Debugger `Ctrl+V` or Copy-only, and reorder pinned clips directly on the dock or in Library.
-- **Quick Search Palette (`Alt+K`):** Toggleable command palette with multiword accent-insensitive search, type/pin filter chips (`All`, `Pinned`, `Text`, `JSON`, `Images`), live formatted JSON/text & image preview pane, and direct **Paste**, **Copy**, **Pin** and **Inspect** actions (`Enter` pastes on Weavy or copies in Settings; `Shift+Enter` copies on Weavy).
-- **Clips Manager & Inspector:** Filter by type (`All`, `Pinned`, `Images`, `Text`, `JSON`) or **Group**, sort by **Custom order**, **Recently updated**, **Most used**, or **Name (A–Z)**, create clips manually or from clipboard (**+ New clip**), inspect/edit text & JSON (with formatting and auto-versioning), duplicate clips, download images, and reorder via drag or **↑ / ↓** (`Alt+Arrow`).
-- **Pro appearance & monochrome UI:** Strict `R=G=B` neutral dark/light themes, live dock preview, independent settings-page theme, 4 built-in presets (`Default`, `Glass`, `Solid`, `Compact`) + custom presets.
-- **Precision controls:** Segmented radio groups for 2–5 choices, paired sliders + unbounded exact numeric inputs (dynamic rail extension), **double-click slider reset**, and compact color editors with a viewport-clamped 2D SV + EyeDropper popover supporting HEX, RGB and HSL (including CSS4 space-separated syntax).
-- **Portable Settings Snapshots:** One-click **Copy settings** / **Copy appearance** (allowlisted JSON with units and save state — zero clips or secrets), **Paste settings…** with an inline **Pre-flight Diff preview** (`current → incoming`), local **custom default promotion**, and **`default-backup.json` export**.
-- **Offline bilingual Help:** Bundled EN/RU guide (`help.html`) with automatic browser detection and manual segmented switcher.
+Chrome extension for **Weavy** that captures text prompts, JSON subgraphs, and images from the canvas into a floating monochrome dock with split-preview command search, version history, and portable settings snapshots.
 
 ---
 
-## Settings snapshot & shortcuts
+## Key Features
 
-### Keyboard shortcuts
+- **Fast Capture & Paste:** Save canvas selections with **💾**, paste back via **DataTransfer**, **Debugger `Ctrl+V`**, or **Copy only**, and reorder pinned clips directly on the dock or in Library.
+- **Split-Preview Command Palette (`Alt+K`):** Layout-independent `Alt+K` toggles search open and closed, with type/pin filter chips (`All`, `Pinned`, `Text`, `JSON`, `Images`), `↑`/`↓`/`PageUp`/`PageDown` navigation, formatted JSON/text & image preview, and direct **Paste**, **Copy**, **Pin**, and **Inspect** actions (`Enter` pastes on Weavy or copies in Settings; `Shift+Enter` copies on Weavy).
+- **Clips Manager & Inspector:** Filter by type or **Group**, sort by **Custom order**, **Recently updated**, **Most used**, or **Name (A–Z)**, create clips via **+ New clip** (manual or from clipboard), inspect/edit/format payloads in **Clip Inspector** with auto-versioning, duplicate clips, download images, and reorder via drag or **↑ / ↓** (`Alt+Arrows`).
+- **Strict `R=G=B` Monochrome UI & Precision Controls:** Independent dock and settings-page themes, 4 built-in presets (`Default`, `Glass`, `Solid`, `Compact`) plus custom presets, segmented radio controls, paired sliders + unbounded exact numeric inputs (with wheel-step guard), **double-click slider reset**, and a viewport-clamped 2D SV + `EyeDropper` color popover supporting HEX, RGB, and HSL (including CSS4 space-separated syntax).
+- **Accessible & Reflow-Ready (WCAG 2.2 AA):** Full keyboard navigation (`Tab`, `Shift+Tab`, LIFO `Escape`, focus preservation across list updates), `>= 24×24 CSS px` interactive targets, `scroll-padding-top` clearance behind the sticky bar, `320–400 px` side-panel reflow, `200%` text scaling, and Windows High Contrast (`forced-colors: active`).
+- **Offline Bilingual Help:** Bundled EN/RU guide (`help.html`) with automatic browser locale detection and manual switcher.
 
-| Shortcut | Scope | Action |
-| --- | --- | --- |
-| `Alt+K` | Weavy & Settings | Toggle Quick Clip Search palette |
-| `Enter` / `Shift+Enter` | Quick Search | Paste (or copy in Settings) / Copy on Weavy |
-| `↑` / `↓` / `PageUp` / `PageDown` | Quick Search | Navigate results & update live preview |
-| `Alt+1…9` | Weavy (optional) | Quick-paste first 9 pinned clips |
-| `Alt+↑` / `Alt+↓` | Clips Manager / Library | Reorder focused clip up or down (`Custom order`) |
-| `Alt+←` / `Alt+→` | Weavy Dock | Reorder focused pinned clip |
-| `Double-click slider` | Settings | Reset parameter to effective default |
-| `Enter` / `Escape` | Numeric & color fields | Commit value / revert invalid edit |
-| `←` / `→` / `Home` / `End` | Settings top nav | Jump between sections |
+---
 
-### Portable settings snapshot format
+## Settings Snapshot Workflow (Copy / Paste & Defaults)
 
-**Copy appearance** and **Copy settings** emit a versioned, allowlisted JSON object (`schemaVersion: 1`, `product: "WeavyClips"`, `scope`, `saveState`, `units`, `values`) excluding clips, screen coordinates and secrets. **Paste settings…** validates schema/units, renders an exact **Pre-flight Diff** (`old → new`) before changes take effect, applies live, saves local defaults, or exports `default-backup.json`.
+Export, review, share, or promote your UI configuration cleanly without exposing clip payloads, screen coordinates, or secrets.
+
+1. **Copy a snapshot:** Click **Copy settings** (in **Backup**) or **Copy appearance** (in **Appearance**) to copy a versioned JSON object (`schemaVersion: 1`, `product: "WeavyClips"`, `scope`, `saveState`, `units`, `values`).
+2. **Paste & preview diff:** Click **Paste settings…** (or **Paste…**) and paste any snapshot or partial JSON object (e.g. `{"borderRadius": 14, "dockBlur": 12}`).
+3. **Inspect Pre-flight Diff:** Review every `setting: current → incoming` change (with color swatches and explicit `0`/`off`/`Unlimited` values) before applying.
+4. **Choose how to apply:**
+   - **Apply now** — updates active settings live without overwriting local reset targets.
+   - **Apply & set as defaults** — applies live and saves those values as your **Custom local defaults** (used by all `↺` reset buttons and slider double-clicks).
+   - **Download `default-backup.json`** — exports a clean, clip-free `schemaVersion: 3` backup seed ready to bundle or share.
+5. **Restore factory baseline:** Click **Restore factory defaults** in **Backup → Restore defaults & clear data** whenever you want to clear custom defaults.
 
 <details>
 <summary>Factory appearance defaults</summary>
@@ -58,11 +50,27 @@ Chrome MV3 extension for **Weavy** that captures text, JSON subgraphs and images
 
 ---
 
-## Install & update
+## Keyboard Shortcuts
+
+| Shortcut | Scope | Action |
+| --- | --- | --- |
+| `Alt+K` | Weavy & Settings | Toggle Quick Clip Search palette (layout-independent) |
+| `Enter` / `Shift+Enter` | Quick Search | Paste (or copy in Settings) / Copy on Weavy |
+| `↑` / `↓` / `PageUp` / `PageDown` | Quick Search | Navigate results & update live preview |
+| `Alt+1…9` | Weavy (optional) | Quick-paste first 9 pinned clips |
+| `Alt+↑` / `Alt+↓` | Clips Manager / Library | Reorder focused clip (`Custom order`) |
+| `Alt+←` / `Alt+→` | Weavy Dock | Reorder focused pinned clip |
+| `Double-click slider` | Settings | Reset parameter to effective default |
+| `Enter` / `Escape` | Numeric & color fields | Commit value / revert invalid draft (LIFO in popovers) |
+| `←` / `→` / `Home` / `End` | Settings top nav | Jump between sections |
+
+---
+
+## Install & Update
 
 ### Install from source
 
-1. **[Download the latest ZIP](https://github.com/NasaatR/WeavyClips/archive/refs/heads/main.zip)** and extract it to a permanent folder.
+1. **[Download the latest ZIP](https://github.com/NasaatR/WeavyClips/archive/refs/heads/main.zip)** and extract it to a permanent folder (or use the unpacked `extension/` folder from the release artifacts).
 2. Open `chrome://extensions` and enable **Developer mode**.
 3. Click **Load unpacked** and select the folder containing `manifest.json`.
 4. Open or refresh [app.weavy.ai](https://app.weavy.ai/). No Node.js or build step is required to run the extension.
@@ -70,41 +78,39 @@ Chrome MV3 extension for **Weavy** that captures text, JSON subgraphs and images
 ### Update safely without losing clips
 
 1. Export a backup via **Backup → Export JSON**.
-2. Extract the new ZIP separately and copy all files into **the same folder Chrome already uses**.
-3. Click **Reload** in `chrome://extensions`, refresh all Weavy tabs and reopen Settings.
+2. Extract the new release separately and copy the runtime files into **the same folder Chrome already uses** (do not uninstall first).
+3. Click **Reload** in `chrome://extensions`, refresh open Weavy tabs, and reopen Settings.
 
 ---
 
-## Data, permissions & privacy
+## Data, Permissions & Privacy
 
-Clips, version history, presets and custom defaults stay locally in `chrome.storage.local` within your browser profile. Nothing is sent to external servers.
+Clips, version history, presets, and custom defaults stay locally in `chrome.storage.local` within your browser profile. Nothing leaves your machine.
 
 | Permission | Purpose |
 | --- | --- |
-| `app.weavy.ai` | Inject floating dock, capture & paste on Weavy |
-| `clipboardRead`, `clipboardWrite` | Read selections & copy/paste clip content |
-| `storage`, `unlimitedStorage` | Persist clips, history, presets and settings locally |
-| `tabs` | Query and update open Weavy tabs |
+| `*://app.weavy.ai/*` | Inject floating dock, capture selections, and paste on Weavy |
+| `clipboardRead`, `clipboardWrite` | Read selections and copy/paste clip payloads |
+| `storage`, `unlimitedStorage` | Persist clips, history, presets, and settings locally |
+| `tabs` | Query and sync open Weavy tabs |
 | `debugger` | Optional hardware-like `Ctrl+C` / `Ctrl+V` simulation |
 | `sidePanel` | Optional native Chrome side panel for Settings |
 
 ---
 
-## Development & verified checks
+## Development & Verified Checks (v2.7.1)
 
-Plain JavaScript, HTML and CSS — zero runtime dependencies. Node.js 22+ is recommended for test tooling.
+Plain JavaScript, HTML, and CSS — zero runtime dependencies. Node.js 22+ is recommended for test tooling.
 
 ```sh
 npm ci --ignore-scripts
 npm test
 ```
 
-### Verified checks (v2.7.0)
-
-- **Syntax & manifest CI check:** All root `*.js` files pass `node --check`; `manifest.json` (`2.7.0`) matches `package.json` (`2.7.0`).
-- **Regression suite (`tests/regression.cjs`):** 57/57 checks passing (appearance CSS vars, coalesced writes, race protection, `dblclick` slider reset + trailing `change` guard, unbounded numeric inputs, negative angles, `-0` normalization, CSS4 `rgb()`/`hsl()` parsing, offset blur restoration, pure `R=G=B` dark foreground `#161616`, presets, virtual range).
-- **DOM integration (`tests/dom-integration.cjs`):** 94/94 checks passing in LinkeDOM (navigation, 1,200-clip virtualization, segmented radios, `role="switch"`, color popover, snapshot pre-flight diff & promote-to-defaults, upgraded `Alt+K` palette filters/preview/pin/inspect/toggle, Clips Manager sort modes & group filter, Move Down, Clip Inspector JSON save, History modal `Tab` focus trap, zero JS errors).
-- **Node test suites (`node --test`):** 38/38 passing (`appearance`, `backup`, `help`, `preferences`, `storage`, including snapshot validation, CSS4 color parsing and `customDefaults` worker actions).
-- **Headless Chromium CDP stress test:** Verified live rendering of `options.html`, `help.html` and injected `content.js` dock at `1440×900`, `390×844` and `320×700` with zero console/page errors, zero horizontal overflow, pure `R=G=B` surfaces in dark & light themes, real mouse `dblclick` slider reset, viewport-clamped color popover at `320px`, `Alt+K` palette reflow, History `Tab` focus trap and scrollable `#wc-clips-row` dock overflow. *(Live Weavy canvas clipboard/debugger paste requires manual verification in an active signed-in Weavy tab.)*
+- **Syntax & manifest check:** All root `*.js` files pass `node --check`; `manifest.json` (`2.7.1`) matches `package.json` (`2.7.1`).
+- **Regression suite (`tests/regression.cjs`):** 63/63 checks passing (CSS vars, coalesced writes, race protection, `dblclick` slider reset guard, unbounded numeric inputs, negative angles, `-0` normalization, `aria-invalid` sync, CSS4 `rgb()`/`hsl()` parsing, `scroll-padding-top`, `forced-colors`, presets, virtual range).
+- **DOM integration (`tests/dom-integration.cjs`):** 98/98 checks passing in LinkeDOM (navigation, 1,200-clip virtualization, segmented radios, `role="switch"`, color popover LIFO `Escape`, snapshot pre-flight diff & promote-to-defaults, upgraded `Alt+K` palette filters/preview/pin/inspect, Clips Manager focus preservation & sort/group filters, Clip Inspector, History `Tab` focus trap, dock ARIA).
+- **Node test suites (`node --test`):** 39/39 passing (`appearance`, `backup`, `help`, `preferences`, `storage`, including MV3 SW `onStartup`, null/invalid message rejection, prototype-key sanitization, and snapshot validation).
+- **Live Headless Chromium 158 CDP audit:** Verified `options.html`, `help.html`, and injected `content.js` dock/Library/context menu/history modal at `1440×900`, `400×700`, `390×844`, `360×740`, `320×700`, `320×568`, and `200%` text scale (`640 px`) with zero console/page errors, zero horizontal overflow, zero WCAG 2.2 AA contrast or `>= 24×24` target-size failures in dark and light themes, zero obscured elements on `Shift+Tab` behind the sticky topbar, wheel-step protection on focused numeric inputs, and zero leaked DOM overlays across 20 open/close cycles. *(Live Weavy canvas DataTransfer/Debugger paste requires manual check in an active signed-in Weavy tab.)*
 
 See [DESIGN.md](DESIGN.md) for visual tokens and [CHANGELOG.md](CHANGELOG.md) for full release history.

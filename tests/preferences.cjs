@@ -74,3 +74,16 @@ test('parseSnapshot supports CSS4 color syntax and normalizes negative zero',()=
  const css4=w.c.WeavyDefaults.parseSnapshot(JSON.stringify({borderRadius:-0,accentColor:'rgb(10 20 30)',bgColor:'hsl(0 0% 12%)'}));
  assert.equal(Object.is(css4.values.borderRadius,0),true);assert.equal(css4.values.accentColor,'#0a141e');assert.equal(css4.values.bgColor,'#1f1f1f');
 });
+test('worker registers onStartup, rejects null messages and strips prototype keys in patchSettings',async()=>{
+ const store={settings:{settingsSchemaVersion:8,settingsOpenMode:'sidePanel'},clips:[]},calls={tabs:0,side:[],startup:0};let message;
+ const c=vm.createContext({console,setTimeout,clearTimeout,queueMicrotask,URL,crypto:require('node:crypto').webcrypto,navigator:{userAgent:'Linux'},fetch:async()=>({ok:true,json:async()=>clone(seed)}),chrome:{storage:{local:{async get(){return clone(store)},async set(values){Object.assign(store,clone(values));}},onChanged:{addListener(){}}},runtime:{id:'test',getURL:p=>p,openOptionsPage:async()=>{calls.tabs++},onMessage:{addListener(fn){message=fn}},onInstalled:{addListener(){}},onStartup:{addListener(){calls.startup++}}},action:{onClicked:{addListener(){}}},sidePanel:{setPanelBehavior:async()=>{},open:async v=>{calls.side.push(v)}},tabs:{query:async()=>[]}}});
+ c.importScripts=f=>vm.runInContext(read(f),c);vm.runInContext(read('background.js'),c);
+ assert.equal(calls.startup,1);
+ assert.equal(message(null,{id:'test'},()=>{}),false);
+ assert.equal(message({action:'patchSettings'},{id:'other'},()=>{}),false);
+ await new Promise(r=>message(JSON.parse('{"action":"patchSettings","patch":{"borderRadius":14,"__proto__":{"polluted":true}}}'),{id:'test'},r));
+ assert.equal(store.settings.borderRadius,14);assert.equal({}.polluted,undefined);
+ // Cold wake before ensureDefaults finishes still resolves openOptions mode cleanly
+ await new Promise(r=>message({action:'openOptions'},{id:'test',tab:{id:4,windowId:9}},r));
+ assert.equal(calls.side[0].windowId,9);
+});

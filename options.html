@@ -10,13 +10,13 @@
   <link rel="stylesheet" href="ui.css">
 </head>
 <body>
-  <div class="container">
+  <main class="container">
     <div class="settings-topbar">
       <header class="compact-header">
         <span class="product-label">Weavy Clips <span data-version=""></span></span>
         <div class="header-actions">
           <a class="help-link" href="help.html" target="_blank" rel="noopener">Help</a>
-          <button type="button" aria-label="Search clips (Alt+K)" id="quick-find-btn" class="btn-ghost" title="Search clips (Alt+K)">Search clips <kbd>Alt K</kbd></button>
+          <button type="button" aria-label="Search clips (Alt+K)" aria-keyshortcuts="Alt+K" id="quick-find-btn" class="btn-ghost" title="Search clips (Alt+K)">Search clips <kbd>Alt K</kbd></button>
         </div>
         <div class="save-status">
           <span id="settings-save-status" data-state="saved" role="status" aria-live="polite">All changes saved</span>
@@ -81,7 +81,7 @@
         </div>
       </div>
       <p class="section-help">Dock and button styling. Changes apply to open Weavy tabs automatically. Double-click any slider to reset.</p>
-      <div class="preview-stage" aria-label="Live dock preview on the settings page background">
+      <div class="preview-stage" role="region" aria-label="Live dock preview on the settings page background">
         <span class="preview-note">Your dock · updates instantly</span>
         <span class="preview-caption">LIVE PREVIEW</span>
         <div id="dock-preview-box" class="dock-preview-box">
@@ -146,7 +146,7 @@
               </div>
               <div class="range-row">
                 <input type="range" id="border-radius" min="0" max="24" step="1" title="Double-click slider to reset to default">
-                <div class="number-unit compact-unit"><input type="number" id="border-radius-num" min="0" step="1" aria-label="Corner radius in px"><span>px</span></div>
+                <div class="number-unit compact-unit"><input type="number" inputmode="decimal" id="border-radius-num" min="0" step="1" aria-label="Corner radius in px"><span aria-hidden="true">px</span></div>
                 <button type="button" class="field-reset-btn" data-reset-key="borderRadius" aria-label="Reset Corner radius" title="Reset Corner radius">↺</button>
               </div>
             </div>
@@ -180,7 +180,7 @@
               </div>
               <div class="range-row">
                 <input type="range" id="dock-opacity" min="0" max="100" step="1" title="Double-click slider to reset to default">
-                <div class="number-unit compact-unit"><input type="number" id="dock-opacity-num" min="0" max="100" step="1" aria-label="Background opacity in percent"><span>%</span></div>
+                <div class="number-unit compact-unit"><input type="number" inputmode="decimal" id="dock-opacity-num" min="0" max="100" step="1" aria-label="Background opacity in percent"><span aria-hidden="true">%</span></div>
                 <button type="button" class="field-reset-btn" data-reset-key="dockOpacity" aria-label="Reset Background opacity" title="Reset Background opacity">↺</button>
               </div>
             </div>
@@ -191,7 +191,7 @@
               </div>
               <div class="range-row">
                 <input type="range" id="dock-blur" min="0" max="24" step="1" title="Double-click slider to reset to default">
-                <div class="number-unit compact-unit"><input type="number" id="dock-blur-num" min="0" step="1" aria-label="Backdrop blur in px"><span>px</span></div>
+                <div class="number-unit compact-unit"><input type="number" inputmode="decimal" id="dock-blur-num" min="0" step="1" aria-label="Backdrop blur in px"><span aria-hidden="true">px</span></div>
                 <button type="button" class="field-reset-btn" data-reset-key="dockBlur" aria-label="Reset Backdrop blur" title="Reset Backdrop blur">↺</button>
               </div>
             </div>
@@ -208,7 +208,7 @@
               </div>
               <div class="range-row">
                 <input type="range" id="dock-shadow" min="0" max="48" step="1" title="Double-click slider to reset to default">
-                <div class="number-unit compact-unit"><input type="number" id="dock-shadow-num" min="0" max="100" step="1" aria-label="Shadow strength in percent"><span>%</span></div>
+                <div class="number-unit compact-unit"><input type="number" inputmode="decimal" id="dock-shadow-num" min="0" max="100" step="1" aria-label="Shadow strength in percent"><span aria-hidden="true">%</span></div>
                 <button type="button" class="field-reset-btn" data-reset-key="dockShadow" aria-label="Reset Shadow strength" title="Reset Shadow strength">↺</button>
               </div>
             </div>
@@ -219,7 +219,7 @@
               </div>
               <div class="range-row">
                 <input type="range" id="dock-shadow-softness" min="0" max="80" step="1" title="Double-click slider to reset to default">
-                <div class="number-unit compact-unit"><input type="number" id="dock-shadow-softness-num" min="0" step="1" aria-label="Shadow softness in px"><span>px</span></div>
+                <div class="number-unit compact-unit"><input type="number" inputmode="decimal" id="dock-shadow-softness-num" min="0" step="1" aria-label="Shadow softness in px"><span aria-hidden="true">px</span></div>
                 <button type="button" class="field-reset-btn" data-reset-key="dockShadowSoftness" aria-label="Reset Shadow softness" title="Reset Shadow softness">↺</button>
               </div>
             </div>
@@ -232,7 +232,7 @@
               </div>
               <div class="range-row">
                 <input type="range" id="dock-shadow-direction" min="0" max="360" step="1" title="Double-click slider to reset to default">
-                <div class="number-unit compact-unit"><input type="number" id="dock-shadow-direction-num" step="1" aria-label="Shadow direction in degrees"><span>°</span></div>
+                <div class="number-unit compact-unit"><input type="number" inputmode="decimal" id="dock-shadow-direction-num" step="1" aria-label="Shadow direction in degrees"><span aria-hidden="true">°</span></div>
                 <button type="button" class="field-reset-btn" data-reset-key="dockShadowDirection" aria-label="Reset Shadow direction" title="Reset Shadow direction">↺</button>
               </div>
               <small>0° right · 90° down · 180° left · 270° up</small>
@@ -244,7 +244,7 @@
               </div>
               <div class="range-row">
                 <input type="range" id="dock-shadow-distance" min="0" max="40" step="0.25" title="Double-click slider to reset to default">
-                <div class="number-unit compact-unit"><input type="number" id="dock-shadow-distance-num" min="0" step="0.25" aria-label="Shadow distance in px"><span>px</span></div>
+                <div class="number-unit compact-unit"><input type="number" inputmode="decimal" id="dock-shadow-distance-num" min="0" step="0.25" aria-label="Shadow distance in px"><span aria-hidden="true">px</span></div>
                 <button type="button" class="field-reset-btn" data-reset-key="dockShadowDistance" aria-label="Reset Shadow distance" title="Reset Shadow distance">↺</button>
               </div>
             </div>
@@ -261,7 +261,7 @@
               </div>
               <div class="range-row">
                 <input type="range" id="dock-border-width" min="0" max="6" step="0.5" title="Double-click slider to reset to default">
-                <div class="number-unit compact-unit"><input type="number" id="dock-border-width-num" min="0" step="0.5" aria-label="Outline thickness in px"><span>px</span></div>
+                <div class="number-unit compact-unit"><input type="number" inputmode="decimal" id="dock-border-width-num" min="0" step="0.5" aria-label="Outline thickness in px"><span aria-hidden="true">px</span></div>
                 <button type="button" class="field-reset-btn" data-reset-key="dockBorderWidth" aria-label="Reset Outline thickness" title="Reset Outline thickness">↺</button>
               </div>
             </div>
@@ -281,7 +281,7 @@
               </div>
               <div class="range-row">
                 <input type="range" id="dock-border-opacity" min="0" max="100" step="1" title="Double-click slider to reset to default">
-                <div class="number-unit compact-unit"><input type="number" id="dock-border-opacity-num" min="0" max="100" step="1" aria-label="Outline opacity in percent"><span>%</span></div>
+                <div class="number-unit compact-unit"><input type="number" inputmode="decimal" id="dock-border-opacity-num" min="0" max="100" step="1" aria-label="Outline opacity in percent"><span aria-hidden="true">%</span></div>
                 <button type="button" class="field-reset-btn" data-reset-key="dockBorderOpacity" aria-label="Reset Outline opacity" title="Reset Outline opacity">↺</button>
               </div>
             </div>
@@ -331,7 +331,7 @@
           </div>
           <div class="range-row">
             <input type="range" id="settings-pattern-spacing" min="8" max="64" step="1" title="Double-click slider to reset to default">
-            <div class="number-unit compact-unit"><input type="number" id="settings-pattern-spacing-num" min="8" step="1" aria-label="Pattern spacing in px"><span>px</span></div>
+            <div class="number-unit compact-unit"><input type="number" inputmode="decimal" id="settings-pattern-spacing-num" min="8" step="1" aria-label="Pattern spacing in px"><span aria-hidden="true">px</span></div>
             <button type="button" class="field-reset-btn" data-reset-key="settingsPatternSpacing" aria-label="Reset Pattern spacing" title="Reset Pattern spacing">↺</button>
           </div>
           <small>Smaller spacing = more dots.</small>
@@ -343,7 +343,7 @@
           </div>
           <div class="range-row">
             <input type="range" id="settings-pattern-opacity" min="0" max="30" step="1" title="Double-click slider to reset to default">
-            <div class="number-unit compact-unit"><input type="number" id="settings-pattern-opacity-num" min="0" max="100" step="1" aria-label="Pattern contrast in percent"><span>%</span></div>
+            <div class="number-unit compact-unit"><input type="number" inputmode="decimal" id="settings-pattern-opacity-num" min="0" max="100" step="1" aria-label="Pattern contrast in percent"><span aria-hidden="true">%</span></div>
             <button type="button" class="field-reset-btn" data-reset-key="settingsPatternOpacity" aria-label="Reset Pattern contrast" title="Reset Pattern contrast">↺</button>
           </div>
         </div>
@@ -361,7 +361,7 @@
       <p class="section-help">Click a name or icon to edit. Use 🔍 to inspect or edit content, ↑/↓ or drag to reorder, and pin clips to show them on the dock.</p>
       <div class="clips-toolbar">
         <div class="clips-filter-cluster">
-          <div id="clip-filters" class="clip-filters" aria-label="Filter clips">
+          <div id="clip-filters" class="clip-filters" role="group" aria-label="Filter clips">
             <button type="button" data-filter="all" aria-pressed="true">All</button>
             <button type="button" data-filter="pinned" aria-pressed="false">Pinned</button>
             <button type="button" data-filter="image" aria-pressed="false">Images</button>
@@ -430,7 +430,7 @@
                   <label class="seg-option"><input type="radio" name="default-dock-h-anchor" value="right"><span>Right</span></label>
                 </div>
               </div>
-              <label class="field"><span>Horizontal offset</span><div class="number-unit"><input id="default-dock-x" type="number" step="1"><span>px</span></div></label>
+              <label class="field"><span>Horizontal offset</span><div class="number-unit"><input id="default-dock-x" type="number" inputmode="decimal" step="1"><span aria-hidden="true">px</span></div></label>
               <div class="field">
                 <span id="default-dock-v-anchor-label">Vertical anchor</span>
                 <div id="default-dock-v-anchor" class="segmented" role="radiogroup" aria-labelledby="default-dock-v-anchor-label">
@@ -439,7 +439,7 @@
                   <label class="seg-option"><input type="radio" name="default-dock-v-anchor" value="bottom" checked><span>Bottom</span></label>
                 </div>
               </div>
-              <label class="field"><span>Vertical offset</span><div class="number-unit"><input id="default-dock-y" type="number" step="1"><span>px</span></div></label>
+              <label class="field"><span>Vertical offset</span><div class="number-unit"><input id="default-dock-y" type="number" inputmode="decimal" step="1"><span aria-hidden="true">px</span></div></label>
             </div>
             <small>For edge anchors, positive values are insets. With Center, +X moves right and +Y moves down.</small>
             <div class="nudge-row">
@@ -491,7 +491,7 @@
           </div>
           <div class="range-row">
             <input type="range" id="dock-max-width" min="240" max="1800" step="10" title="Double-click slider to reset to default">
-            <div class="number-unit compact-unit"><input id="dock-max-width-num" type="number" min="240" step="10" aria-label="Maximum dock width in px"><span>px</span></div>
+            <div class="number-unit compact-unit"><input id="dock-max-width-num" type="number" inputmode="decimal" min="240" step="10" aria-label="Maximum dock width in px"><span aria-hidden="true">px</span></div>
             <button type="button" class="field-reset-btn" data-reset-key="dockMaxWidth" aria-label="Reset Maximum dock width" title="Reset Maximum dock width">↺</button>
           </div>
         </div>
@@ -508,7 +508,7 @@
 
     <section id="site-settings-section">
       <h2>Site Settings</h2>
-      <div class="radio-group">
+      <div class="radio-group" role="radiogroup" aria-label="Site mode">
         <label class="radio-label"><input type="radio" name="site-mode" value="weavy_only"><span class="radio-custom"></span><span><strong>Weavy only</strong><small>Recommended.</small></span></label>
         <label class="radio-label"><input type="radio" name="site-mode" value="all_sites" disabled><span class="radio-custom"></span><span><strong>All websites</strong><small>Requires a broader host permission and is not enabled by this build.</small></span></label>
       </div>
@@ -520,8 +520,8 @@
         <label class="toggle-label"><input type="checkbox" role="switch" id="capture-selection-before-save"><span class="toggle-slider"></span><span>Copy current Weavy selection before dock Save / Library Update<small>Enabled by default.</small></span></label>
       </div>
       <div id="capture-method-setting" class="nested-block control-group">
-        <div class="setting-subtitle">Current Save Method</div>
-        <div class="radio-group">
+        <div class="setting-subtitle" id="capture-method-label">Current Save Method</div>
+        <div class="radio-group" role="radiogroup" aria-labelledby="capture-method-label">
           <label class="radio-label"><input type="radio" name="capture-selection-method" value="synthetic_ctrlc"><span class="radio-custom"></span><span><strong>Synthetic Ctrl+C · default</strong><small>No debugger banner. Best current result in Weavy.</small></span></label>
           <label class="radio-label"><input type="radio" name="capture-selection-method" value="smart"><span class="radio-custom"></span><span><strong>Smart fallback</strong><small>Tries Synthetic, then DOM Copy. Debugger is only used if explicitly enabled below.</small></span></label>
           <label class="radio-label"><input type="radio" name="capture-selection-method" value="execcommand_copy"><span class="radio-custom"></span><span><strong>DOM Copy Command</strong><small>No debugger banner. Experimental for canvas selections.</small></span></label>
@@ -534,8 +534,8 @@
       </div>
 
       <div class="divider"></div>
-      <div class="setting-subtitle">Paste Method</div>
-      <div class="radio-group">
+      <div class="setting-subtitle" id="paste-method-label">Paste Method</div>
+      <div class="radio-group" role="radiogroup" aria-labelledby="paste-method-label">
         <label class="radio-label"><input type="radio" name="paste-method" value="datatransfer"><span class="radio-custom"></span><span><strong>DataTransfer + Paste Event · default</strong><small>Does not overwrite the system clipboard for normal text/JSON/image pastes.</small></span></label>
         <label class="radio-label"><input type="radio" name="paste-method" value="debugger_ctrlv"><span class="radio-custom"></span><span><strong>Debugger Ctrl+V</strong><small>Hardware-level paste simulation. Chrome shows the debugging indicator.</small></span></label>
         <label class="radio-label"><input type="radio" name="paste-method" value="copy_only"><span class="radio-custom"></span><span><strong>Copy only</strong><small>Loads the clip into the system clipboard. Paste manually.</small></span></label>
@@ -554,7 +554,7 @@
     </section>
 
     <footer>Weavy Clips <span data-version=""></span> · Made by Nasaat</footer>
-  </div>
+  </main>
   <script src="appearance.js"></script>
   <script src="factory.js"></script>
   <script src="clips.js"></script>

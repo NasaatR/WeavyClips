@@ -233,5 +233,16 @@ let passed=0;function check(test,label){assert.ok(test,label);passed++;console.l
  const tabHist=new options.window.Event('keydown',{bubbles:true});Object.defineProperty(tabHist,'key',{value:'Tab'});d.dispatchEvent(tabHist);
  check(d.activeElement===closeHistBtn,'History modal Tab wraps focus from last back to first button');
  d.dispatchEvent(escAccent);check(!d.getElementById('clip-history-overlay'),'Escape closes History modal');
+ // Wave 3: Keyboard focus preservation across VirtualList updates, Color Popover LIFO Escape & dock ARIA.
+ const pinBtn=d.querySelector('#clips-list [data-action="pin"]');const pinClipId=pinBtn.dataset.id;pinBtn.focus();pinBtn.click();
+ check(d.activeElement?.dataset?.id===pinClipId&&d.activeElement?.dataset?.action==='pin','Clips Manager pin preserves keyboard focus on matching button');
+ d.querySelector('[data-color-trigger="accentColor"]').click();
+ const popValInput=d.querySelector('#wc-color-popover .color-popover-input');
+ popValInput.value='not-color';popValInput.dispatchEvent(new options.window.Event('input'));
+ const escPopInput=new options.window.Event('keydown',{bubbles:true});Object.defineProperty(escPopInput,'key',{value:'Escape'});
+ popValInput.dispatchEvent(escPopInput);
+ check(!!d.getElementById('wc-color-popover')&&!popValInput.classList.contains('invalid')&&!popValInput.hasAttribute('aria-invalid'),'Escape on invalid color popover draft reverts draft without closing popover');
+ d.dispatchEvent(escAccent);check(!d.getElementById('wc-color-popover'),'second Escape closes color popover');
+ check(dock.getAttribute('role')==='toolbar'&&dock.querySelector('.wc-clip-btn')?.hasAttribute('aria-label'),'dock exposes toolbar role and explicit clip aria-labels');
  check(errors.length===0,'no JS errors: '+errors.join('; '));console.log(`${passed} DOM integration checks passed; no layout or real Chrome API simulation claim.`);
 })().catch(error=>{console.error(error);process.exitCode=1});

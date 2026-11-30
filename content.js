@@ -142,8 +142,11 @@ window.addEventListener('pagehide',()=>{
   if(clampDockFrame){cancelAnimationFrame(clampDockFrame);clampDockFrame=0;}
   if(state.rafId){cancelAnimationFrame(state.rafId);state.rafId=null;}
   if(state.isDragging){state.isDragging=false;document.removeEventListener('mousemove',onDragMove);document.removeEventListener('mouseup',onDragEnd);}
+  window.removeEventListener('resize',scheduleClampDock);
+  document.removeEventListener('keydown',onGlobalKeydown);
   const toast=document.getElementById('wc-toast');
   if(toast?._timer)clearTimeout(toast._timer);
+  hideTooltip();
   hideContextMenu();
   closeLibraryModal();
   closeClipHistory();
@@ -597,18 +600,23 @@ function getDefaultDockCss(settings = state.settings) {
   return css;
 }
 
-function resetDockPosition() {
+function applyDefaultDockView(toastMessage = '↺ Dock moved to configured default') {
   const css = getDefaultDockCss();
   state.settings.dockLeft = css.left;
   state.settings.dockRight = css.right;
   state.settings.dockTop = css.top;
   state.settings.dockBottom = css.bottom;
-  saveSettings();
+  storedPosition = Object.fromEntries(POSITION_KEYS.map(k => [k, state.settings[k]]));
   positionDock();
+  if (toastMessage) showToast(toastMessage);
+}
+
+function resetDockPosition() {
+  applyDefaultDockView();
+  saveSettings();
   // If per-path positions are enabled, overwrite the stored position for this
   // path as well so the reset survives reloads and tab activation.
   saveProjectDockPosition();
-  showToast('↺ Dock moved to configured default');
 }
 
 let dockSignature='';
@@ -618,16 +626,17 @@ function renderDock() {
   const signature=JSON.stringify(pinnedClips.map(c=>[c.id,c.name,c.icon,c.locked,c.group]));
   if(dock&&signature===dockSignature)return;
   dockSignature=signature;
+  hideTooltip();
   const previousPositions=WeavyUI.positions(dock,'.wc-clip-btn');
-  if(!dock){dock=document.createElement('div');dock.id='wc-dock';document.body.appendChild(dock);}
+  if(!dock){dock=document.createElement('div');dock.id='wc-dock';dock.setAttribute('role','toolbar');dock.setAttribute('aria-label','Weavy Clips');document.body.appendChild(dock);}
   let lastGroup=null;
   const clipHtml=pinnedClips.map(clip=>{
     const group=clip.group||'';let divider='';
-    if(lastGroup!==null && group!==lastGroup) divider=`<span class="wc-group-divider" title="${escapeHtml(group||'Ungrouped')}"></span>`;
+    if(lastGroup!==null && group!==lastGroup) divider=`<span class="wc-group-divider" aria-hidden="true" title="${escapeHtml(group||'Ungrouped')}"></span>`;
     lastGroup=group;
-    return `${divider}<button class="wc-clip-btn ${clip.locked?'wc-locked':''}" draggable="true" data-clip-id="${escapeHtml(clip.id)}" title="${escapeHtml(clip.name)}${group?` · ${escapeHtml(group)}`:''}"><span class="wc-glyph">${escapeHtml(clip.icon||'📦')}</span></button>`;
+    return `${divider}<button type="button" class="wc-clip-btn ${clip.locked?'wc-locked':''}" draggable="true" data-clip-id="${escapeHtml(clip.id)}" aria-label="${escapeHtml(clip.name)}${clip.locked?' (locked)':''}" title="${escapeHtml(clip.name)}${group?` · ${escapeHtml(group)}`:''}"><span class="wc-glyph" aria-hidden="true">${escapeHtml(clip.icon||'📦')}</span></button>`;
   }).join('');
-  dock.innerHTML=`<div id="wc-drag-handle">⠿</div><button id="wc-save-btn" data-wc-role="save" title="Save clipboard" aria-label="Save clipboard"><span class="wc-glyph">💾</span></button><button id="wc-settings-btn" title="Settings" aria-label="Settings"><span class="wc-glyph">⚙️</span></button><button id="wc-library-btn" title="Library" aria-label="Library">${WeavyAppearance.icons.library}</button><div id="wc-clips-row">${clipHtml}</div>`;
+  dock.innerHTML=`<div id="wc-drag-handle" aria-hidden="true">⠿</div><button type="button" id="wc-save-btn" data-wc-role="save" title="Save clipboard" aria-label="Save clipboard"><span class="wc-glyph" aria-hidden="true">💾</span></button><button type="button" id="wc-settings-btn" title="Settings" aria-label="Settings"><span class="wc-glyph" aria-hidden="true">⚙️</span></button><button type="button" id="wc-library-btn" title="Library" aria-label="Library">${WeavyAppearance.icons.library}</button><div id="wc-clips-row" role="group" aria-label="Pinned clips">${clipHtml}</div>`;
   applyStyles(dock);WeavyAppearance.centerGlyphs(dock);positionDock(dock);attachDockListeners(dock);
   WeavyUI.animatePositions(dock,previousPositions,'.wc-clip-btn');
 }
@@ -1018,12 +1027,20 @@ function openLibraryModal(focusClipId = null) {
   const list=new WeavyUI.VirtualList(root,{rowHeight:()=>root.clientWidth<340?92:64,render:renderRow,bind:bindRows});
   panel._virtualList=list;
   const renderList=()=>{
+    const active = root.contains(document.activeElement) ? document.activeElement : null;
+    const focusClip = active?.dataset?.clipId || active?.closest?.('[data-clip-id]')?.dataset?.clipId;
+    const focusAction = active?.dataset?.action || (active?.classList?.contains('wc-lib-name') ? 'name' : active?.classList?.contains('wc-lib-icon-btn') ? 'icon' : null);
     const before=WeavyUI.positions(root,'.wc-lib-item');
     const query=state.librarySearch.trim().toLowerCase(),ordered=getOrderedClips();
     const filtered=WeavyUI.searchClips(ordered,query);
     panel.querySelector('#wc-library-count').textContent=`🗂 Library (${filtered.length}/${ordered.length})`;
     list.set(filtered);WeavyUI.animatePositions(root,before,'.wc-lib-item');
     if(focusClipId){const index=filtered.findIndex(c=>c.id===focusClipId);if(index>=0)list.scrollToIndex(index);focusClipId=null;}
+    if (focusClip && focusAction && !root.contains(document.activeElement)) {
+      const targetRow = [...root.querySelectorAll('.wc-lib-item')].find(r => r.dataset.clipId === focusClip);
+      const selector = focusAction === 'name' ? '.wc-lib-name' : focusAction === 'icon' ? '.wc-lib-icon-btn' : `[data-action="${focusAction}"]`;
+      targetRow?.querySelector(selector)?.focus?.({ preventScroll: true });
+    }
   };
   panel._refresh=focus=>{focusClipId=focus;renderList()};
   panel.querySelector('#wc-library-import').onclick=event=>{event.stopPropagation();WeavyBackup.chooseFile({before:()=>clipStore.flush(),report:showToast});};
@@ -1039,7 +1056,7 @@ function openLibraryModal(focusClipId = null) {
     }
   };
   const onKeydown = ev => {
-    if (ev.key === 'Escape' && !document.getElementById('wc-icon-picker') && !state.historyModal && !ev.target.matches?.('.wc-lib-rename')) {
+    if (ev.key === 'Escape' && !document.getElementById('wc-icon-picker') && !state.historyModal && !document.getElementById('wc-command-palette') && !ev.target.matches?.('.wc-lib-rename')) {
       ev.preventDefault();
       closeLibraryModal();
       document.getElementById('wc-library-btn')?.focus?.({ preventScroll: true });
@@ -1047,41 +1064,43 @@ function openLibraryModal(focusClipId = null) {
   };
   panel._outside = outside;
   panel._onKeydown = onKeydown;
+  document.addEventListener('keydown', onKeydown, false);
   panel._outsideTimer = setTimeout(() => {
-    if (panel.isConnected) {
-      document.addEventListener('click', outside, false);
-      document.addEventListener('keydown', onKeydown, false);
-    }
+    if (panel.isConnected) document.addEventListener('click', outside, false);
   }, 0);
 }
 
-function closeLibraryIconPicker() {
+function closeLibraryIconPicker(returnFocus = false) {
   const picker = document.getElementById('wc-icon-picker');
   if (!picker) return;
+  const anchor = picker._anchor;
   clearTimeout(picker._outsideTimer);
   if (picker._outside) document.removeEventListener('click', picker._outside);
   if (picker._onKeydown) document.removeEventListener('keydown', picker._onKeydown);
   picker.remove();
+  if (returnFocus) anchor?.focus?.({ preventScroll: true });
 }
 
 function openLibraryIconPicker(clipId, anchor, refresh) {
-  closeLibraryIconPicker();
+  closeLibraryIconPicker(false);
   const clip=state.clips.find(c=>c.id===clipId); if(!clip)return;
   const picker=document.createElement('div');picker.id='wc-icon-picker';picker.setAttribute('role','dialog');picker.setAttribute('aria-label','Choose clip icon');
+  picker._anchor = anchor;
   picker.innerHTML=`<div class="wc-icon-grid">${PRESET_ICONS.map(icon=>`<button type="button" class="wc-icon-option" data-icon="${escapeHtml(icon)}" aria-label="Use icon ${escapeHtml(icon)}">${escapeHtml(icon)}</button>`).join('')}</div><input id="wc-custom-icon" class="wc-icon-input" maxlength="8" aria-label="Custom icon" placeholder="Emoji or short text">`;
   document.body.appendChild(picker);const r=anchor.getBoundingClientRect(),pr=picker.getBoundingClientRect();picker.style.left=Math.min(Math.max(8,r.left),window.innerWidth-pr.width-8)+'px';picker.style.top=(r.bottom+pr.height+8<=window.innerHeight?r.bottom+8:Math.max(8,r.top-pr.height-8))+'px';
-  picker.querySelectorAll('[data-icon]').forEach(b=>b.addEventListener('click',()=>{clip.icon=b.dataset.icon;saveClips(true);renderDock();closeLibraryIconPicker();refresh();}));
+  picker.querySelectorAll('[data-icon]').forEach(b=>b.addEventListener('click',()=>{clip.icon=b.dataset.icon;saveClips(true);renderDock();closeLibraryIconPicker(true);refresh();}));
   const ci=picker.querySelector('#wc-custom-icon');ci.focus();
-  ci.addEventListener('keydown',e=>{if(e.key==='Enter'&&ci.value.trim()){clip.icon=ci.value.trim();saveClips(true);renderDock();closeLibraryIconPicker();refresh();}else if(e.key==='Escape'){e.preventDefault();e.stopPropagation();closeLibraryIconPicker();}});
-  const outside = ev => { if (!picker.contains(ev.target)) closeLibraryIconPicker(); };
-  const onKeydown = ev => { if (ev.key === 'Escape') closeLibraryIconPicker(); };
+  ci.addEventListener('keydown',e=>{if(e.key==='Enter'&&ci.value.trim()){clip.icon=ci.value.trim();saveClips(true);renderDock();closeLibraryIconPicker(true);refresh();}else if(e.key==='Escape'){e.preventDefault();e.stopPropagation();closeLibraryIconPicker(true);}});
+  const outside = ev => { if (!picker.contains(ev.target)) closeLibraryIconPicker(false); };
+  const onKeydown = ev => {
+    if (ev.key === 'Escape') { ev.preventDefault(); closeLibraryIconPicker(true); }
+    else WeavyUI.trapModalFocus?.(picker, ev);
+  };
   picker._outside = outside;
   picker._onKeydown = onKeydown;
+  document.addEventListener('keydown', onKeydown);
   picker._outsideTimer = setTimeout(() => {
-    if (picker.isConnected) {
-      document.addEventListener('click', outside);
-      document.addEventListener('keydown', onKeydown);
-    }
+    if (picker.isConnected) document.addEventListener('click', outside);
   }, 0);
 }
 
@@ -1277,7 +1296,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return true;
   }
   if (msg.action === 'applyDefaultDock') {
-    resetDockPosition();
+    applyDefaultDockView();
     sendResponse({ success: true });
     return true;
   }
@@ -1310,7 +1329,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 window.addEventListener('resize', scheduleClampDock, { passive: true });
 
 
-document.addEventListener('keydown', (event) => {
+function onGlobalKeydown(event) {
   if (event.altKey && !event.ctrlKey && !event.metaKey && event.code === 'KeyK') {
     event.preventDefault();event.stopPropagation();
     const existing=document.getElementById('wc-command-palette');
@@ -1326,13 +1345,15 @@ document.addEventListener('keydown', (event) => {
   if (!state.settings.quickPasteEnabled || !event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
   const target = event.target;
   if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
-  const n = Number(event.key);
+  const codeMatch = /^Digit([1-9])$/.exec(event.code || '');
+  const n = codeMatch ? Number(codeMatch[1]) : Number(event.key);
   if (!Number.isInteger(n) || n < 1 || n > 9) return;
   const clip = getOrderedClips(state.clips.filter(c => c.pinned))[n - 1];
   if (!clip) return;
   event.preventDefault();
   pasteClip(clip);
-});
+}
+document.addEventListener('keydown', onGlobalKeydown);
 if (document.readyState === 'loading') {
   document.addEventListener('DOMContentLoaded', init);
 } else {

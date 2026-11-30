@@ -195,10 +195,13 @@ function patchSettings(patch) {
     if (!patch || typeof patch !== 'object' || Array.isArray(patch)) {
       throw new Error('Invalid settings patch');
     }
+    const safePatch = Object.fromEntries(
+      Object.entries(patch).filter(([k]) => k !== '__proto__' && k !== 'constructor' && k !== 'prototype')
+    );
     const stored = await chrome.storage.local.get('settings');
     const revision = (Number(stored.settings?._revision) || 0) + 1;
-    await chrome.storage.local.set({settings:{...(stored.settings || {}), ...patch, _revision:revision}});
-    if(Object.hasOwn(patch,'settingsOpenMode'))await configureOptions(patch.settingsOpenMode);
+    await chrome.storage.local.set({settings:{...(stored.settings || {}), ...safePatch, _revision:revision}});
+    if(Object.hasOwn(safePatch,'settingsOpenMode'))await configureOptions(safePatch.settingsOpenMode);
     return revision;
   });
   storageWriteQueue = write.catch(() => {});
@@ -235,7 +238,7 @@ function mutatePreset(message) {
   return write;
 }
 
-let settingsOpenMode='tab',defaultsReady=null;
+let settingsOpenMode='tab',defaultsReady=null,defaultsLoaded=false;
 async function configureOptions(mode){
   settingsOpenMode=mode==='sidePanel'?'sidePanel':'tab';
   if(chrome.sidePanel?.setPanelBehavior){
@@ -257,6 +260,7 @@ function ensureDefaults(){
     if(!stored.factorySeedVersion)values.factorySeedVersion=1;
     if(Object.keys(values).length)await chrome.storage.local.set(values);
     await configureOptions((values.settings||stored.settings||{}).settingsOpenMode);
+    defaultsLoaded=true;
   });
   storageWriteQueue=write.catch(()=>{});
   defaultsReady=write.catch(error=>{defaultsReady=null;throw error});return defaultsReady;
@@ -291,20 +295,21 @@ function importBackup(data){
 }
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
-  if (msg.action === 'patchClips' && sender.id === chrome.runtime.id) {
+  if (!msg || typeof msg !== 'object' || sender?.id !== chrome.runtime.id) return false;
+  if (msg.action === 'patchClips') {
     patchClips(msg.operations).then(revision=>sendResponse({success:true,revision})).catch(error=>sendResponse({success:false,error:error.message}));
     return true;
   }
-  if (msg.action === 'presetMutation' && sender.id === chrome.runtime.id) {
+  if (msg.action === 'presetMutation') {
     mutatePreset(msg).then(result=>sendResponse({success:true,...result})).catch(error=>sendResponse({success:false,error:error.message}));
     return true;
   }
-  if (msg.action === 'patchSettings' && sender.id === chrome.runtime.id) {
+  if (msg.action === 'patchSettings') {
     patchSettings(msg.patch || {}).then(revision => sendResponse({success:true,revision}))
       .catch(error => sendResponse({success:false,error:error.message}));
     return true;
   }
-  if (msg.action === 'setCustomDefaults' && sender.id === chrome.runtime.id) {
+  if (msg.action === 'setCustomDefaults') {
     const write = storageWriteQueue.then(async () => {
       const parsed = WeavyDefaults.parseSnapshot({ values: msg.values || {} });
       const stored = await chrome.storage.local.get('customDefaults');
@@ -317,7 +322,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       .catch(error => sendResponse({ success: false, error: error.message }));
     return true;
   }
-  if (msg.action === 'clearCustomDefaults' && sender.id === chrome.runtime.id) {
+  if (msg.action === 'clearCustomDefaults') {
     const write = storageWriteQueue.then(async () => {
       if (typeof chrome.storage.local.remove === 'function') await chrome.storage.local.remove('customDefaults');
       else await chrome.storage.local.set({ customDefaults: null });
@@ -328,30 +333,52 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return true;
   }
 
-  if (msg.action === 'initializeDefaults' && sender.id === chrome.runtime.id) {
+  if (msg.action === 'initializeDefaults') {
     ensureDefaults().then(()=>sendResponse({success:true})).catch(error=>sendResponse({success:false,error:error.message}));return true;
   }
-  if ((msg.action === 'importBackup'||msg.action === 'applyFactoryDefaults') && sender.id === chrome.runtime.id) {
+  if (msg.action === 'importBackup' || msg.action === 'applyFactoryDefaults') {
     importBackup(msg.action==='applyFactoryDefaults'?null:msg.data).then(result=>sendResponse({success:true,...result})).catch(error=>sendResponse({success:false,error:error.message}));return true;
   }
-  if (msg.action === 'openOptions' && sender.id === chrome.runtime.id) {
-    const mode=msg.mode==='sidePanel'?'sidePanel':msg.mode==='tab'?'tab':settingsOpenMode;
-    if(mode==='sidePanel'){
-      if(sender.tab?.windowId==null){sendResponse({success:false,error:'Open from a Weavy tab'});return true;}
-      // Keep sidePanel.open directly in the user-gesture message handler.
-      chrome.sidePanel.open({windowId:sender.tab.windowId}).then(()=>sendResponse({success:true})).catch(error=>sendResponse({success:false,error:error.message}));
-    }else chrome.runtime.openOptionsPage().then(()=>sendResponse({success:true})).catch(error=>sendResponse({success:false,error:error.message}));
+  if (msg.action === 'openOptions') {
+    const openByMode = mode => {
+      if (mode === 'sidePanel') {
+        if (sender.tab?.windowId == null) { sendResponse({ success: false, error: 'Open from a Weavy tab' }); return; }
+        // Keep sidePanel.open directly in the user-gesture message handler.
+        chrome.sidePanel.open({ windowId: sender.tab.windowId })
+          .then(() => sendResponse({ success: true }))
+          .catch(error => sendResponse({ success: false, error: error.message }));
+      } else {
+        chrome.runtime.openOptionsPage()
+          .then(() => sendResponse({ success: true }))
+          .catch(error => sendResponse({ success: false, error: error.message }));
+      }
+    };
+    if (msg.mode === 'sidePanel' || msg.mode === 'tab') {
+      openByMode(msg.mode);
+    } else if (defaultsLoaded) {
+      openByMode(settingsOpenMode);
+    } else {
+      ensureDefaults().then(() => {
+        if (settingsOpenMode === 'sidePanel' && sender.tab?.windowId != null) {
+          chrome.sidePanel.open({ windowId: sender.tab.windowId })
+            .then(() => sendResponse({ success: true }))
+            .catch(() => chrome.runtime.openOptionsPage().then(() => sendResponse({ success: true })).catch(e => sendResponse({ success: false, error: e.message })));
+        } else {
+          openByMode(settingsOpenMode);
+        }
+      }).catch(error => sendResponse({ success: false, error: error.message }));
+    }
     return true;
   }
 
-  if (msg.action === 'applyDefaultDockAll' && sender.id === chrome.runtime.id) {
+  if (msg.action === 'applyDefaultDockAll') {
     applyDefaultDockToOpenWeavyTabs()
       .then(sendResponse)
       .catch(error => sendResponse({ success: false, error: error.message }));
     return true;
   }
 
-  if ((msg.action === 'forceSystemCopy' || msg.action === 'forceSystemPaste') && sender.id === chrome.runtime.id) {
+  if (msg.action === 'forceSystemCopy' || msg.action === 'forceSystemPaste') {
     const tabId = sender.tab?.id;
     if (!tabId) {
       sendResponse({ success: false, error: 'No source tab available' });
@@ -373,6 +400,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 });
 
 chrome.runtime.onInstalled.addListener(() => {
+  ensureDefaults().catch(console.error);
+});
+
+chrome.runtime.onStartup?.addListener(() => {
   ensureDefaults().catch(console.error);
 });
 
