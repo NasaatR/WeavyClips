@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.7.2 — 2026-11-30
+
+- Eliminate narrow-viewport action clipping & improve virtual list performance: widen the full-width `.clip-actions` container breakpoint (`<=399px`) and size narrow virtual rows (`124px` under `330px`, `96px` under `620px`) so zero buttons clip at `320px` or `390px`; cache clip signatures with a `WeakMap` for instant duplicate checks, skip redundant group `<select>`/`<datalist>` DOM rebuilds, and skip offscreen preview alignment work.
+- Complete listener & focus lifecycle hardening: detach `chrome.storage.onChanged` and `window.blur` drag guards on `pagehide`, close open `#wc-command-palette` on `pagehide`, close dock context menus on outside `contextmenu` clicks, deduplicate unchanged numeric slider commits, add keyboard `focus`/`blur`/`Escape` dock clip tooltips (WCAG 1.4.13), restore focus across Library open/close, context-menu rename, Clip Inspector, Icon Picker and History `Restore` actions, mark background containers `inert` during History modals, and expose `aria-pressed` / `role="status"` semantics.
+- Verify in headless Chromium `158.0.8127.37` CDP across `1440×900`, `390×844`, `320×700`, and `200%` text scale (`63` regression, `104` DOM integration, `39` unit tests).
+
 ## 2.7.1 — 2026-11-30
 
 - Harden MV3 Service Worker lifecycle: register `onStartup`, validate null/non-object runtime messages, strip prototype keys in `patchSettings`, eliminate cold-start `openOptions` mode race while keeping synchronous `sidePanel.open()`, and remove redundant cross-tab writes on `applyDefaultDock`.

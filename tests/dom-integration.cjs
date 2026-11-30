@@ -233,9 +233,12 @@ let passed=0;function check(test,label){assert.ok(test,label);passed++;console.l
  const tabHist=new options.window.Event('keydown',{bubbles:true});Object.defineProperty(tabHist,'key',{value:'Tab'});d.dispatchEvent(tabHist);
  check(d.activeElement===closeHistBtn,'History modal Tab wraps focus from last back to first button');
  d.dispatchEvent(escAccent);check(!d.getElementById('clip-history-overlay'),'Escape closes History modal');
- // Wave 3: Keyboard focus preservation across VirtualList updates, Color Popover LIFO Escape & dock ARIA.
+ // Wave 3: Keyboard focus preservation across VirtualList updates, Color Popover LIFO Escape, dock tooltips/ARIA & inert overlays.
  const pinBtn=d.querySelector('#clips-list [data-action="pin"]');const pinClipId=pinBtn.dataset.id;pinBtn.focus();pinBtn.click();
- check(d.activeElement?.dataset?.id===pinClipId&&d.activeElement?.dataset?.action==='pin','Clips Manager pin preserves keyboard focus on matching button');
+ check(d.activeElement?.dataset?.id===pinClipId&&d.activeElement?.dataset?.action==='pin'&&d.activeElement?.hasAttribute('aria-pressed'),'Clips Manager pin preserves keyboard focus and exposes aria-pressed');
+ d.querySelector('#clips-list [data-action="history"]').click();
+ check(d.querySelector('.container').inert===true,'History modal marks background container inert');
+ d.dispatchEvent(escAccent);check(d.querySelector('.container').inert===false,'Closing History modal restores background interactivity');
  d.querySelector('[data-color-trigger="accentColor"]').click();
  const popValInput=d.querySelector('#wc-color-popover .color-popover-input');
  popValInput.value='not-color';popValInput.dispatchEvent(new options.window.Event('input'));
@@ -244,5 +247,13 @@ let passed=0;function check(test,label){assert.ok(test,label);passed++;console.l
  check(!!d.getElementById('wc-color-popover')&&!popValInput.classList.contains('invalid')&&!popValInput.hasAttribute('aria-invalid'),'Escape on invalid color popover draft reverts draft without closing popover');
  d.dispatchEvent(escAccent);check(!d.getElementById('wc-color-popover'),'second Escape closes color popover');
  check(dock.getAttribute('role')==='toolbar'&&dock.querySelector('.wc-clip-btn')?.hasAttribute('aria-label'),'dock exposes toolbar role and explicit clip aria-labels');
+ const firstDockClip=dock.querySelector('.wc-clip-btn');firstDockClip.dispatchEvent(new site.window.Event('focus',{bubbles:true}));
+ check(site.document.getElementById('wc-tooltip')?.style.opacity==='1'&&firstDockClip.getAttribute('aria-describedby')==='wc-tooltip','dock clip tooltip opens on keyboard focus');
+ const escSite=new site.window.Event('keydown',{bubbles:true});Object.defineProperty(escSite,'key',{value:'Escape'});site.document.dispatchEvent(escSite);
+ check(site.document.getElementById('wc-tooltip')?.style.opacity==='0'&&!firstDockClip.hasAttribute('aria-describedby'),'Escape dismisses dock clip tooltip');
+ site.document.getElementById('wc-library-btn').click();
+ check(site.document.activeElement?.id==='wc-lib-search','Library opens with focus inside search input');
+ site.document.getElementById('wc-library-close').click();
+ check(site.document.activeElement?.id==='wc-library-btn','Closing Library returns focus to dock Library button');
  check(errors.length===0,'no JS errors: '+errors.join('; '));console.log(`${passed} DOM integration checks passed; no layout or real Chrome API simulation claim.`);
 })().catch(error=>{console.error(error);process.exitCode=1});

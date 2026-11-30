@@ -1,6 +1,6 @@
 {
   "name": "weavy-clips",
-  "version": "2.7.1",
+  "version": "2.7.2",
   "private": true,
   "description": "Test tooling only; Chrome loads the extension without a build step.",
   "scripts": {

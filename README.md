@@ -2,7 +2,7 @@
 
 **English** · [Русский](README-RU.md)
 
-**v2.7.1 · Chrome 116+ (MV3) · [app.weavy.ai](https://app.weavy.ai/)**
+**v2.7.2 · Chrome 116+ (MV3) · [app.weavy.ai](https://app.weavy.ai/)**
 
 Chrome extension for **Weavy** that captures text prompts, JSON subgraphs, and images from the canvas into a floating monochrome dock with split-preview command search, version history, and portable settings snapshots.
 
@@ -14,7 +14,7 @@ Chrome extension for **Weavy** that captures text prompts, JSON subgraphs, and i
 - **Split-Preview Command Palette (`Alt+K`):** Layout-independent `Alt+K` toggles search open and closed, with type/pin filter chips (`All`, `Pinned`, `Text`, `JSON`, `Images`), `↑`/`↓`/`PageUp`/`PageDown` navigation, formatted JSON/text & image preview, and direct **Paste**, **Copy**, **Pin**, and **Inspect** actions (`Enter` pastes on Weavy or copies in Settings; `Shift+Enter` copies on Weavy).
 - **Clips Manager & Inspector:** Filter by type or **Group**, sort by **Custom order**, **Recently updated**, **Most used**, or **Name (A–Z)**, create clips via **+ New clip** (manual or from clipboard), inspect/edit/format payloads in **Clip Inspector** with auto-versioning, duplicate clips, download images, and reorder via drag or **↑ / ↓** (`Alt+Arrows`).
 - **Strict `R=G=B` Monochrome UI & Precision Controls:** Independent dock and settings-page themes, 4 built-in presets (`Default`, `Glass`, `Solid`, `Compact`) plus custom presets, segmented radio controls, paired sliders + unbounded exact numeric inputs (with wheel-step guard), **double-click slider reset**, and a viewport-clamped 2D SV + `EyeDropper` color popover supporting HEX, RGB, and HSL (including CSS4 space-separated syntax).
-- **Accessible & Reflow-Ready (WCAG 2.2 AA):** Full keyboard navigation (`Tab`, `Shift+Tab`, LIFO `Escape`, focus preservation across list updates), `>= 24×24 CSS px` interactive targets, `scroll-padding-top` clearance behind the sticky bar, `320–400 px` side-panel reflow, `200%` text scaling, and Windows High Contrast (`forced-colors: active`).
+- **Accessible & Reflow-Ready (WCAG 2.2 AA):** Full keyboard navigation (`Tab`, `Shift+Tab`, LIFO `Escape`, `inert` background isolation, focus preservation across list/modal updates, keyboard dock clip tooltips), `>= 24×24 CSS px` interactive targets, `scroll-padding-top` clearance behind the sticky bar, `320–400 px` side-panel reflow without clipped actions, `200%` text scaling, and Windows High Contrast (`forced-colors: active`).
 - **Offline Bilingual Help:** Bundled EN/RU guide (`help.html`) with automatic browser locale detection and manual switcher.
 
 ---
@@ -98,7 +98,7 @@ Clips, version history, presets, and custom defaults stay locally in `chrome.sto
 
 ---
 
-## Development & Verified Checks (v2.7.1)
+## Development & Verified Checks (v2.7.2)
 
 Plain JavaScript, HTML, and CSS — zero runtime dependencies. Node.js 22+ is recommended for test tooling.
 
@@ -107,10 +107,10 @@ npm ci --ignore-scripts
 npm test
 ```
 
-- **Syntax & manifest check:** All root `*.js` files pass `node --check`; `manifest.json` (`2.7.1`) matches `package.json` (`2.7.1`).
+- **Syntax & manifest check:** All root `*.js` files pass `node --check`; `manifest.json` (`2.7.2`) matches `package.json` (`2.7.2`).
 - **Regression suite (`tests/regression.cjs`):** 63/63 checks passing (CSS vars, coalesced writes, race protection, `dblclick` slider reset guard, unbounded numeric inputs, negative angles, `-0` normalization, `aria-invalid` sync, CSS4 `rgb()`/`hsl()` parsing, `scroll-padding-top`, `forced-colors`, presets, virtual range).
-- **DOM integration (`tests/dom-integration.cjs`):** 98/98 checks passing in LinkeDOM (navigation, 1,200-clip virtualization, segmented radios, `role="switch"`, color popover LIFO `Escape`, snapshot pre-flight diff & promote-to-defaults, upgraded `Alt+K` palette filters/preview/pin/inspect, Clips Manager focus preservation & sort/group filters, Clip Inspector, History `Tab` focus trap, dock ARIA).
+- **DOM integration (`tests/dom-integration.cjs`):** 104/104 checks passing in LinkeDOM (navigation, 1,200-clip virtualization, segmented radios, `role="switch"`, color popover LIFO `Escape`, snapshot pre-flight diff & promote-to-defaults, upgraded `Alt+K` palette filters/preview/pin/inspect, Clips Manager focus preservation & `aria-pressed`, sort/group filters, Clip Inspector, History `inert` + `Tab` focus trap, dock ARIA, keyboard dock clip tooltips + `Escape` dismiss, Library focus flow).
 - **Node test suites (`node --test`):** 39/39 passing (`appearance`, `backup`, `help`, `preferences`, `storage`, including MV3 SW `onStartup`, null/invalid message rejection, prototype-key sanitization, and snapshot validation).
-- **Live Headless Chromium 158 CDP audit:** Verified `options.html`, `help.html`, and injected `content.js` dock/Library/context menu/history modal at `1440×900`, `400×700`, `390×844`, `360×740`, `320×700`, `320×568`, and `200%` text scale (`640 px`) with zero console/page errors, zero horizontal overflow, zero WCAG 2.2 AA contrast or `>= 24×24` target-size failures in dark and light themes, zero obscured elements on `Shift+Tab` behind the sticky topbar, wheel-step protection on focused numeric inputs, and zero leaked DOM overlays across 20 open/close cycles. *(Live Weavy canvas DataTransfer/Debugger paste requires manual check in an active signed-in Weavy tab.)*
+- **Live Headless Chromium `158.0.8127.37` CDP audit:** Verified `options.html`, `help.html`, and injected `content.js` dock/Library at `1440×900`, `390×844`, `320×700`, and `200%` text scale across dark & light themes with zero console/page errors, zero horizontal overflow, zero clipped clip-row/Library actions, zero pointer targets under `24×24 px`, verified `>= 4.5:1` contrast (dark: muted `8.09:1`, danger `5.48:1`, footer `10.07:1`; light: muted `7.15:1`, danger `5.97:1`, footer `8.33:1`), `Alt+K` palette reflow, `inert` modal isolation, dock keyboard tooltips, and scrollable `#wc-clips-row`. *(Live Weavy canvas DataTransfer/Debugger paste requires manual check in an active signed-in Weavy tab.)*
 
 See [DESIGN.md](DESIGN.md) for visual tokens and [CHANGELOG.md](CHANGELOG.md) for full release history.

@@ -135,6 +135,8 @@ const clipStore=new WeavyClips.Client({get:()=>state.clips,set:clips=>{state.cli
   if(status==='error')showUndoToast('Clip save failed',()=>clipStore.flush(),'Retry');
 }});
 function saveClips(immediate=false){return clipStore.save(immediate);}
+function onWindowBlur(){if(state.isDragging)onDragEnd();}
+window.addEventListener('blur',onWindowBlur);
 window.addEventListener('pagehide',()=>{
   clipStore.flush();
   clearTimeout(dockHideTimer);
@@ -143,7 +145,10 @@ window.addEventListener('pagehide',()=>{
   if(state.rafId){cancelAnimationFrame(state.rafId);state.rafId=null;}
   if(state.isDragging){state.isDragging=false;document.removeEventListener('mousemove',onDragMove);document.removeEventListener('mouseup',onDragEnd);}
   window.removeEventListener('resize',scheduleClampDock);
+  window.removeEventListener('blur',onWindowBlur);
   document.removeEventListener('keydown',onGlobalKeydown);
+  chrome.storage?.onChanged?.removeListener?.(onStorageChanged);
+  document.getElementById('wc-command-palette')?._close?.();
   const toast=document.getElementById('wc-toast');
   if(toast?._timer)clearTimeout(toast._timer);
   hideTooltip();
@@ -412,9 +417,18 @@ function simpleHash(value = '') {
   return (hash >>> 0).toString(16).padStart(8, '0');
 }
 
+const signatureCache = new WeakMap();
 function contentSignature(type, content) {
   const text = typeof content === 'string' ? content : JSON.stringify(content);
   return `${type}:${text?.length || 0}:${simpleHash(text || '')}`;
+}
+function clipSignature(clip) {
+  if (!clip || typeof clip !== 'object') return '';
+  const cached = signatureCache.get(clip);
+  if (cached && cached.type === clip.type && cached.content === clip.content) return cached.sig;
+  const sig = contentSignature(clip.type, clip.content);
+  signatureCache.set(clip, { type: clip.type, content: clip.content, sig });
+  return sig;
 }
 
 async function tryCaptureMethod(method) {
@@ -543,7 +557,7 @@ async function saveCurrentClipboard() {
     const type = clipboardData.type;
     const content = clipboardData.content;
     const incomingSig = contentSignature(type, content);
-    const duplicate = state.clips.find(c => contentSignature(c.type, c.content) === incomingSig);
+    const duplicate = state.clips.find(c => clipSignature(c) === incomingSig);
     if (duplicate && state.settings.duplicateBehavior !== 'allow') {
       if (state.settings.duplicateBehavior === 'focus_existing') {
         state.librarySearch = '';
@@ -747,6 +761,8 @@ function attachDockListeners(dock = document.getElementById('wc-dock')) {
     clipButtons.forEach(btn => {
       btn.addEventListener('mouseenter', showTooltip);
       btn.addEventListener('mouseleave', hideTooltip);
+      btn.addEventListener('focus', showTooltip);
+      btn.addEventListener('blur', hideTooltip);
       btn.addEventListener('contextmenu', showContextMenu);
       btn.addEventListener('keydown', ev => {
         if (!ev.altKey || (ev.key !== 'ArrowLeft' && ev.key !== 'ArrowRight')) return;
@@ -913,7 +929,7 @@ function showContextMenu(e){
   menu.style.top=Math.max(gap,Math.min(openDown?r.bottom+gap:r.top-m.height-gap,innerHeight-m.height-gap))+'px';
   menu.style.left=Math.max(gap,Math.min(e.clientX,innerWidth-m.width-gap))+'px';
   menu.querySelectorAll('button').forEach(item=>item.onclick=handleContextMenuClick);
-  const outside=event=>{if(!menu.contains(event.target))hideContextMenu()};document.addEventListener('click',outside);menu._outside=outside;
+  const outside=event=>{if(!menu.contains(event.target))hideContextMenu()};document.addEventListener('click',outside);document.addEventListener('contextmenu',outside,true);menu._outside=outside;
   menu.onkeydown=event=>{
     if(event.target.matches('input'))return;
     if(event.key==='Escape'){event.preventDefault();hideContextMenu();btn.focus();}
@@ -925,7 +941,7 @@ function showContextMenu(e){
   menu.querySelector('button:not(:disabled)')?.focus();
 }
 function hideContextMenu(){
-  if(state.contextMenu){const menu=state.contextMenu;state.contextMenu=null;menu._cancelRename?.();document.removeEventListener('click',menu._outside);menu.remove();}
+  if(state.contextMenu){const menu=state.contextMenu;state.contextMenu=null;menu._cancelRename?.();document.removeEventListener('click',menu._outside);document.removeEventListener('contextmenu',menu._outside,true);menu.remove();}
 }
 
 async function handleContextMenuClick(e) {
@@ -954,7 +970,7 @@ function startRename(clip,menuItem){
   const editor=document.createElement('div');editor.className='wc-context-editor';
   const input=document.createElement('input');input.type='text';input.value=clip.name;input.className='wc-rename-input';input.setAttribute('aria-label','Clip name');editor.appendChild(input);menuItem.replaceWith(editor);
   let finished=false;menu._cancelRename=()=>{finished=true};
-  const done=(cancel=false)=>{if(finished)return;finished=true;const current=state.clips.find(c=>c.id===clip.id),name=input.value.trim().slice(0,300);if(!cancel&&current&&name&&name!==current.name){current.name=name;saveClips();renderDock();showToast('✏️ Renamed to: '+name)}hideContextMenu();menu._trigger?.focus({preventScroll:true});};
+  const done=(cancel=false)=>{if(finished)return;finished=true;const current=state.clips.find(c=>c.id===clip.id),name=input.value.trim().slice(0,300);if(!cancel&&current&&name&&name!==current.name){current.name=name;saveClips();renderDock();showToast('✏️ Renamed to: '+name)}hideContextMenu();const focusBtn=menu._trigger?.isConnected?menu._trigger:[...document.querySelectorAll('#wc-clips-row .wc-clip-btn')].find(b=>b.dataset.clipId===clip.id);focusBtn?.focus?.({preventScroll:true});};
   input.addEventListener('click',event=>event.stopPropagation());
   input.addEventListener('keydown',event=>{if(event.key==='Enter'||event.key==='Escape'){event.preventDefault();event.stopPropagation();done(event.key==='Escape')}});
   input.addEventListener('blur',()=>done());input.focus();input.select();
@@ -1024,7 +1040,7 @@ function openLibraryModal(focusClipId = null) {
     }));
     root.querySelectorAll('.wc-lib-icon-btn').forEach(btn=>btn.addEventListener('click',ev=>{ev.stopPropagation();openLibraryIconPicker(btn.dataset.clipId,btn,renderList);}));
   };
-  const list=new WeavyUI.VirtualList(root,{rowHeight:()=>root.clientWidth<340?92:64,render:renderRow,bind:bindRows});
+  const list=new WeavyUI.VirtualList(root,{rowHeight:()=>root.clientWidth<340?94:64,render:renderRow,bind:bindRows});
   panel._virtualList=list;
   const renderList=()=>{
     const active = root.contains(document.activeElement) ? document.activeElement : null;
@@ -1045,21 +1061,22 @@ function openLibraryModal(focusClipId = null) {
   panel._refresh=focus=>{focusClipId=focus;renderList()};
   panel.querySelector('#wc-library-import').onclick=event=>{event.stopPropagation();WeavyBackup.chooseFile({before:()=>clipStore.flush(),report:showToast});};
   panel.querySelector('#wc-library-export').onclick=event=>{event.stopPropagation();WeavyBackup.exportFile({before:()=>clipStore.flush(),report:showToast});};
-  panel.querySelector('#wc-library-close').onclick=closeLibraryModal;
-  panel.querySelector('#wc-library-reset').onclick=e=>{e.stopPropagation();resetDockPosition();closeLibraryModal()};
+  panel.querySelector('#wc-library-close').onclick=()=>closeLibraryModal(true);
+  panel.querySelector('#wc-library-reset').onclick=e=>{e.stopPropagation();resetDockPosition();closeLibraryModal(true)};
   panel.querySelector('#wc-lib-search').oninput=e=>{state.librarySearch=e.target.value;root.scrollTop=0;renderList()};
+  const focusSearchInitially = !focusClipId;
   renderList();
+  if (focusSearchInitially) panel.querySelector('#wc-lib-search')?.focus?.({ preventScroll: true });
   const outside = ev => {
     if (!panel.isConnected) { document.removeEventListener('click', outside); return; }
     if (!panel.contains(ev.target) && !ev.target.closest('#wc-library-btn,#wc-icon-picker,.wc-history-overlay,#wc-command-palette')) {
-      closeLibraryModal();
+      closeLibraryModal(false);
     }
   };
   const onKeydown = ev => {
     if (ev.key === 'Escape' && !document.getElementById('wc-icon-picker') && !state.historyModal && !document.getElementById('wc-command-palette') && !ev.target.matches?.('.wc-lib-rename')) {
       ev.preventDefault();
-      closeLibraryModal();
-      document.getElementById('wc-library-btn')?.focus?.({ preventScroll: true });
+      closeLibraryModal(true);
     }
   };
   panel._outside = outside;
@@ -1074,11 +1091,15 @@ function closeLibraryIconPicker(returnFocus = false) {
   const picker = document.getElementById('wc-icon-picker');
   if (!picker) return;
   const anchor = picker._anchor;
+  const clipId = picker._clipId;
   clearTimeout(picker._outsideTimer);
   if (picker._outside) document.removeEventListener('click', picker._outside);
   if (picker._onKeydown) document.removeEventListener('keydown', picker._onKeydown);
   picker.remove();
-  if (returnFocus) anchor?.focus?.({ preventScroll: true });
+  if (returnFocus) {
+    const target = anchor?.isConnected ? anchor : [...document.querySelectorAll('#wc-lib-list .wc-lib-item')].find(r => r.dataset.clipId === clipId)?.querySelector('.wc-lib-icon-btn');
+    target?.focus?.({ preventScroll: true });
+  }
 }
 
 function openLibraryIconPicker(clipId, anchor, refresh) {
@@ -1086,11 +1107,12 @@ function openLibraryIconPicker(clipId, anchor, refresh) {
   const clip=state.clips.find(c=>c.id===clipId); if(!clip)return;
   const picker=document.createElement('div');picker.id='wc-icon-picker';picker.setAttribute('role','dialog');picker.setAttribute('aria-label','Choose clip icon');
   picker._anchor = anchor;
+  picker._clipId = clipId;
   picker.innerHTML=`<div class="wc-icon-grid">${PRESET_ICONS.map(icon=>`<button type="button" class="wc-icon-option" data-icon="${escapeHtml(icon)}" aria-label="Use icon ${escapeHtml(icon)}">${escapeHtml(icon)}</button>`).join('')}</div><input id="wc-custom-icon" class="wc-icon-input" maxlength="8" aria-label="Custom icon" placeholder="Emoji or short text">`;
   document.body.appendChild(picker);const r=anchor.getBoundingClientRect(),pr=picker.getBoundingClientRect();picker.style.left=Math.min(Math.max(8,r.left),window.innerWidth-pr.width-8)+'px';picker.style.top=(r.bottom+pr.height+8<=window.innerHeight?r.bottom+8:Math.max(8,r.top-pr.height-8))+'px';
-  picker.querySelectorAll('[data-icon]').forEach(b=>b.addEventListener('click',()=>{clip.icon=b.dataset.icon;saveClips(true);renderDock();closeLibraryIconPicker(true);refresh();}));
+  picker.querySelectorAll('[data-icon]').forEach(b=>b.addEventListener('click',()=>{clip.icon=b.dataset.icon;saveClips(true);renderDock();refresh();closeLibraryIconPicker(true);}));
   const ci=picker.querySelector('#wc-custom-icon');ci.focus();
-  ci.addEventListener('keydown',e=>{if(e.key==='Enter'&&ci.value.trim()){clip.icon=ci.value.trim();saveClips(true);renderDock();closeLibraryIconPicker(true);refresh();}else if(e.key==='Escape'){e.preventDefault();e.stopPropagation();closeLibraryIconPicker(true);}});
+  ci.addEventListener('keydown',e=>{if(e.key==='Enter'&&ci.value.trim()){clip.icon=ci.value.trim();saveClips(true);renderDock();refresh();closeLibraryIconPicker(true);}else if(e.key==='Escape'){e.preventDefault();e.stopPropagation();closeLibraryIconPicker(true);}});
   const outside = ev => { if (!picker.contains(ev.target)) closeLibraryIconPicker(false); };
   const onKeydown = ev => {
     if (ev.key === 'Escape') { ev.preventDefault(); closeLibraryIconPicker(true); }
@@ -1104,7 +1126,7 @@ function openLibraryIconPicker(clipId, anchor, refresh) {
   }, 0);
 }
 
-function closeLibraryModal() {
+function closeLibraryModal(returnFocus = false) {
   closeLibraryIconPicker();
   if (state.libraryModal) {
     clearTimeout(state.libraryModal._outsideTimer);
@@ -1114,6 +1136,7 @@ function closeLibraryModal() {
     state.libraryModal.remove();
     state.libraryModal = null;
     scheduleDockHide();
+    if (returnFocus === true) document.getElementById('wc-library-btn')?.focus?.({ preventScroll: true });
   }
 }
 
@@ -1197,10 +1220,18 @@ function versionDiffSummary(version, clip) {
 function closeClipHistory() {
   if (state.historyModal) {
     const prev = state.historyModal._previousFocus;
+    const clipId = state.historyModal._clipId;
     if (state.historyModal._onKeydown) document.removeEventListener('keydown', state.historyModal._onKeydown);
+    for (const [el, wasInert] of state.historyModal._inertRestore || []) {
+      if (el?.isConnected) el.inert = wasInert;
+    }
     state.historyModal.remove();
     state.historyModal = null;
-    prev?.focus?.({ preventScroll: true });
+    const target = prev?.isConnected
+      ? prev
+      : [...document.querySelectorAll('#wc-lib-list .wc-lib-item')].find(r => r.dataset.clipId === clipId)?.querySelector('[data-action="history"]')
+        || [...document.querySelectorAll('#wc-clips-row .wc-clip-btn')].find(b => b.dataset.clipId === clipId);
+    target?.focus?.({ preventScroll: true });
   }
 }
 
@@ -1217,6 +1248,12 @@ function showClipHistory(clip) {
     if (e.key === 'Escape') { e.preventDefault(); closeClipHistory(); }
     else WeavyUI.trapModalFocus?.(modalEl, e);
   };
+  const inertRestore = [];
+  for (const el of [document.getElementById('wc-dock'), state.libraryModal]) {
+    if (el && el.isConnected) { inertRestore.push([el, !!el.inert]); el.inert = true; }
+  }
+  overlay._inertRestore = inertRestore;
+  overlay._clipId = clip.id;
   overlay._onKeydown = onKeydown;
   overlay._previousFocus = previousFocus;
   document.addEventListener('keydown', onKeydown);
@@ -1228,7 +1265,7 @@ function showClipHistory(clip) {
   overlay.querySelectorAll('.wc-history-restore').forEach(btn=>btn.addEventListener('click',()=>{
     if(clip.locked){showToast('🔒 Unlock clip before restoring');return;}
     const version=ensureVersions(clip).find(v=>v.id===btn.dataset.versionId);if(!version)return;const refresh=!!state.libraryModal;
-    if(restoreClipVersion(clip,version)){closeClipHistory();if(refresh)refreshLibraryModal(clip.id);showToast('↩️ Restored previous version');}
+    if(restoreClipVersion(clip,version)){if(refresh)refreshLibraryModal(clip.id);closeClipHistory();showToast('↩️ Restored previous version');}
   }));
 }
 
@@ -1276,7 +1313,7 @@ function receiveSettings(raw) {
   positionDock();
 }
 
-chrome.storage.onChanged.addListener((changes, area) => {
+function onStorageChanged(changes, area) {
   if (area !== 'local') return;
   if (changes.clips) {
     clipStore.receive(changes.clips.newValue||[],changes.clipsRevision?.newValue);
@@ -1285,7 +1322,8 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (changes.settings) {
     receiveSettings(changes.settings.newValue || {});
   }
-});
+}
+chrome.storage.onChanged.addListener(onStorageChanged);
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.action === 'settingsRefresh') {
@@ -1330,6 +1368,9 @@ window.addEventListener('resize', scheduleClampDock, { passive: true });
 
 
 function onGlobalKeydown(event) {
+  if (event.key === 'Escape' && activeTooltipTrigger && !state.contextMenu && !state.historyModal && !document.getElementById('wc-command-palette')) {
+    hideTooltip();
+  }
   if (event.altKey && !event.ctrlKey && !event.metaKey && event.code === 'KeyK') {
     event.preventDefault();event.stopPropagation();
     const existing=document.getElementById('wc-command-palette');

@@ -742,7 +742,7 @@ footer { text-align: center; font-size: 10px; color: var(--page-fg); opacity: .7
   .clip-item { grid-template-columns: 34px minmax(0, 1fr); gap: 5px 8px; padding: 7px 8px; }
   .clip-actions { grid-column: 2 / -1; justify-content: flex-end; flex-wrap: wrap; }
 }
-@container(max-width: 299px) {
+@container(max-width: 399px) {
   .clip-actions { grid-column: 1 / -1; gap: 3px; }
   .clip-actions .btn-icon { width: 25px; height: 25px; flex-basis: 25px; }
 }

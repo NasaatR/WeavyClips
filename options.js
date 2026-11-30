@@ -178,10 +178,12 @@ function restoreVersion(clip, v) {
 function getClipGroups() {
   return [...new Set(state.clips.map(c => (c.group || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
 }
+let lastGroupsSignature = null;
 function updateGroupControls() {
   const groups = getClipGroups();
+  const sig = groups.join('\0');
   const select = document.getElementById('clips-group-filter');
-  if (select) {
+  if (select && sig !== lastGroupsSignature) {
     const prev = state.groupFilter || 'all';
     const options = [
       '<option value="all">All groups</option>',
@@ -193,9 +195,10 @@ function updateGroupControls() {
     select.value = state.groupFilter;
   }
   const datalist = document.getElementById('wc-group-suggestions');
-  if (datalist) {
+  if (datalist && sig !== lastGroupsSignature) {
     datalist.innerHTML = groups.map(g => `<option value="${esc(g)}"></option>`).join('');
   }
+  lastGroupsSignature = sig;
 }
 
 function getFilteredClips() {
@@ -229,14 +232,15 @@ function renderClipsList() {
   const focusClip = active?.dataset?.id || active?.dataset?.nameFor || active?.dataset?.iconFor || active?.closest?.('[data-clip-id]')?.dataset?.clipId;
   const focusAction = active?.dataset?.action || (active?.dataset?.nameFor ? 'name' : active?.dataset?.iconFor ? 'icon' : null);
   const filtered = getFilteredClips();
+  const clipsRowHeight = () => root.clientWidth < 330 ? 124 : root.clientWidth < 620 ? 96 : 64;
   // Reserve the final list height before lazy rendering so anchor targets stay put.
-  root.style.height = `min(400px,55vh,${Math.max(90, filtered.length * (root.clientWidth < 620 ? 92 : 64))}px)`;
+  root.style.height = `min(400px,55vh,${Math.max(90, filtered.length * clipsRowHeight())}px)`;
   const count = document.getElementById('clips-count');
   if (count) count.textContent = `${filtered.length} / ${state.clips.length} clips`;
   if (!visibleSettingsSections.has('clips-section')) return;
   if (!clipsView) {
     clipsView = new WeavyUI.VirtualList(root, {
-      rowHeight: () => root.clientWidth < 620 ? 92 : 64,
+      rowHeight: clipsRowHeight,
       render: clipRowMarkup,
       bind: bindClipRows,
       empty: 'No clips yet.'
@@ -290,8 +294,8 @@ function clipRowMarkup(c, idx) {
       <button type="button" class="btn-icon" data-action="inspect" data-id="${esc(c.id)}" title="Inspect &amp; edit content" aria-label="Inspect and edit content"><span class="wc-glyph" aria-hidden="true">🔍</span></button>
       <button type="button" class="btn-icon" data-action="move-up" data-id="${esc(c.id)}" ${upDisabled ? 'disabled' : ''} title="Move up${reorderTitle}" aria-label="Move clip up">↑</button>
       <button type="button" class="btn-icon" data-action="move-down" data-id="${esc(c.id)}" ${downDisabled ? 'disabled' : ''} title="Move down${reorderTitle}" aria-label="Move clip down">↓</button>
-      <button type="button" class="btn-icon ${c.pinned ? 'active' : ''}" data-action="pin" data-id="${esc(c.id)}" title="${pinLabel}" aria-label="${pinLabel}"><span class="wc-glyph" aria-hidden="true">${c.pinned ? '📌' : '📍'}</span></button>
-      <button type="button" class="btn-icon ${c.locked ? 'active' : ''}" data-action="lock" data-id="${esc(c.id)}" title="${lockLabel}" aria-label="${lockLabel}"><span class="wc-glyph" aria-hidden="true">${c.locked ? '🔒' : '🔓'}</span></button>
+      <button type="button" class="btn-icon ${c.pinned ? 'active' : ''}" data-action="pin" data-id="${esc(c.id)}" aria-pressed="${!!c.pinned}" title="${pinLabel}" aria-label="${pinLabel}"><span class="wc-glyph" aria-hidden="true">${c.pinned ? '📌' : '📍'}</span></button>
+      <button type="button" class="btn-icon ${c.locked ? 'active' : ''}" data-action="lock" data-id="${esc(c.id)}" aria-pressed="${!!c.locked}" title="${lockLabel}" aria-label="${lockLabel}"><span class="wc-glyph" aria-hidden="true">${c.locked ? '🔒' : '🔓'}</span></button>
       <button type="button" class="btn-icon" data-action="group" data-id="${esc(c.id)}" title="Edit group" aria-label="Edit group"><span class="wc-glyph" aria-hidden="true">🏷️</span></button>
       <button type="button" class="btn-icon" data-action="copy" data-id="${esc(c.id)}" title="Copy" aria-label="Copy"><span class="wc-glyph" aria-hidden="true">📋</span></button>
       <button type="button" class="btn-icon" data-action="update" data-id="${esc(c.id)}" title="Update from clipboard" aria-label="Update from clipboard"><span class="wc-glyph" aria-hidden="true">🔄</span></button>
@@ -380,32 +384,43 @@ function startRename(id, el, field = 'name') {
   }
   el.replaceWith(input); input.focus(); input.select();
   let finished = false;
-  const done = (cancel = false) => {
+  const done = (cancel = false, restoreFocus = false) => {
     if (finished) return; finished = true;
     const current = state.clips.find(x => x.id === id), v = input.value.trim();
     if (!cancel && current && (v || field === 'group')) { current[field] = v.slice(0, 300); saveClips(); }
     input.remove(); renderClipsList();
+    if (restoreFocus) {
+      const sel = field === 'group' ? `[data-action="group"][data-id="${id}"]` : `[data-name-for="${id}"]`;
+      [...document.querySelectorAll('#clips-list .clip-item')].find(r => r.dataset.clipId === id)?.querySelector(sel)?.focus?.({ preventScroll: true });
+    }
   };
   input.onkeydown = e => {
-    if (e.key === 'Enter') { e.preventDefault(); done(); }
-    if (e.key === 'Escape') { e.preventDefault(); done(true); }
+    if (e.key === 'Enter') { e.preventDefault(); done(false, true); }
+    if (e.key === 'Escape') { e.preventDefault(); done(true, true); }
   };
   input.onblur = () => done();
 }
 
-function closeIconPicker() {
+function closeIconPicker(returnFocus = false) {
   const p = document.getElementById('icon-picker');
   if (!p) return;
+  const anchor = p._anchor;
+  const clipId = p._clipId;
   clearTimeout(p._outsideTimer);
   if (p._outside) document.removeEventListener('click', p._outside);
   if (p._onKeydown) document.removeEventListener('keydown', p._onKeydown);
   p.remove();
+  if (returnFocus) {
+    const target = anchor?.isConnected ? anchor : [...document.querySelectorAll('#clips-list .clip-item')].find(r => r.dataset.clipId === clipId)?.querySelector('.clip-icon-btn');
+    target?.focus?.({ preventScroll: true });
+  }
 }
 function openIconPicker(id, anchor, e) {
   e.stopPropagation(); closeIconPicker();
   const c = state.clips.find(x => x.id === id); if (!c) return;
   const p = document.createElement('div');
   p.id = 'icon-picker'; p.className = 'icon-picker';
+  p._anchor = anchor; p._clipId = id;
   p.setAttribute('role', 'dialog'); p.setAttribute('aria-label', 'Choose clip icon');
   p.innerHTML = `<div class="icon-picker-grid">${PRESET_ICONS.map(i => `<button type="button" data-i="${esc(i)}" class="btn-icon" aria-label="Use icon ${esc(i)}">${esc(i)}</button>`).join('')}</div><input id="custom-icon" class="search-input" maxlength="8" aria-label="Custom icon" placeholder="Emoji or short text">`;
   document.body.appendChild(p);
@@ -414,15 +429,15 @@ function openIconPicker(id, anchor, e) {
   const preferredTop = r.bottom + 8 + p.offsetHeight > innerHeight ? r.top - p.offsetHeight - 8 : r.bottom + 8;
   const top = Math.max(8, Math.min(preferredTop, Math.max(8, innerHeight - p.offsetHeight - 8)));
   p.style.left = left + 'px'; p.style.top = top + 'px';
-  p.querySelectorAll('[data-i]').forEach(b => b.onclick = () => { c.icon = b.dataset.i; saveClips(true); closeIconPicker(); renderClipsList(); });
+  p.querySelectorAll('[data-i]').forEach(b => b.onclick = () => { c.icon = b.dataset.i; saveClips(true); renderClipsList(); closeIconPicker(true); });
   const ci = p.querySelector('#custom-icon'); ci.focus();
   ci.onkeydown = ev => {
-    if (ev.key === 'Enter' && ci.value.trim()) { c.icon = ci.value.trim(); saveClips(true); closeIconPicker(); renderClipsList(); }
-    else if (ev.key === 'Escape') { ev.preventDefault(); closeIconPicker(); anchor?.focus?.({ preventScroll: true }); }
+    if (ev.key === 'Enter' && ci.value.trim()) { c.icon = ci.value.trim(); saveClips(true); renderClipsList(); closeIconPicker(true); }
+    else if (ev.key === 'Escape') { ev.preventDefault(); closeIconPicker(true); }
   };
-  const outside = ev => { if (!p.contains(ev.target)) closeIconPicker(); };
+  const outside = ev => { if (!p.contains(ev.target)) closeIconPicker(false); };
   const onKeydown = ev => {
-    if (ev.key === 'Escape') { ev.preventDefault(); closeIconPicker(); anchor?.focus?.({ preventScroll: true }); }
+    if (ev.key === 'Escape') { ev.preventDefault(); closeIconPicker(true); }
     else WeavyUI.trapModalFocus?.(p, ev);
   };
   p._outside = outside; p._onKeydown = onKeydown;
@@ -513,7 +528,16 @@ function openHistory(c) {
   const o = document.createElement('div');
   o.id = 'clip-history-overlay'; o.className = 'history-overlay';
   o.innerHTML = `<div class="history-modal" role="dialog" aria-modal="true" aria-label="Version history"><div class="history-header"><div><strong>${esc(c.name)}</strong><div class="clip-meta">${versions.length} previous version${versions.length === 1 ? '' : 's'}</div></div><button type="button" class="history-close" aria-label="Close version history">×</button></div><div class="history-current"><strong>Current</strong> · ${fmt(c.updatedAt || c.createdAt)}<div class="history-preview">${c.type === 'image' ? '[Image]' : esc(preview(c.content))}</div></div>${versions.map((v, i) => `<div class="history-item"><div><strong>Version ${versions.length - i}</strong> · ${fmt(v.savedAt)} · ${esc(v.type)}<div class="history-preview">${v.type === 'image' ? '[Image]' : esc(preview(v.content))}</div><div class="history-diff">${esc(diffSummary(v.type, v.content, c.type, c.content))}</div></div><button type="button" class="btn-secondary" data-restore="${esc(v.id)}">Restore</button></div>`).join('') || '<div class="empty-state">No previous versions.</div>'}</div>`;
-  const close = () => { document.removeEventListener('keydown', onKeydown); o.remove(); previousFocus?.focus?.({ preventScroll: true }); };
+  const mainEl = document.querySelector('.container');
+  const prevInert = !!mainEl?.inert;
+  if (mainEl) mainEl.inert = true;
+  const close = () => {
+    document.removeEventListener('keydown', onKeydown);
+    if (mainEl?.isConnected) mainEl.inert = prevInert;
+    o.remove();
+    const target = previousFocus?.isConnected ? previousFocus : [...document.querySelectorAll('#clips-list .clip-item')].find(r => r.dataset.clipId === c.id)?.querySelector('[data-action="history"]');
+    target?.focus?.({ preventScroll: true });
+  };
   const modalEl = o.querySelector('.history-modal');
   const onKeydown = e => {
     if (e.key === 'Escape') { e.preventDefault(); close(); }
@@ -527,7 +551,7 @@ function openHistory(c) {
     b.onclick = () => {
       if (c.locked) { notify('Unlock clip before restoring'); return; }
       const v = c.versions.find(x => x.id === b.dataset.restore);
-      if (v && restoreVersion(c, v)) { close(); renderClipsList(); notify('Version restored'); }
+      if (v && restoreVersion(c, v)) { renderClipsList(); close(); notify('Version restored'); }
     };
   });
 }
@@ -552,8 +576,8 @@ function openClipInspector(c, triggerEl) {
       ${c.locked ? '<span>🔒 Locked (read-only)</span>' : ''}
     </div>
     ${isImage
-      ? `<div class="wc-inspector-image-wrap"><img alt="${esc(c.name)}"></div><p class="wc-dialog-status" id="wc-inspector-img-dim"></p>`
-      : `<textarea id="wc-inspector-editor" class="wc-dialog-textarea" ${c.locked ? 'readonly' : ''} aria-label="Clip content"></textarea><p class="wc-dialog-status" id="wc-inspector-status"></p>`
+      ? `<div class="wc-inspector-image-wrap"><img alt="${esc(c.name)}"></div><p class="wc-dialog-status" id="wc-inspector-img-dim" role="status"></p>`
+      : `<textarea id="wc-inspector-editor" class="wc-dialog-textarea" ${c.locked ? 'readonly' : ''} aria-label="Clip content"></textarea><p class="wc-dialog-status" id="wc-inspector-status" role="status"></p>`
     }
     <div class="wc-dialog-footer">
       <div class="button-row">
@@ -568,7 +592,12 @@ function openClipInspector(c, triggerEl) {
       </div>
     </div>`;
   document.body.appendChild(dialog);
-  const close = () => { if (dialog.open) dialog.close(); dialog.remove(); previousFocus?.focus?.({ preventScroll: true }); };
+  const close = () => {
+    if (dialog.open) dialog.close();
+    dialog.remove();
+    const target = previousFocus?.isConnected ? previousFocus : [...document.querySelectorAll('#clips-list .clip-item')].find(r => r.dataset.clipId === c.id)?.querySelector('[data-action="inspect"]');
+    target?.focus?.({ preventScroll: true });
+  };
   dialog.addEventListener('cancel', e => { e.preventDefault(); close(); });
   dialog.addEventListener('click', e => { if (e.target === dialog) close(); });
   dialog.querySelector('.history-close').onclick = close;
@@ -655,7 +684,7 @@ function openNewClipDialog() {
       <div class="field-label-row"><label for="wc-new-clip-content">Content (Text or JSON)</label><button type="button" class="btn-ghost" id="wc-new-clip-paste">Paste from clipboard</button></div>
       <textarea id="wc-new-clip-content" class="wc-dialog-textarea" placeholder="Paste prompt, snippet or JSON…"></textarea>
     </div>
-    <p class="wc-dialog-status" id="wc-new-clip-status"></p>
+    <p class="wc-dialog-status" id="wc-new-clip-status" role="status"></p>
     <div class="wc-dialog-footer">
       <label class="toggle-label"><input type="checkbox" role="switch" id="wc-new-clip-pin" checked><span class="toggle-slider"></span><span>Pin to dock</span></label>
       <div class="button-row">
@@ -1243,6 +1272,8 @@ function updatePreviewAlignment() {
   if (previewFrame) return;
   previewFrame = requestAnimationFrame(() => {
     previewFrame = 0; updateSectionNavigation();
+    if (!state.settings.settingsPatternEnabled) return;
+    if (visibleSettingsSections.size && !visibleSettingsSections.has('appearance-section')) return;
     const stage = previewStageEl?.isConnected ? previewStageEl : (previewStageEl = document.querySelector('.preview-stage'));
     if (!stage) return;
     const r = stage.getBoundingClientRect(), pos = `${-r.left}px ${-r.top}px`;
@@ -1462,10 +1493,13 @@ function bindSliderControl(key) {
       if (numEl.value.trim() !== '' && Number.isFinite(rawNum)) {
         const converted = cfg.fromUi ? cfg.fromUi(rawNum) : rawNum;
         const clamped = Math.min(cfg.max, Math.max(cfg.min, converted));
-        state.settings[key] = clamped === 0 ? 0 : clamped;
-        afterSettingChanged(cfg.scope);
-        if (APPEARANCE_KEY_SET.has(key)) renderPresets();
-        saveSettings();
+        const normalized = clamped === 0 ? 0 : clamped;
+        if (normalized !== state.settings[key]) {
+          state.settings[key] = normalized;
+          afterSettingChanged(cfg.scope);
+          if (APPEARANCE_KEY_SET.has(key)) renderPresets();
+          saveSettings();
+        }
       }
       numEl.removeAttribute?.('aria-invalid');
       syncSliderControl(key, true);
@@ -2058,7 +2092,7 @@ async function init() {
   });
 }
 
-chrome.storage.onChanged.addListener((ch, area) => {
+function onStorageChanged(ch, area) {
   if (area !== 'local') return;
   if (ch.appearancePresets) { customPresets = WeavyAppearance.sanitizePresets(ch.appearancePresets.newValue); renderPresets(); }
   if (ch.customDefaults) {
@@ -2075,7 +2109,8 @@ chrome.storage.onChanged.addListener((ch, area) => {
     settingsSnapshot = { ...next };
     if (changed) renderSettings();
   }
-});
+}
+chrome.storage.onChanged.addListener(onStorageChanged);
 
 // Hand remaining edits to the worker when the settings tab closes.
 window.addEventListener('pagehide', () => {
@@ -2088,6 +2123,8 @@ window.addEventListener('pagehide', () => {
   window.removeEventListener('scroll', updatePreviewAlignment);
   window.removeEventListener('resize', onWindowResize);
   document.removeEventListener('keydown', onGlobalKeydown);
+  chrome.storage?.onChanged?.removeListener?.(onStorageChanged);
+  document.getElementById('wc-command-palette')?._close?.();
   closeIconPicker();
   closeColorPopover(false);
   document.getElementById('clip-history-overlay')?._close?.();
