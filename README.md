@@ -2,20 +2,35 @@
 
 **English** · [Русский](README-RU.md)
 
-**v2.8.0 · Chrome 116+ (MV3) · [app.weavy.ai](https://app.weavy.ai/)**
+[![Check extension](https://github.com/NasaatR/WeavyClips/actions/workflows/check.yml/badge.svg)](https://github.com/NasaatR/WeavyClips/actions/workflows/check.yml)
+![Version 2.8.0](https://img.shields.io/badge/version-2.8.0-161616?style=flat)
+![Chrome MV3 116+](https://img.shields.io/badge/Chrome-MV3%20(116%2B)-2b2b2b?style=flat)
+![Local-Only Storage](https://img.shields.io/badge/storage-100%25%20local-2b2b2b?style=flat)
+![Zero Runtime Dependencies](https://img.shields.io/badge/dependencies-0-2b2b2b?style=flat)
 
-Chrome extension for **Weavy** that captures text prompts, JSON subgraphs, and images from the canvas into a floating monochrome dock with split-preview command search, version history, and portable settings snapshots.
+Chrome MV3 extension for **[app.weavy.ai](https://app.weavy.ai/)** that captures text prompts, JSON subgraphs, and images from the canvas into a floating `R=G=B` monochrome dock with split-preview command search (`Alt+K`), clip version history, and portable settings snapshots.
+
+---
+
+## Surfaces at a Glance
+
+| Surface | Entry Point | Highlights |
+| --- | --- | --- |
+| **Floating Dock** | Injected on `app.weavy.ai` | One-click **💾** capture, pinned clips, drag/keyboard reorder, per-path position, auto-hide, keyboard tooltips |
+| **On-page Library** | Dock `≡` button | Virtualized list, quick-filter chips (`All`, `Pinned`, `Text`, `JSON`, `Images`), dynamic **Group** filter, direct **📥 Import** / **📤 Export** |
+| **Command Palette** | `Alt+K` anywhere | Split-pane JSON/text/image preview, `Alt+1…5` type filters, `Alt+G` group cycle, `Alt+P` pin, `Alt+I` inspect, `Alt+Backspace` delete |
+| **Settings & Manager** | Dock **⚙️** / Toolbar icon | Full tab or native `chrome.sidePanel`, presets, double-click slider resets, 2D SV + `EyeDropper` color popover, Clips Manager & Inspector |
+| **Offline Help** | Settings **Help** link | Bundled EN/RU documentation (`help.html`) with automatic browser language detection and saved light/dark page theme |
 
 ---
 
 ## Key Features
 
-- **Fast Capture & Paste:** Save canvas selections with **💾**, paste back via **DataTransfer**, **Debugger `Ctrl+V`**, or **Copy only**, reorder pinned clips directly on the dock or in Library, and browse **Library** on Weavy with quick-filter chips (`All`, `Pinned`, `Text`, `JSON`, `Images`) and dynamic **Group** filtering.
-- **Keyboard-First Command Palette (`Alt+K`):** Layout-independent `Alt+K` toggles search open and closed, with type/pin chips (`Alt+1…5`), dynamic **Group** filter (`Alt+G`), `↑`/`↓`/`PageUp`/`PageDown` navigation, formatted JSON/text & image preview, and instant **Paste** (`Enter`), **Copy** (`Shift+Enter`), **Pin** (`Alt+P`), **Inspect** (`Alt+I`), and **Delete with Undo** (`Alt+Backspace`).
-- **Clips Manager & Inspector:** Filter by type or **Group**, sort by **Custom order**, **Recently updated**, **Most used**, or **Name (A–Z)**, create clips via **+ New clip** (manual or from clipboard), inspect/edit/format payloads in **Clip Inspector** with auto-versioning, duplicate clips, download images, and reorder via drag or **↑ / ↓** (`Alt+Arrows`).
+- **Fast Capture & Paste:** Save canvas selections with **💾**, paste back via **DataTransfer**, **Debugger `Ctrl+V`**, or **Copy only**, reorder pinned clips directly on the dock (`Alt+←`/`→`) or in Library, and filter Library by type, pinned status, search terms, and **Group** with one-click **Reset filters**.
+- **Keyboard-First Command Palette (`Alt+K`):** Layout-independent (`KeyboardEvent.code`) `Alt+K` toggles search open and closed, with type/pinned chips (`Alt+1…5`), dynamic **Group** selector (`Alt+G`), `↑`/`↓`/`PageUp`/`PageDown` navigation, formatted JSON/text & image preview, and instant **Paste** (`Enter`), **Copy** (`Shift+Enter`), **Pin** (`Alt+P`), **Inspect** (`Alt+I`), and **Delete with Undo** (`Alt+Backspace`).
+- **Clips Manager & Inspector:** Filter by type or **Group**, sort by **Custom order**, **Recently updated**, **Most used**, or **Name (A–Z)**, create clips via **+ New clip** (manual or from clipboard), edit/format payloads in **Clip Inspector** with auto-versioning, duplicate clips, download images, and reorder via drag or **↑ / ↓** (`Alt+Arrows`).
 - **Strict `R=G=B` Monochrome UI & Precision Controls:** Independent dock and settings-page themes, 4 built-in presets (`Default`, `Glass`, `Solid`, `Compact`) plus custom presets, segmented radio controls, paired sliders + unbounded exact numeric inputs (with wheel-step guard), **double-click slider reset**, and a viewport-clamped 2D SV + `EyeDropper` color popover supporting HEX, RGB, and HSL (including CSS4 space-separated syntax).
 - **Accessible & Reflow-Ready (WCAG 2.2 AA):** Full keyboard navigation (`Tab`, `Shift+Tab`, LIFO `Escape`, `inert` background isolation, focus preservation across list/modal updates, keyboard dock clip tooltips), `>= 24×24 CSS px` interactive targets, `scroll-padding-top` clearance behind the sticky bar, `320–400 px` side-panel reflow without clipped actions, `200%` text scaling, and Windows High Contrast (`forced-colors: active`).
-- **Offline Bilingual Help:** Bundled EN/RU guide (`help.html`) with automatic browser locale detection and manual switcher.
 
 ---
 
@@ -28,14 +43,27 @@ Export, review, share, or promote your UI configuration cleanly without exposing
 3. **Inspect Pre-flight Diff:** Review every `setting: current → incoming` change (with color swatches and explicit `0`/`off`/`Unlimited` values) before applying.
 4. **Choose how to apply:**
    - **Apply now** — updates active settings live without overwriting local reset targets.
-   - **Apply & set as defaults** — applies live and saves those values as your **Custom local defaults** (used by all `↺` reset buttons and slider double-clicks).
-   - **Download `default-backup.json`** — exports a clean, clip-free `schemaVersion: 3` backup seed ready to bundle or share.
+   - **Apply & set as defaults** — applies live and saves those values as your **Custom local defaults** (used by all `↺` reset buttons and slider double-clicks; also accessible via **Save current as local defaults**).
+   - **Download `default-backup.json`** — exports a clean, clip-free `schemaVersion: 3` backup seed ready to bundle or share (also available in **Backup → Export `default-backup.json`**).
 5. **Restore factory baseline:** Click **Restore factory defaults** in **Backup → Restore defaults & clear data** whenever you want to clear custom defaults.
 
 <details>
-<summary>Factory appearance defaults</summary>
+<summary>Example snapshot JSON &amp; factory appearance defaults</summary>
 
-| Setting | Default |
+```json
+{
+  "schemaVersion": 1,
+  "product": "WeavyClips",
+  "scope": "appearance",
+  "values": {
+    "borderRadius": 14,
+    "dockBlur": 12,
+    "dockOpacity": 65
+  }
+}
+```
+
+| Setting | Factory Default |
 | --- | --- |
 | Dock accent / background | `#ffffff` / `#1e1e1e` |
 | Corner radius / button size | `11 px` / `36 px` |
@@ -55,10 +83,10 @@ Export, review, share, or promote your UI configuration cleanly without exposing
 | Shortcut | Scope | Action |
 | --- | --- | --- |
 | `Alt+K` | Weavy & Settings | Toggle Quick Clip Search palette (layout-independent) |
-| `Enter` / `Shift+Enter` | Quick Search | Paste (or copy in Settings) / Copy on Weavy |
-| `Alt+1…5` / `Alt+G` | Quick Search | Switch type filter (`All`..`Images`) / Cycle group filter |
-| `Alt+P` / `Alt+I` / `Alt+Backspace` | Quick Search | Toggle Pin / Inspect in Settings / Delete unlocked clip |
-| `↑` / `↓` / `PageUp` / `PageDown` | Quick Search | Navigate results & update live preview |
+| `Enter` / `Shift+Enter` | Command Palette | Paste (or copy in Settings) / Copy on Weavy |
+| `Alt+1…5` / `Alt+G` | Command Palette | Switch type filter (`All`..`Images`) / Cycle group filter |
+| `Alt+P` / `Alt+I` / `Alt+Backspace` | Command Palette | Toggle Pin / Inspect in Settings / Delete unlocked clip |
+| `↑` / `↓` / `PageUp` / `PageDown` | Command Palette | Navigate results & update live preview |
 | `Alt+1…9` | Weavy (optional) | Quick-paste first 9 pinned clips |
 | `Alt+↑` / `Alt+↓` | Clips Manager / Library | Reorder focused clip (`Custom order`) |
 | `Alt+←` / `Alt+→` | Weavy Dock | Reorder focused pinned clip |
@@ -102,7 +130,7 @@ Clips, version history, presets, and custom defaults stay locally in `chrome.sto
 
 ## Development & Verified Checks (v2.8.0)
 
-Plain JavaScript, HTML, and CSS — zero runtime dependencies. Node.js 22+ is recommended for test tooling.
+Plain JavaScript, HTML, and CSS — zero runtime dependencies. Node.js 22+ is recommended for test tooling (verified on Node.js 24 in CI and Node.js 26 locally).
 
 ```sh
 npm ci --ignore-scripts
@@ -110,10 +138,14 @@ npm test
 npm run test:browser
 ```
 
-- **Syntax & manifest check:** All root `*.js` files pass `node --check`; `manifest.json` (`2.8.0`) matches `package.json` (`2.8.0`).
-- **Regression suite (`tests/regression.cjs`):** 65/65 checks passing (CSS vars, coalesced writes, race protection, `dblclick` slider reset guard, unbounded numeric inputs, negative angles, `-0` normalization, `aria-invalid` sync, CSS4 `rgb()`/`hsl()` parsing, `scroll-padding-top`, `forced-colors`, narrow `clampDockToViewport`, light-dock group dividers, presets, virtual range).
-- **DOM integration (`tests/dom-integration.cjs`):** 119/119 checks passing in LinkeDOM (navigation, 1,200-clip virtualization, segmented radios, `role="switch"`, color popover LIFO `Escape`, snapshot pre-flight diff & promote-to-defaults, `Alt+K` palette Group filter & keyboard actions `Alt+1…5`/`Alt+G`/`Alt+P`/`Alt+I`/`Alt+Backspace`, on-page Library quick-filter chips & Group filter, Clips Manager focus preservation & `aria-pressed`, sort/group filters, Clip Inspector, History `inert` + `Tab` focus trap, dock ARIA, keyboard dock clip tooltips + `Escape` dismiss).
-- **Node test suites (`node --test`):** 39/39 passing (`appearance`, `backup`, `help`, `preferences`, `storage`, including MV3 SW `onStartup`, null/invalid message rejection, prototype-key sanitization, and snapshot validation).
-- **Live Headless Chrome `158.0.8127.37` CDP verification (`tests/browser-verify.cjs`):** 26/26 automated checks passing across `options.html`, `help.html` (EN/RU), and injected `content.js` Weavy host mock at `1440×900`, `800×600` (MV3 popup/side-panel bounds), `390×844`, and `320×568` in both dark & light themes (including light dock), verifying zero console/page errors, zero horizontal overflow, zero clipped clip-row/Library actions, real `dblclick` slider resets, color popover SV pad & LIFO `Escape`, Copy/Paste Settings JSON pre-flight diff, Library quick-filters, and `Alt+K` keyboard shortcuts. *(Live Weavy canvas DataTransfer/Debugger paste requires manual check in an active signed-in Weavy tab.)*
+| Check Suite | Result | Coverage & Scope |
+| --- | --- | --- |
+| **Manifest & JS syntax** | Pass | All `*.js` & `tests/*.cjs` pass `node --check`; `manifest.json`, `package.json`, `package-lock.json` pinned to `2.8.0`; `default-backup.json` validated (`schemaVersion: 3`) |
+| **Regression (`tests/regression.cjs`)** | `65 / 65` | CSS vars, coalesced writes, `dblclick` reset race protection, unbounded numeric inputs, `-0` normalization, `aria-invalid`, CSS4 `rgb()`/`hsl()`, `scroll-padding-top`, `forced-colors`, narrow dock clamp, light-dock dividers |
+| **DOM Integration (`tests/dom-integration.cjs`)** | `119 / 119` | LinkeDOM navigation, 1,200-clip virtualization, segmented radios, `role="switch"`, color popover LIFO `Escape`, snapshot diff & promote-to-defaults, `Alt+K` palette & `Alt+1…5`/`G`/`P`/`I`/`Backspace`, Library chips/groups, `inert` modals, dock tooltips |
+| **Unit Suites (`node --test`)** | `39 / 39` | `appearance`, `backup`, `help`, `preferences`, `storage` — MV3 `onStartup`, null/invalid message rejection, prototype-key sanitization, backup & snapshot validation |
+| **Live Headless Chrome CDP (`tests/browser-verify.cjs`)** | `26 / 26` | Real Chromium CDP (`Chrome/158.0.8127.37` local & Linux Chrome in CI) across `options.html`, `help.html` (EN/RU), and injected `content.js` mock at `1440×900`, `800×600`, `390×844`, `320×568` in dark & light themes: `0` console errors/warnings, `0` page errors, `0` horizontal overflow, `0` clipped actions |
+
+*(Live Weavy canvas `DataTransfer`/Debugger paste requires a manual check in an active signed-in Weavy tab.)*
 
 See [DESIGN.md](DESIGN.md) for visual tokens and [CHANGELOG.md](CHANGELOG.md) for full release history.

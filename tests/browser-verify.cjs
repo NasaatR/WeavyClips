@@ -288,6 +288,11 @@ function startStaticServer() {
     const reqUrl = new URL(req.url, 'http://127.0.0.1');
     let pathname = decodeURIComponent(reqUrl.pathname);
     if (pathname === '/') pathname = '/options.html';
+    if (pathname === '/favicon.ico') {
+      res.writeHead(204);
+      res.end();
+      return;
+    }
     if (pathname === '/weavy.html') {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       res.end(buildWeavyHostHtml());
@@ -435,20 +440,30 @@ async function run() {
     const { sessionId } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
 
     const consoleErrors = [];
+    const consoleWarnings = [];
     const pageErrors = [];
+    const browserLogs = [];
+    const versionInfo = await cdp.send('Browser.getVersion');
     cdp.on('Runtime.consoleAPICalled', params => {
-      if (params.type === 'error') {
-        consoleErrors.push(params.args.map(a => a.value ?? a.description ?? '').join(' '));
-      }
+      const text = params.args.map(a => a.value ?? a.description ?? '').join(' ');
+      if (params.type === 'error') consoleErrors.push(text);
+      else if (params.type === 'warning') consoleWarnings.push(text);
     });
     cdp.on('Runtime.exceptionThrown', params => {
       const ex = params.exceptionDetails;
       pageErrors.push(ex?.exception?.description || ex?.text || 'Uncaught exception');
     });
+    cdp.on('Log.entryAdded', params => {
+      const entry = params.entry;
+      if (entry && (entry.level === 'error' || entry.level === 'warning')) {
+        browserLogs.push(`${entry.source}:${entry.level} ${entry.text} (${entry.url || ''})`);
+      }
+    });
 
     await cdp.send('Page.enable', {}, sessionId);
     await cdp.send('Runtime.enable', {}, sessionId);
     await cdp.send('DOM.enable', {}, sessionId);
+    await cdp.send('Log.enable', {}, sessionId);
     await cdp.send('Page.addScriptToEvaluateOnNewDocument', {
       source: buildChromePreloadScript(sampleClips, defaultSettings)
     }, sessionId);
@@ -928,8 +943,10 @@ async function run() {
     pass('Light Dock theme tokens, Library reset & group divider visibility verified');
 
     assert.equal(consoleErrors.length, 0, 'Console errors found: ' + consoleErrors.join('; '));
+    assert.equal(consoleWarnings.length, 0, 'Console warnings found: ' + consoleWarnings.join('; '));
     assert.equal(pageErrors.length, 0, 'Page uncaught errors found: ' + pageErrors.join('; '));
-    console.log(`\nALL ${checks} LIVE HEADLESS CHROME CHECKS PASSED (0 console errors, 0 page errors).`);
+    assert.equal(browserLogs.length, 0, 'Browser log warnings/errors found: ' + browserLogs.join('; '));
+    console.log(`\nALL ${checks} LIVE HEADLESS CHROME CHECKS PASSED (${versionInfo.product}, 0 console errors/warnings, 0 page errors).`);
   } finally {
     if (cdp) try { cdp.close(); } catch {}
     if (proc) try { proc.kill('SIGKILL'); } catch {}

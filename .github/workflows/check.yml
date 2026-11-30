@@ -28,15 +28,21 @@ jobs:
       - name: Install dev dependencies
         run: npm ci --ignore-scripts
 
-      - name: Validate manifest and script syntax
+      - name: Validate manifest, lockfile and script syntax
         run: |
           node -e "
             const assert = require('node:assert/strict');
             const fs = require('node:fs');
             const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+            const lock = JSON.parse(fs.readFileSync('package-lock.json', 'utf8'));
             const manifest = JSON.parse(fs.readFileSync('manifest.json', 'utf8'));
+            const defBackup = JSON.parse(fs.readFileSync('default-backup.json', 'utf8'));
             assert.equal(manifest.manifest_version, 3);
             assert.equal(manifest.version, pkg.version);
+            assert.equal(lock.version, pkg.version);
+            assert.equal(lock.packages?.['']?.version, pkg.version);
+            assert.equal(defBackup.schemaVersion, 3);
+            assert.ok(fs.existsSync('tests/baseline-manifest.json'));
             assert.ok(fs.existsSync(manifest.background.service_worker));
             assert.ok(fs.existsSync(manifest.options_page));
             assert.ok(fs.existsSync(manifest.side_panel.default_path));
@@ -46,7 +52,7 @@ jobs:
               }
             }
           "
-          for f in *.js; do node --check "$f"; done
+          for f in *.js tests/*.cjs; do node --check "$f"; done
 
       - name: Run test suite
         run: npm test
