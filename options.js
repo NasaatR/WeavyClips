@@ -1234,7 +1234,8 @@ function initNavigation() {
       updatePreviewAlignment();
     }, { rootMargin: '200px 0px' });
     sections.forEach(section => visibility.observe(section));
-    window.addEventListener('pagehide', () => visibility.disconnect(), { once: true });
+    const onVisibilityHide = e => { if (!e?.persisted) { visibility.disconnect(); window.removeEventListener('pagehide', onVisibilityHide); } };
+    window.addEventListener('pagehide', onVisibilityHide);
   } else {
     sections.forEach(section => visibleSettingsSections.add(section.id));
     sections.forEach(section => refreshSection(section.id));
@@ -1242,7 +1243,8 @@ function initNavigation() {
   const observer = new ResizeObserver(() => { updateTopbarOffset(); updatePreviewAlignment(); updatePositionPreview(); });
   observer.observe(document.querySelector('.container'));
   observer.observe(document.querySelector('.settings-topbar'));
-  window.addEventListener('pagehide', () => observer.disconnect(), { once: true });
+  const onResizeObsHide = e => { if (!e?.persisted) { observer.disconnect(); window.removeEventListener('pagehide', onResizeObsHide); } };
+  window.addEventListener('pagehide', onResizeObsHide);
   updateTopbarOffset();
 }
 
@@ -2084,8 +2086,17 @@ function notify(message, undo) {
 
 function renderUI() { renderSettings(); renderClipsList(); }
 async function init() {
-  await chrome.runtime.sendMessage({ action: 'initializeDefaults' });
-  chrome.storage.local.get(['clips', 'clipsRevision', 'settings', 'appearancePresets', 'customDefaults'], r => {
+  try {
+    await chrome.runtime.sendMessage({ action: 'initializeDefaults' });
+  } catch (error) {
+    console.warn('[WeavyClips] initializeDefaults failed in options:', error);
+  }
+  chrome.storage.local.get(['clips', 'clipsRevision', 'settings', 'appearancePresets', 'customDefaults'], raw => {
+    if (chrome.runtime?.lastError) {
+      console.error('[WeavyClips] Failed to read storage:', chrome.runtime.lastError.message);
+      return;
+    }
+    const r = raw || {};
     state.clips = r.clips || [];
     clipStore.reset(state.clips, r.clipsRevision);
     customPresets = WeavyAppearance.sanitizePresets(r.appearancePresets);
@@ -2118,24 +2129,26 @@ function onStorageChanged(ch, area) {
 chrome.storage.onChanged.addListener(onStorageChanged);
 
 // Hand remaining edits to the worker when the settings tab closes.
-window.addEventListener('pagehide', () => {
+window.addEventListener('pagehide', event => {
   clipStore.flush();
   if (settingsJobs.length > 1) chrome.runtime.sendMessage({ action: 'patchSettings', patch: Object.assign({}, ...settingsJobs) }).catch(() => {});
   clearTimeout(notifyTimer);
   if (previewFrame) { cancelAnimationFrame(previewFrame); previewFrame = 0; }
   if (clipsRenderFrame) { cancelAnimationFrame(clipsRenderFrame); clipsRenderFrame = 0; }
   if (resizeFrame) { cancelAnimationFrame(resizeFrame); resizeFrame = 0; }
-  window.removeEventListener('scroll', updatePreviewAlignment);
-  window.removeEventListener('resize', onWindowResize);
-  document.removeEventListener('keydown', onGlobalKeydown);
-  chrome.storage?.onChanged?.removeListener?.(onStorageChanged);
   document.getElementById('wc-command-palette')?._close?.();
   closeIconPicker();
   closeColorPopover(false);
   document.getElementById('clip-history-overlay')?._close?.();
-  document.getElementById('wc-snapshot-dialog')?.remove();
-  document.getElementById('wc-clip-inspector')?.remove();
-  document.getElementById('wc-new-clip-dialog')?.remove();
-  clipsView?.destroy();
+  if (!event?.persisted) {
+    window.removeEventListener('scroll', updatePreviewAlignment);
+    window.removeEventListener('resize', onWindowResize);
+    document.removeEventListener('keydown', onGlobalKeydown);
+    chrome.storage?.onChanged?.removeListener?.(onStorageChanged);
+    document.getElementById('wc-snapshot-dialog')?.remove();
+    document.getElementById('wc-clip-inspector')?.remove();
+    document.getElementById('wc-new-clip-dialog')?.remove();
+    clipsView?.destroy();
+  }
 });
 init();

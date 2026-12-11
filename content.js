@@ -53,9 +53,18 @@ function getRotatingIcon(type, counters) {
 }
 
 async function init() {
-  await chrome.runtime.sendMessage({action:'initializeDefaults'});
+  try {
+    await chrome.runtime.sendMessage({action:'initializeDefaults'});
+  } catch (error) {
+    console.warn('[WeavyClips] initializeDefaults failed, continuing with local storage:', error);
+  }
   console.log('[WeavyClips] Initializing...');
-  chrome.storage.local.get(['clips', 'clipsRevision', 'settings', 'dockPositions'], (result) => {
+  chrome.storage.local.get(['clips', 'clipsRevision', 'settings', 'dockPositions'], (rawResult) => {
+    if (chrome.runtime?.lastError) {
+      console.error('[WeavyClips] Failed to read storage:', chrome.runtime.lastError.message);
+      return;
+    }
+    const result = rawResult || {};
     state.clips = result.clips || [];
     clipStore.reset(state.clips,result.clipsRevision);
     state.settings = normalizeSettings(result.settings || {});
@@ -142,17 +151,13 @@ const clipStore=new WeavyClips.Client({get:()=>state.clips,set:clips=>{state.cli
 function saveClips(immediate=false){return clipStore.save(immediate);}
 function onWindowBlur(){if(state.isDragging)onDragEnd();}
 window.addEventListener('blur',onWindowBlur);
-window.addEventListener('pagehide',()=>{
+window.addEventListener('pagehide', event => {
   clipStore.flush();
   clearTimeout(dockHideTimer);
   if(clipRenderFrame){cancelAnimationFrame(clipRenderFrame);clipRenderFrame=0;}
   if(clampDockFrame){cancelAnimationFrame(clampDockFrame);clampDockFrame=0;}
   if(state.rafId){cancelAnimationFrame(state.rafId);state.rafId=null;}
   if(state.isDragging){state.isDragging=false;document.removeEventListener('mousemove',onDragMove);document.removeEventListener('mouseup',onDragEnd);}
-  window.removeEventListener('resize',scheduleClampDock);
-  window.removeEventListener('blur',onWindowBlur);
-  document.removeEventListener('keydown',onGlobalKeydown);
-  chrome.storage?.onChanged?.removeListener?.(onStorageChanged);
   document.getElementById('wc-command-palette')?._close?.();
   const toast=document.getElementById('wc-toast');
   if(toast?._timer)clearTimeout(toast._timer);
@@ -160,6 +165,18 @@ window.addEventListener('pagehide',()=>{
   hideContextMenu();
   closeLibraryModal();
   closeClipHistory();
+  if(!event?.persisted){
+    window.removeEventListener('resize',scheduleClampDock);
+    window.removeEventListener('blur',onWindowBlur);
+    document.removeEventListener('keydown',onGlobalKeydown);
+    chrome.storage?.onChanged?.removeListener?.(onStorageChanged);
+  }
+});
+window.addEventListener('pageshow', event => {
+  if (event?.persisted) {
+    scheduleClampDock();
+    scheduleDockHide();
+  }
 });
 
 function saveSettings() {
@@ -574,7 +591,7 @@ async function saveCurrentClipboard() {
       return;
     }
 
-    const countersRes = await new Promise(resolve => chrome.storage.local.get(['iconCounters'], resolve));
+    const countersRes = await new Promise(resolve => chrome.storage.local.get(['iconCounters'], r => resolve(chrome.runtime?.lastError ? {} : (r || {}))));
     const counters = countersRes.iconCounters || { jsonIdx: 0, textIdx: 0, imageIdx: 0 };
     const { icon, nextIdx } = getRotatingIcon(type, counters);
     chrome.storage.local.set({ iconCounters: nextIdx });
@@ -1476,7 +1493,7 @@ function onGlobalKeydown(event) {
   if (document.getElementById('wc-command-palette')) return;
   if (!state.settings.quickPasteEnabled || !event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
   const target = event.target;
-  if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
+  if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) return;
   const codeMatch = /^Digit([1-9])$/.exec(event.code || '');
   const n = codeMatch ? Number(codeMatch[1]) : Number(event.key);
   if (!Number.isInteger(n) || n < 1 || n > 9) return;
