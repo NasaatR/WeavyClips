@@ -87,3 +87,40 @@ test('worker registers onStartup, rejects null messages and strips prototype key
  await new Promise(r=>message({action:'openOptions'},{id:'test',tab:{id:4,windowId:9}},r));
  assert.equal(calls.side[0].windowId,9);
 });
+
+test('debugger shortcuts serialize per tab and reject non-Weavy origins',async()=>{
+ const store={settings:{settingsSchemaVersion:8},clips:[]};
+ let message,attached=0,maxConcurrent=0,attachCount=0,detachCount=0;
+ const c=vm.createContext({
+  console,setTimeout,clearTimeout,queueMicrotask,URL,
+  crypto:require('node:crypto').webcrypto,
+  navigator:{userAgent:'Windows'},
+  fetch:async()=>({ok:true,json:async()=>clone(seed)}),
+  chrome:{
+   storage:{local:{async get(){return clone(store)},async set(values){Object.assign(store,clone(values));}},onChanged:{addListener(){}}},
+   runtime:{id:'test',getURL:p=>p,openOptionsPage:async()=>{},onMessage:{addListener(fn){message=fn}},onInstalled:{addListener(){}},onStartup:{addListener(){}}},
+   action:{onClicked:{addListener(){}}},
+   sidePanel:{setPanelBehavior:async()=>{},open:async()=>{}},
+   tabs:{query:async()=>[],onRemoved:{addListener(){}}},
+   debugger:{
+    attach(target,ver,cb){attached++;attachCount++;maxConcurrent=Math.max(maxConcurrent,attached);setTimeout(()=>cb(),15);},
+    sendCommand(target,method,params,cb){setTimeout(()=>cb({}),2);},
+    detach(target,cb){attached--;detachCount++;setTimeout(()=>cb(),5);}
+   }
+  }
+ });
+ c.importScripts=f=>vm.runInContext(read(f),c);vm.runInContext(read('background.js'),c);
+ const badSender={id:'test',tab:{id:7,url:'https://evil.example/canvas'}};
+ const denied=await new Promise(r=>message({action:'forceSystemCopy'},badSender,r));
+ assert.equal(denied.success,false);
+ assert.equal(attachCount,0);
+
+ const weavySender={id:'test',tab:{id:7,url:'https://app.weavy.ai/flow/123'}};
+ const [r1,r2]=await Promise.all([
+  new Promise(r=>message({action:'forceSystemCopy'},weavySender,r)),
+  new Promise(r=>message({action:'forceSystemPaste'},weavySender,r))
+ ]);
+ assert.equal(r1.success,true);assert.equal(r2.success,true);
+ assert.equal(maxConcurrent,1,'concurrent debugger attach must be serialized');
+ assert.equal(attachCount,2);assert.equal(detachCount,2);assert.equal(attached,0);
+});

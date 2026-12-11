@@ -39,6 +39,26 @@ function detachDebugger(tabId) {
   });
 }
 
+function isWeavyTabUrl(rawUrl) {
+  try {
+    const url = new URL(rawUrl);
+    return (url.protocol === 'https:' || url.protocol === 'http:') && url.hostname === 'app.weavy.ai';
+  } catch {
+    return false;
+  }
+}
+
+const debuggerQueues = new Map();
+function runSerializedDebuggerShortcut(tabId, key) {
+  const previous = debuggerQueues.get(tabId) || Promise.resolve();
+  const next = previous.catch(() => {}).then(() => forceSystemShortcut(tabId, key));
+  debuggerQueues.set(tabId, next);
+  next.finally(() => {
+    if (debuggerQueues.get(tabId) === next) debuggerQueues.delete(tabId);
+  });
+  return next;
+}
+
 async function forceSystemShortcut(tabId, key) {
   await attachDebugger(tabId);
 
@@ -283,7 +303,8 @@ function importBackup(data){
     if(settings)settings._revision=(Number(stored.settings?._revision)||0)+1;
     const presets=WeavyAppearance.sanitizePresets(stored.appearancePresets),presetIds=new Set(presets.map(p=>p.id));
     presets.push(...WeavyAppearance.sanitizePresets(backup.appearancePresets).filter(p=>!presetIds.has(p.id)));
-    const nextStore={clips:[...clips,...incoming],clipsRevision:(Number(stored.clipsRevision)||0)+1,settings,appearancePresets:presets};
+    const nextStore={clips:[...clips,...incoming],clipsRevision:(Number(stored.clipsRevision)||0)+1,appearancePresets:presets};
+    if(settings)nextStore.settings=settings;
     if(backup.customDefaults&&typeof backup.customDefaults==='object'&&!Array.isArray(backup.customDefaults)){
       try{nextStore.customDefaults={...(stored.customDefaults||{}),...WeavyDefaults.parseSnapshot({values:backup.customDefaults}).values};}catch{}
     }
@@ -380,14 +401,14 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
   if (msg.action === 'forceSystemCopy' || msg.action === 'forceSystemPaste') {
     const tabId = sender.tab?.id;
-    if (!tabId) {
-      sendResponse({ success: false, error: 'No source tab available' });
+    if (!tabId || !isWeavyTabUrl(sender.tab?.url || sender.url || '')) {
+      sendResponse({ success: false, error: 'No Weavy source tab available' });
       return true;
     }
 
     const key = msg.action === 'forceSystemCopy' ? 'c' : 'v';
     console.log(`[WeavyClips] Executing debugger Ctrl/Cmd+${key.toUpperCase()}`);
-    forceSystemShortcut(tabId, key)
+    runSerializedDebuggerShortcut(tabId, key)
       .then(() => sendResponse({ success: true }))
       .catch((error) => {
         console.error('[WeavyClips] Debugger shortcut error:', error);
@@ -407,9 +428,17 @@ chrome.runtime.onStartup?.addListener(() => {
   ensureDefaults().catch(console.error);
 });
 
+chrome.tabs?.onRemoved?.addListener(tabId => {
+  debuggerQueues.delete(tabId);
+});
+
 // Native toolbar clicks open the panel when configured by Chrome, or a full tab.
 chrome.action?.onClicked.addListener(async()=>{
-  await ensureDefaults();
-  if(settingsOpenMode!=='sidePanel')await chrome.runtime.openOptionsPage();
+  try {
+    await ensureDefaults();
+    if(settingsOpenMode!=='sidePanel')await chrome.runtime.openOptionsPage();
+  } catch (error) {
+    console.error('[WeavyClips] Toolbar action failed:', error);
+  }
 });
 ensureDefaults().catch(console.error);
