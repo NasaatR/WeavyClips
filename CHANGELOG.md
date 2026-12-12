@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.9.0 — 2026-12-12
+
+- Add a searchable toolbar popup with pinning, Recent, clipboard capture and direct downloads. Preserve legacy tab and side-panel behavior on upgrade.
+- Add System, Light, Dark and Custom grayscale themes. Unify action icons, keyboard focus, motion preferences and narrow layouts.
+- Add Shift-click capture and copy, Alt+S, Alt+R and Ctrl+Enter. Page through the complete search result set.
+- Import settings from JSON files or the clipboard with a preview. Support exact numeric values beyond slider scales.
+- Target the visible canvas, report unconfirmed pastes, guard clipboard restoration and clean up temporary image resources.
+- Serialize usage updates, project coordinates and settings writes. Respect locks during bulk clear and stale cross-tab writes.
+- Expand regression, DOM, worker and browser coverage. See [ASTRA_CHANGES.md](ASTRA_CHANGES.md) for the patch inventory and verification limits.
+
 ## 2.8.0 — 2026-11-30
 
 - Add **Quick-Filter Chips & Dynamic Group Filter** to the on-page Weavy Library (`All`, `Pinned`, `Text`, `JSON`, `Images` + Group dropdown + one-click `Reset filters` empty state).

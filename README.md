@@ -3,49 +3,33 @@
 **English** · [Русский](README-RU.md)
 
 [![Check extension](https://github.com/NasaatR/WeavyClips/actions/workflows/check.yml/badge.svg)](https://github.com/NasaatR/WeavyClips/actions/workflows/check.yml)
-![Version 2.8.0](https://img.shields.io/badge/version-2.8.0-161616?style=flat)
+![Version 2.9.0](https://img.shields.io/badge/version-2.9.0-161616?style=flat)
 ![Chrome MV3 116+](https://img.shields.io/badge/Chrome-MV3%20(116%2B)-2b2b2b?style=flat)
 ![Local-Only Storage](https://img.shields.io/badge/storage-100%25%20local-2b2b2b?style=flat)
 ![Zero Runtime Dependencies](https://img.shields.io/badge/dependencies-0-2b2b2b?style=flat)
 
-Chrome MV3 extension for **[app.weavy.ai](https://app.weavy.ai/)** that captures text prompts, JSON subgraphs, and images from the canvas into a floating `R=G=B` monochrome dock with split-preview command search (`Alt+K`), clip version history, and portable settings snapshots.
+Weavy Clips stores prompts, JSON subgraphs and images in your Chrome profile. The floating dock runs on [app.weavy.ai](https://app.weavy.ai/). The toolbar popup gives you access to your library while other tabs are open.
 
----
+## First use
 
-## Surfaces at a Glance
+1. On a Weavy canvas, select a node or group and press **Alt+S**. To capture what you already copied, **Shift-click Save** on the dock.
+2. Click a pinned clip to paste. **Shift-click** to copy it instead. Right-click for Download, Rename, Update and Version history.
+3. If the canvas does not acknowledge the paste, check it first. **Copy instead** puts the clip on the clipboard so you can paste manually. The extension sends only one paste event.
+4. Open **Library** for filters, reordering and locks. Use the sliders button to open Settings in the configured tab or side panel. **Clips Manager** can edit text and JSON, duplicate clips, assign groups, inspect history and sort by usage or recency.
 
-| Surface | Entry Point | Highlights |
-| --- | --- | --- |
-| **Floating Dock** | Injected on `app.weavy.ai` | One-click **💾** capture, pinned clips, drag/keyboard reorder, per-path position, auto-hide, keyboard tooltips |
-| **On-page Library** | Dock `≡` button | Virtualized list, quick-filter chips (`All`, `Pinned`, `Text`, `JSON`, `Images`), dynamic **Group** filter, direct **📥 Import** / **📤 Export** |
-| **Command Palette** | `Alt+K` anywhere | Split-pane JSON/text/image preview, `Alt+1…5` type filters, `Alt+G` group cycle, `Alt+P` pin, `Alt+I` inspect, `Alt+Backspace` delete |
-| **Settings & Manager** | Dock **⚙️** / Toolbar icon | Full tab or native `chrome.sidePanel`, presets, double-click slider resets, 2D SV + `EyeDropper` color popover, Clips Manager & Inspector |
-| **Offline Help** | Settings **Help** link | Bundled EN/RU documentation (`help.html`) with automatic browser language detection and saved light/dark page theme |
+## Toolbar popup
 
----
+A new profile opens the popup on toolbar clicks. **Upgrading keeps direct toolbar access to your tab or side panel.** Enable **Settings → Backup → Quick popup on toolbar click** to use the popup. The tab or side-panel preference still controls the Settings button.
 
-## Key Features
+Search by name, group, type or indexed text. Use **All**, **Pinned** or **Recent**, then copy, star or download an item. Recent includes clips used since the upgrade. The popup reads the clipboard only when you request a save. Saving pins the clip and respects the duplicate preference. Popup results are paged in groups of 30. The canvas and Settings search show 60 at a time. Both let you reach the last result.
 
-- **Fast Capture & Paste:** Save canvas selections with **💾**, paste back via **DataTransfer**, **Debugger `Ctrl+V`**, or **Copy only**, reorder pinned clips directly on the dock (`Alt+←`/`→`) or in Library, and filter Library by type, pinned status, search terms, and **Group** with one-click **Reset filters**.
-- **Keyboard-First Command Palette (`Alt+K`):** Layout-independent (`KeyboardEvent.code`) `Alt+K` toggles search open and closed, with type/pinned chips (`Alt+1…5`), dynamic **Group** selector (`Alt+G`), `↑`/`↓`/`PageUp`/`PageDown` navigation, formatted JSON/text & image preview, and instant **Paste** (`Enter`), **Copy** (`Shift+Enter`), **Pin** (`Alt+P`), **Inspect** (`Alt+I`), and **Delete with Undo** (`Alt+Backspace`).
-- **Clips Manager & Inspector:** Filter by type or **Group**, sort by **Custom order**, **Recently updated**, **Most used**, or **Name (A–Z)**, create clips via **+ New clip** (manual or from clipboard), edit/format payloads in **Clip Inspector** with auto-versioning, duplicate clips, download images, and reorder via drag or **↑ / ↓** (`Alt+Arrows`).
-- **Strict `R=G=B` Monochrome UI & Precision Controls:** Independent dock and settings-page themes, 4 built-in presets (`Default`, `Glass`, `Solid`, `Compact`) plus custom presets, segmented radio controls, paired sliders + unbounded exact numeric inputs (with wheel-step guard), **double-click slider reset**, and a viewport-clamped 2D SV + `EyeDropper` color popover supporting HEX, RGB, and HSL (including CSS4 space-separated syntax).
-- **Accessible & Reflow-Ready (WCAG 2.2 AA):** Full keyboard navigation (`Tab`, `Shift+Tab`, LIFO `Escape`, `inert` background isolation, focus preservation across list/modal updates, keyboard dock clip tooltips), `>= 24×24 CSS px` interactive targets, `scroll-padding-top` clearance behind the sticky bar, `320–400 px` side-panel reflow without clipped actions, `200%` text scaling, and Windows High Contrast (`forced-colors: active`).
+## Appearance and backups
 
----
-
-## Settings Snapshot Workflow (Copy / Paste & Defaults)
-
-Export, review, share, or promote your UI configuration cleanly without exposing clip payloads, screen coordinates, or secrets.
-
-1. **Copy a snapshot:** Click **Copy settings** (in **Backup**) or **Copy appearance** (in **Appearance**) to copy a versioned JSON object (`schemaVersion: 1`, `product: "WeavyClips"`, `scope`, `saveState`, `units`, `values`).
-2. **Paste & preview diff:** Click **Paste settings…** (or **Paste…**) and paste any snapshot or partial JSON object (e.g. `{"borderRadius": 14, "dockBlur": 12}`).
-3. **Inspect Pre-flight Diff:** Review every `setting: current → incoming` change (with color swatches and explicit `0`/`off`/`Unlimited` values) before applying.
-4. **Choose how to apply:**
-   - **Apply now** — updates active settings live without overwriting local reset targets.
-   - **Apply & set as defaults** — applies live and saves those values as your **Custom local defaults** (used by all `↺` reset buttons and slider double-clicks; also accessible via **Save current as local defaults**).
-   - **Download `default-backup.json`** — exports a clean, clip-free `schemaVersion: 3` backup seed ready to bundle or share (also available in **Backup → Export `default-backup.json`**).
-5. **Restore factory baseline:** Click **Restore factory defaults** in **Backup → Restore defaults & clear data** whenever you want to clear custom defaults.
+- Choose **System**, **Light**, **Dark** or **Custom**. System follows the OS. Custom preserves separate dock and Settings tones. Color values from older presets, the eyedropper or HEX/RGB/HSL fields become grayscale. Image previews are grayscale. Downloaded images retain their original bytes and colors.
+- Double-click a slider to restore a saved local default or the factory value. Numeric fields can extend the slider scale. Finite values are required, with meaningful minima for dimensions. Visual opacity saturates at 100%. Version limit 0 means unlimited.
+- **Copy settings** copies portable settings JSON. **Import settings…** accepts a clipboard read, manual paste or JSON file. Review changes before applying. **Apply & set as defaults** also updates future resets. The appearance section has a narrower snapshot for styling only.
+- **Export JSON** includes actual clips, history, settings, presets and local defaults. Store the file privately. **Import JSON** adds missing IDs and applies included settings. Imports accept files up to 64 MiB. A failed save can be retried from the open page.
+- Locks protect content, history and deletion. **Clear unlocked clips** preserves locked entries.
 
 <details>
 <summary>Example snapshot JSON &amp; factory appearance defaults</summary>
@@ -80,8 +64,15 @@ Export, review, share, or promote your UI configuration cleanly without exposing
 
 ## Keyboard Shortcuts
 
+Keyboard shortcuts use physical key positions (`KeyboardEvent.code`) on RU and EN layouts.
+
 | Shortcut | Scope | Action |
 | --- | --- | --- |
+| `Alt+S` | Weavy / popup | Capture selection as configured / save clipboard |
+| `Ctrl+Enter` | Search / popup | Download selected file |
+| `Alt+R` | Search / popup | Toggle recent-first sorting / show recently used clips |
+| `Alt+K` / `Alt+P` | Popup | Focus search / toggle pin |
+| `Alt+1` / `Alt+2` | Popup | Show All / Pinned |
 | `Alt+K` | Weavy & Settings | Toggle Quick Clip Search palette (layout-independent) |
 | `Enter` / `Shift+Enter` | Command Palette | Paste (or copy in Settings) / Copy on Weavy |
 | `Alt+1…5` / `Alt+G` | Command Palette | Switch type filter (`All`..`Images`) / Cycle group filter |
@@ -96,26 +87,15 @@ Export, review, share, or promote your UI configuration cleanly without exposing
 
 ---
 
-## Install & Update
+## Install and update
 
-### Install from source
+For a fresh installation, extract the full project into a permanent folder. For a patch, merge its contents into the original folder beside `manifest.json`. Open `chrome://extensions`, enable Developer mode and choose **Load unpacked**. Chrome 116 or later can run the extension without a build.
 
-1. **[Download the latest ZIP](https://github.com/NasaatR/WeavyClips/archive/refs/heads/main.zip)** and extract it to a permanent folder (or use the unpacked `extension/` folder from the release artifacts).
-2. Open `chrome://extensions` and enable **Developer mode**.
-3. Click **Load unpacked** and select the folder containing `manifest.json`.
-4. Open or refresh [app.weavy.ai](https://app.weavy.ai/). No Node.js or build step is required to run the extension.
+For an existing installation, export a full backup first. Copy the updated files into **the same folder Chrome already uses**. Keep the extension installed. Select **Reload** in `chrome://extensions`, refresh your Weavy tabs and reopen Settings. See [the v2.9.0 patch notes](ASTRA_CHANGES.md) for verification details.
 
-### Update safely without losing clips
+## Data and permissions
 
-1. Export a backup via **Backup → Export JSON**.
-2. Extract the new release separately and copy the runtime files into **the same folder Chrome already uses** (do not uninstall first).
-3. Click **Reload** in `chrome://extensions`, refresh open Weavy tabs, and reopen Settings.
-
----
-
-## Data, Permissions & Privacy
-
-Clips, version history, presets, and custom defaults stay locally in `chrome.storage.local` within your browser profile. Nothing leaves your machine.
+Clips, history, presets and settings live in `chrome.storage.local`. There is no remote sync or analytics. Copying, downloading and pasting intentionally expose the chosen content to the clipboard, download destination or Weavy page.
 
 | Permission | Purpose |
 | --- | --- |
@@ -123,14 +103,14 @@ Clips, version history, presets, and custom defaults stay locally in `chrome.sto
 | `clipboardRead`, `clipboardWrite` | Read selections and copy/paste clip payloads |
 | `storage`, `unlimitedStorage` | Persist clips, history, presets, and settings locally |
 | `tabs` | Query and sync open Weavy tabs |
-| `debugger` | Optional hardware-like `Ctrl+C` / `Ctrl+V` simulation |
+| `debugger` | Optional debugger-driven `Ctrl+C` / `Ctrl+V` simulation |
 | `sidePanel` | Optional native Chrome side panel for Settings |
 
 ---
 
-## Development & Verified Checks (v2.8.0)
+## Development checks
 
-Plain JavaScript, HTML, and CSS — zero runtime dependencies. Node.js 22+ is recommended for test tooling (verified on Node.js 24 in CI and Node.js 26 locally).
+With Node.js 24 and a compatible Chromium executable, run the following commands at the project root.
 
 ```sh
 npm ci --ignore-scripts
@@ -138,14 +118,4 @@ npm test
 npm run test:browser
 ```
 
-| Check Suite | Result | Coverage & Scope |
-| --- | --- | --- |
-| **Manifest & JS syntax** | Pass | All `*.js` & `tests/*.cjs` pass `node --check`; `manifest.json`, `package.json`, `package-lock.json` pinned to `2.8.0`; `default-backup.json` validated (`schemaVersion: 3`) |
-| **Regression (`tests/regression.cjs`)** | `65 / 65` | CSS vars, coalesced writes, `dblclick` reset race protection, unbounded numeric inputs, `-0` normalization, `aria-invalid`, CSS4 `rgb()`/`hsl()`, `scroll-padding-top`, `forced-colors`, narrow dock clamp, light-dock dividers |
-| **DOM Integration (`tests/dom-integration.cjs`)** | `119 / 119` | LinkeDOM navigation, 1,200-clip virtualization, segmented radios, `role="switch"`, color popover LIFO `Escape`, snapshot diff & promote-to-defaults, `Alt+K` palette & `Alt+1…5`/`G`/`P`/`I`/`Backspace`, Library chips/groups, `inert` modals, dock tooltips |
-| **Unit Suites (`node --test`)** | `39 / 39` | `appearance`, `backup`, `help`, `preferences`, `storage` — MV3 `onStartup`, null/invalid message rejection, prototype-key sanitization, backup & snapshot validation |
-| **Live Headless Chrome CDP (`tests/browser-verify.cjs`)** | `26 / 26` | Real Chromium CDP (`Chrome/158.0.8127.37` local & Linux Chrome in CI) across `options.html`, `help.html` (EN/RU), and injected `content.js` mock at `1440×900`, `800×600`, `390×844`, `320×568` in dark & light themes: `0` console errors/warnings, `0` page errors, `0` horizontal overflow, `0` clipped actions |
-
-*(Live Weavy canvas `DataTransfer`/Debugger paste requires a manual check in an active signed-in Weavy tab.)*
-
-See [DESIGN.md](DESIGN.md) for visual tokens and [CHANGELOG.md](CHANGELOG.md) for full release history.
+Set `CHROME_PATH` if needed. The browser suite serves local fixtures and mocks Chrome extension APIs. It writes download checks to its temporary profile. **Only on a disposable machine with a private clipboard**, set `WEAVY_ISOLATED_CLIPBOARD=1` for the additional real Chromium clipboard check. That test replaces clipboard contents. Test the installed extension separately in Weavy before production use.

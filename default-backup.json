@@ -2,6 +2,8 @@
   "schemaVersion": 3,
   "clips": [],
   "settings": {
+    "themeMode": "custom",
+    "toolbarPopup": true,
     "accentColor": "#ffffff",
     "bgColor": "#1e1e1e",
     "borderRadius": 11,

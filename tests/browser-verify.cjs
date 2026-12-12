@@ -56,6 +56,7 @@ function buildWeavyHostHtml() {
   <script src="/factory.js"></script>
   <script src="/clips.js"></script>
   <script src="/backup.js"></script>
+  <script src="/transfer.js"></script>
   <script src="/ui.js"></script>
   <script src="/content.js"></script>
 </body>
@@ -941,6 +942,259 @@ async function run() {
     await dispatchKey('Escape', 'Escape', 0, 27);
     await waitMs(50);
     pass('Light Dock theme tokens, Library reset & group divider visibility verified');
+
+    // 10. Reset the mock with a deep library and two known project positions.
+    const extra=Array.from({length:121},(_,i)=>({...sampleClips[0],id:'batch-'+i,name:'Строка '+i,
+      content:'Значение '+i,group:'Batch',pinned:false,sortOrder:5+i,versions:[],lastUsedAt:i===110?200:0}));
+    const big=[...sampleClips,...extra];
+    await evalJs(`chrome.storage.local.set({
+      clips:${JSON.stringify(big)},clipsRevision:500,settings:{...${JSON.stringify(defaultSettings)},_revision:500,themeMode:'dark',toolbarPopup:true},
+      dockPositions:{[location.origin+'/flow/test']:{top:'70px',bottom:'auto',left:'55px',right:'auto'}}
+    })`);
+    await navigate('/weavy.html',1100,768);
+    await evalJs(`(() => {
+      const main=document.querySelector('main');
+      main.insertAdjacentHTML('beforeend','<canvas hidden></canvas><div class="react-flow__pane" style="height:300px"><span>Canvas</span></div>');
+      const pane=main.querySelector('.react-flow__pane');
+      window.observed=[];
+      pane.addEventListener('paste',e=>{
+        window.observed.push([e.target.className,e.clipboardData.getData('text/plain'),e.clipboardData.getData('application/json')]);
+        if(window.acceptPaste)e.preventDefault();
+      });
+      window.acceptPaste=true;
+      return navigator.clipboard.writeText('untouched');
+    })()`);
+    await evalJs(`document.querySelector('.wc-clip-btn[data-clip-id=c2]').click()`);
+    await waitMs(100);
+    assert.deepEqual(await evalJs('window.observed'),[['react-flow__pane',sampleClips[1].content,sampleClips[1].content]]);
+    assert.equal(await evalJs('document.activeElement.className'),'react-flow__pane');
+    assert.equal(await evalJs('navigator.clipboard.readText()'),'untouched');
+    pass('Canvas paste targets the visible pane with plain text and JSON, preserving the clipboard');
+
+    await waitMs(210);
+    await evalJs(`window.acceptPaste=false;document.querySelector('.wc-clip-btn[data-clip-id=c1]').click()`);
+    await waitMs(60);
+    assert.equal(await evalJs('window.observed.length'),2);
+    assert.equal(await evalJs(`document.querySelector('#wc-undo-btn').textContent`),'Copy instead');
+    assert.equal(await evalJs('navigator.clipboard.readText()'),'untouched');
+    await evalJs(`document.querySelector('#wc-undo-btn').click()`);
+    await waitMs(65);
+    assert.equal(await evalJs('navigator.clipboard.readText()'),sampleClips[0].content);
+    assert.equal(await evalJs('window.observed.length'),2);
+    pass('Unconfirmed paste offers an explicit Copy instead and never double-pastes');
+
+    await evalJs(`(async()=>{
+      await navigator.clipboard.writeText('Прямое сохранение');
+      document.getElementById('wc-save-btn').dispatchEvent(new MouseEvent('click',{bubbles:true,shiftKey:true}));
+    })()`);
+    await waitMs(100);
+    assert.equal(await evalJs(`(async()=>(await chrome.storage.local.get('clips')).clips.at(-1).content)()`),'Прямое сохранение');
+    pass('Shift-click saves the current clipboard even with verified selection capture enabled');
+
+    const lifecycle=await evalJs(`(async()=>{
+      const nextTick=()=>new Promise(r=>setTimeout(r,5));
+      const button=document.querySelector('#wc-library-btn');
+      const lists=[];
+      for(let i=0;i<15;i++){
+        button.click();
+        const panel=document.querySelector('#wc-library-panel');
+        lists.push(panel._virtualList);
+        if(i%2)document.querySelector('#wc-library-close').click();else panel.remove();
+        await nextTick();
+      }
+      document.querySelector('#wc-dock').remove();
+      await nextTick();
+      return [lists.every(v=>v.destroyed&&v.items.length===0),document.querySelectorAll('#wc-dock').length,!!document.querySelector('#wc-library-panel')];
+    })()`);
+    assert.deepEqual(lifecycle,[true,1,false]);
+    pass('15 normal/host-driven Library removals destroy virtual lists and a lost dock remounts once');
+
+    await evalJs(`history.pushState({},'','/flow/test?tab=canvas')`);
+    await waitMs(140);
+    assert.deepEqual(await evalJs(`(()=>{const d=document.querySelector('#wc-dock');return [d.style.left,d.style.top]})()`),['55px','70px']);
+    pass('Single-page project change restores the correct saved position without refreshing');
+
+    const guarded=await evalJs(`(()=>{
+      const input=document.createElement('span');input.setAttribute('role','textbox');document.body.appendChild(input);
+      const event=init=>new KeyboardEvent('keydown',{bubbles:true,cancelable:true,altKey:true,key:'ы',code:'KeyS',...init});
+      const ok=[input.dispatchEvent(event({})),document.dispatchEvent(event({isComposing:true})),document.dispatchEvent(event({repeat:true})),document.dispatchEvent(event({ctrlKey:true}))];
+      input.remove();return ok;
+    })()`);
+    assert.ok(guarded.every(Boolean));
+    pass('Alt+S leaves editable targets, Ctrl+Alt, composition and repeats alone');
+
+    await dispatchKey('л','KeyK',1,75);
+    await waitMs(45);
+    await evalJs(`(()=>{const input=document.querySelector('#wc-command-query');input.value='Batch';input.dispatchEvent(new Event('input'))})()`);
+    assert.equal(await evalJs(`document.querySelectorAll('#wc-command-results [role=option]').length`),60);
+    for(let i=0;i<10;i++)await dispatchKey('PageDown','PageDown',0,34);
+    assert.equal(await evalJs(`document.querySelector('#wc-command-count').textContent`),'61–120 of 121');
+    await evalJs(`document.querySelector('#wc-command-palette [data-page="1"]').click()`);
+    assert.equal(await evalJs(`document.querySelector('.wc-palette-preview-title strong').textContent`),'Строка 120');
+    await dispatchKey('к','KeyR',1,82);
+    assert.equal(await evalJs(`document.querySelector('.wc-palette-preview-title strong').textContent`),'Строка 110');
+    pass('Russian-layout Alt+K and Alt+R plus keyboard paging reach all 121 matching results');
+    await setViewport(320,568);
+    assert.ok(await evalJs(`(()=>{
+      const dialog=document.querySelector('#wc-command-palette'),box=dialog.getBoundingClientRect();
+      return dialog.scrollWidth<=dialog.clientWidth+1&&[...dialog.querySelectorAll('[data-preview-action]')].every(b=>{
+        const r=b.getBoundingClientRect();return r.top>=box.top&&r.bottom<=box.bottom&&r.right<=box.right;
+      });
+    })()`));
+    pass('All quick actions fit in a 320×568 canvas search panel');
+
+    const downloadDir=path.join(userDataDir,'qa-downloads');
+    fs.mkdirSync(downloadDir,{recursive:true});
+    await cdp.send('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:downloadDir});
+    async function readDownload(name){
+      const f=path.join(downloadDir,name);
+      for(let i=0;i<80;i++){if(fs.existsSync(f)&&fs.statSync(f).size)return fs.readFileSync(f);await waitMs(50);}
+      throw Error('Download missing '+name+' in '+JSON.stringify(fs.readdirSync(downloadDir)));
+    }
+    await dispatchKey('Enter','Enter',2,13);
+    assert.equal((await readDownload('Строка 110.txt')).toString(),'Значение 110');
+    assert.equal(await evalJs(`!!document.querySelector('#wc-command-palette')`),false);
+    pass('Ctrl+Enter creates an actual Unicode text download with byte-accurate contents');
+
+    // 11. New extension popup. Exercise a long unbroken label, paging and keyboard actions.
+    await navigate('/popup.html',384,580);
+    const popupFits=()=>evalJs(`(()=>{
+      const rect=document.querySelector('#manage').getBoundingClientRect();
+      return rect.right<=innerWidth && document.documentElement.scrollWidth<=innerWidth &&
+       [...document.querySelectorAll('#list [data-act="download"]')].every(b=>b.getBoundingClientRect().right<=innerWidth);
+    })()`);
+    assert.ok(await popupFits());assert.equal(await evalJs(`document.querySelectorAll('#list .row').length`),30);
+    await setViewport(320,568);assert.ok(await popupFits());
+    await evalJs(`document.querySelector('#next').click()`);
+    assert.equal(await evalJs(`document.querySelector('#page').textContent.startsWith('31–60')`),true);
+    pass('Toolbar popup fits 384 and 320 px with a long title and pages results in batches of 30');
+
+    const findInPopup=async term=>evalJs(`(()=>{const q=document.querySelector('#query');q.value=${JSON.stringify(term)};q.dispatchEvent(new Event('input'));q.focus()})()`);
+    await findInPopup('Flux Upscale');
+    await dispatchKey('Enter','Enter',2,13);
+    assert.equal((await readDownload(sampleClips[1].name+'.json')).toString(),sampleClips[1].content);
+    await findInPopup('Color Palette');
+    await evalJs(`document.querySelector('#list [data-act=download]').click()`);
+    assert.deepEqual(await readDownload(sampleClips[2].name+'.png'),Buffer.from(PNG_1X1.split(',')[1],'base64'));
+    pass('Popup saves original JSON and PNG bytes to disk');
+
+    await findInPopup('Строка 120');
+    await dispatchKey('Enter','Enter',0,13);await waitMs(75);
+    assert.equal(await evalJs('navigator.clipboard.readText()'),'Значение 120');
+    await dispatchKey('з','KeyP',1,80);await waitMs(80);
+    assert.equal(await evalJs(`document.querySelector('[data-act=pin]').getAttribute('aria-pressed')`),'true');
+    await dispatchKey('к','KeyR',1,82);await findInPopup('');
+    assert.equal(await evalJs(`document.querySelector('#list strong').textContent`),'Строка 120');
+    await evalJs(`navigator.clipboard.writeText('{"nodes":["Тест"]}')`);
+    await dispatchKey('ы','KeyS',1,83);await waitMs(70);
+    assert.equal(await evalJs(`(async()=>{const c=(await chrome.storage.local.get('clips')).clips.at(-1);return c.pinned && c.type==='json' && c.content==='{"nodes":["Тест"]}'})()`),true);
+    pass('Popup copy, pin, Recent and save clipboard use physical RU/EN key codes');
+
+    const emulate=async scheme=>{
+      await cdp.send('Emulation.setEmulatedMedia',{features:[{name:'prefers-color-scheme',value:scheme},{name:'prefers-reduced-motion',value:'reduce'}]},sessionId);
+      await waitMs(90);
+    };
+    await evalJs(`(()=>{const t=document.querySelector('#theme');t.value='system';t.dispatchEvent(new Event('change'))})()`);
+    await emulate('light');
+    assert.equal(await evalJs('getComputedStyle(document.documentElement).backgroundColor'),'rgb(255, 255, 255)');
+    await emulate('dark');
+    assert.equal(await evalJs('getComputedStyle(document.documentElement).backgroundColor'),'rgb(43, 43, 43)');
+    assert.equal(await evalJs(`getComputedStyle(document.querySelector('#save')).transitionDuration`),'0s');
+    pass('System popup theme follows live light/dark changes and respects reduced motion');
+
+    await navigate('/options.html',390,844);
+    await evalJs(`document.querySelector('#copy-settings-btn').click()`);
+    await waitMs(70);
+    const portable=JSON.parse(await evalJs('navigator.clipboard.readText()'));
+    assert.equal(portable.values.themeMode,'system');assert.equal(portable.scope,'settings');
+    assert.ok(!('clips' in portable)&&!('dockLeft' in portable.values));
+    await evalJs(`(()=>{
+      document.querySelector('#paste-settings-btn').click();
+      const f=document.querySelector('#wc-snap-file'),data=new DataTransfer();
+      data.items.add(new File(['{"dockBlur":71.25,"themeMode":"light"}'],'preset.json',{type:'application/json'}));
+      f.files=data.files;f.dispatchEvent(new Event('change'));
+    })()`);
+    await waitMs(90);
+    assert.equal(await evalJs(`document.querySelector('#wc-snap-apply').disabled`),false);
+    await evalJs(`document.querySelector('#wc-snap-apply').click()`);
+    await waitMs(100);
+    assert.equal(await evalJs(`document.querySelector('#dock-blur-num').value`),'71.25');
+    assert.equal(await evalJs(`document.querySelector('input[name=theme-mode]:checked').value`),'light');
+    await evalJs(`document.querySelector('#dock-blur').dispatchEvent(new MouseEvent('dblclick',{bubbles:true}))`);
+    await waitMs(90);
+    assert.equal(await evalJs(`document.querySelector('#dock-blur-num').value`),'5');
+    pass('Settings-only copy, JSON file import, extended numeric entry and double-click reset at 390×844');
+
+    // 12. Extra interoperability checks using an isolated page and the real canvas decoder.
+    await evalJs(`document.querySelector('#dock-opacity-num').value='163';document.querySelector('#dock-opacity-num').dispatchEvent(new Event('input'))`);
+    await waitMs(80);
+    assert.equal(await evalJs(`(async()=>(await chrome.storage.local.get('settings')).settings.dockOpacity)()`),163);
+    assert.match(await evalJs(`document.querySelector('#dock-preview-box').style.getPropertyValue('--wc-surface')`),/, 1\)$/);
+    pass('An above-scale percentage survives storage while visual alpha stays in range');
+
+    await evalJs(`window.confirm=()=>true;document.querySelector('#clear-btn').click()`);
+    await waitMs(100);
+    assert.deepEqual(await evalJs(`(async()=>(await chrome.storage.local.get('clips')).clips.map(c=>c.id))()`),['c2']);
+    pass('Bulk clear preserves locked items and removes only unlocked clips');
+
+    await navigate('/help.html',390,844);
+    await evalJs(`chrome.runtime.sendMessage({action:'patchSettings',patch:{themeMode:'system'}})`);
+    await emulate('dark');
+    assert.equal(await evalJs(`document.documentElement.style.getPropertyValue('--page-bg')`),'#1e1e1e');
+    await emulate('light');
+    assert.equal(await evalJs(`document.documentElement.style.getPropertyValue('--page-bg')`),'#eeeeee');
+    pass('Help follows theme changes without reloading');
+
+    await navigate('/popup.html',384,580);
+    const restored=await evalJs(`(async()=>{
+      const canvas=document.createElement('canvas');canvas.width=700;canvas.height=600;
+      const ctx=canvas.getContext('2d');
+      ctx.fillStyle='black';ctx.fillRect(0,0,700,600);
+      const black=WeavyTransfer.decode(canvas.toDataURL());
+      ctx.fillStyle='white';ctx.fillRect(699,599,1,1);
+      const changed=WeavyTransfer.decode(canvas.toDataURL());
+      const reencoded=new Blob([black,new Uint8Array([0])],{type:'image/png'});
+      const initial=new ClipboardItem({'text/plain':new Blob(['before'],{type:'text/plain'})});
+      const api=navigator.clipboard;
+      let writes=0,reads=0;
+      const item=blob=>[new ClipboardItem({'image/png':blob})];
+      api.write=async()=>{writes++};
+      api.read=async()=>item(changed);
+      const diff=await WeavyTransfer.restore(initial,black);
+      api.read=async()=>item(reads++===0?reencoded:changed);
+      const race=await WeavyTransfer.restore(initial,black);
+      api.read=async()=>item(reencoded);
+      const same=await WeavyTransfer.restore(initial,black);
+      return [diff,race,same,writes];
+    })()`);
+    assert.deepEqual(restored,[false,false,true,1]);
+    pass('PNG comparison detects a one-pixel difference and a concurrent copy during decoding');
+
+    // Only opt into this on a disposable machine with an isolated clipboard.
+    if(process.env.WEAVY_ISOLATED_CLIPBOARD==='1'){
+      await cdp.send('Browser.grantPermissions',{origin:baseUrl,permissions:['clipboardReadWrite','clipboardSanitizedWrite']});
+      await cdp.send('Emulation.setFocusEmulationEnabled',{enabled:true},sessionId);
+      const real=await evalJs(`(async()=>{
+        delete navigator.clipboard;
+        const T=WeavyTransfer;
+        await T.write({type:'text',content:'Пример с Ё и 🌑'});
+        const text=(await T.read()).content,prior=await T.snapshot();
+        const json=await T.write({type:'json',content:'{"nodes":[1]}'});
+        const okText=await T.restore(prior,json);
+        const canvas=document.createElement('canvas');canvas.width=5;canvas.height=2;
+        canvas.getContext('2d').fillRect(0,0,5,2);
+        const ours=await T.write({type:'image',content:canvas.toDataURL('image/jpeg')});
+        const image=await T.read(),bitmap=await createImageBitmap(T.decode(image.content));
+        const dims=[bitmap.width,bitmap.height];bitmap.close();
+        const okImage=await T.restore(prior,ours);
+        const restored=(await T.read()).content;
+        await T.write({type:'text',content:'new-copy'});
+        return [text,okText,image.content.startsWith('data:image/png;base64,'),dims,okImage,restored,
+          await T.restore(prior,json),(await T.read()).content];
+      })()`);
+      assert.deepEqual(real,['Пример с Ё и 🌑',true,true,[5,2],true,'Пример с Ё и 🌑',false,'new-copy']);
+      pass('Isolated Chromium Async Clipboard API round-trips text, JPEG-to-PNG and guarded restoration');
+    }
 
     assert.equal(consoleErrors.length, 0, 'Console errors found: ' + consoleErrors.join('; '));
     assert.equal(consoleWarnings.length, 0, 'Console warnings found: ' + consoleWarnings.join('; '));

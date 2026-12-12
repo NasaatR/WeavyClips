@@ -3,9 +3,6 @@ console.log('[WeavyClips] Background service worker started');
 importScripts('appearance.js');
 importScripts('factory.js');
 importScripts('clips.js');
-// Native side panel is the default UI; no extra tab/window on toolbar click.
-// Toolbar behavior follows the saved opening preference.
-
 function sendDebuggerCommand(tabId, method, params = {}) {
   return new Promise((resolve, reject) => {
     chrome.debugger.sendCommand({ tabId }, method, params, (result) => {
@@ -49,75 +46,50 @@ function isWeavyTabUrl(rawUrl) {
 }
 
 const debuggerQueues = new Map();
-function runSerializedDebuggerShortcut(tabId, key) {
+function runSerializedDebuggerShortcut(tabId, key, sourceUrl) {
   const previous = debuggerQueues.get(tabId) || Promise.resolve();
-  const next = previous.catch(() => {}).then(() => forceSystemShortcut(tabId, key));
+  const next = previous.catch(() => {}).then(() => forceSystemShortcut(tabId, key, sourceUrl));
   debuggerQueues.set(tabId, next);
-  next.finally(() => {
+  const clear = () => {
     if (debuggerQueues.get(tabId) === next) debuggerQueues.delete(tabId);
-  });
+  };
+  next.then(clear, clear);
   return next;
 }
 
-async function forceSystemShortcut(tabId, key) {
+async function forceSystemShortcut(tabId, key, sourceUrl) {
+  // The queued request may outlive the source document. Never bring a
+  // background tab to the front, or send keystrokes to a new project.
+  async function checkTab() {
+    if (!chrome.tabs?.get) return;
+    const tab = await chrome.tabs.get(tabId);
+    if (!tab.active || tab.discarded || tab.pendingUrl || tab.url !== sourceUrl || !isWeavyTabUrl(tab.url))
+      throw Error('Return to the original Weavy tab');
+  }
+  await checkTab();
   await attachDebugger(tabId);
-
   try {
-    const isMac = /Mac/i.test(navigator.userAgent || '');
-    const modifier = isMac ? 4 : 2;
-    const modifierKey = isMac ? 'Meta' : 'Control';
-    const modifierCode = isMac ? 'MetaLeft' : 'ControlLeft';
-    const modifierVirtualKeyCode = isMac ? 91 : 17;
-    const normalizedKey = String(key).toLowerCase();
-    const keyCode = normalizedKey === 'c' ? 67 : 86;
-    const code = normalizedKey === 'c' ? 'KeyC' : 'KeyV';
-
-    await sendDebuggerCommand(tabId, 'Page.enable');
-    await sendDebuggerCommand(tabId, 'Page.bringToFront');
-    await new Promise(resolve => setTimeout(resolve, 80));
-
-    await sendDebuggerCommand(tabId, 'Input.dispatchKeyEvent', {
-      type: 'rawKeyDown',
-      key: modifierKey,
-      code: modifierCode,
-      windowsVirtualKeyCode: modifierVirtualKeyCode,
-      nativeVirtualKeyCode: modifierVirtualKeyCode,
-      modifiers: modifier
-    });
-
-    await sendDebuggerCommand(tabId, 'Input.dispatchKeyEvent', {
-      type: 'rawKeyDown',
-      key: normalizedKey,
-      code,
-      windowsVirtualKeyCode: keyCode,
-      nativeVirtualKeyCode: keyCode,
-      modifiers: modifier
-    });
-
-    await sendDebuggerCommand(tabId, 'Input.dispatchKeyEvent', {
-      type: 'keyUp',
-      key: normalizedKey,
-      code,
-      windowsVirtualKeyCode: keyCode,
-      nativeVirtualKeyCode: keyCode,
-      modifiers: modifier
-    });
-
-    await sendDebuggerCommand(tabId, 'Input.dispatchKeyEvent', {
-      type: 'keyUp',
-      key: modifierKey,
-      code: modifierCode,
-      windowsVirtualKeyCode: modifierVirtualKeyCode,
-      nativeVirtualKeyCode: modifierVirtualKeyCode,
-      modifiers: 0
-    });
-
-    await new Promise(resolve => setTimeout(resolve, normalizedKey === 'c' ? 120 : 80));
+    await checkTab();
+    const mac = /Mac/i.test(navigator.userAgent || '');
+    const modifiers = mac ? 4 : 2;
+    const command = (type,key,code,number,mask=modifiers) =>
+      sendDebuggerCommand(tabId,'Input.dispatchKeyEvent',{
+        type,key,code,modifiers:mask,windowsVirtualKeyCode:number,nativeVirtualKeyCode:number
+      });
+    const modifier = mac ? ['Meta','MetaLeft',91] : ['Control','ControlLeft',17];
+    const letter = key==='c' ? ['c','KeyC',67] : ['v','KeyV',86];
+    await command('rawKeyDown', ...modifier);
+    try {
+      await command('rawKeyDown', ...letter);
+      await command('keyUp', ...letter);
+    } finally {
+      await command('keyUp', ...modifier, 0);
+    }
+    await new Promise(resolve => setTimeout(resolve, key==='c' ? 120 : 80));
   } finally {
     await detachDebugger(tabId);
   }
 }
-
 
 function sendTabMessage(tabId, message) {
   return new Promise(resolve => {
@@ -202,10 +174,48 @@ function patchClips(operations) {
   const write=storageWriteQueue.then(async()=>{
     if(!Array.isArray(operations)||operations.length>100000)throw new Error('Invalid clip operations');
     const stored=await chrome.storage.local.get(['clips','clipsRevision']);
-    const clips=WeavyClips.apply(stored.clips||[],operations);
+    const clips=WeavyClips.apply(stored.clips||[],operations,{validate:true});
     const revision=(Number(stored.clipsRevision)||0)+1;
     await chrome.storage.local.set({clips,clipsRevision:revision});
     return revision;
+  });
+  storageWriteQueue=write.catch(()=>{});
+  return write;
+}
+const coordinates=['dockLeft','dockTop','dockRight','dockBottom'];
+function validPosition(value) {
+  return typeof value==='string' && /^(?:auto|-?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?px|calc\(50% [+-] -?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?px\))$/i.test(value);
+}
+function validatedPatch(raw, strict=true) {
+  const values={};
+  for (const [k,v] of Object.entries(raw)) {
+    if (!Object.hasOwn(WeavyDefaults.settings,k)) continue;
+    if (k==='settingsSchemaVersion') {values[k]=8;continue;}
+    if (coordinates.includes(k)) {
+      if (validPosition(v)) values[k]=v;
+      else if(strict) throw Error('Invalid dock position');
+      continue;
+    }
+    const check=WeavyDefaults.sanitizeSettingEntry(k,v);
+    if (check.valid) values[k]=check.value;
+    else if(strict) throw Error('Invalid value for '+k);
+  }
+  return values;
+}
+
+// Serialize read-modify-write with settings, reset-all and other tabs.
+function saveProjectPosition(sender,position) {
+  const url=sender.url||sender.tab?.url;
+  const write=storageWriteQueue.then(async()=>{
+    if(!isWeavyTabUrl(url)||sender.frameId>0) throw Error('Invalid project');
+    const entry={};
+    for (const k of ['left','top','right','bottom']) {
+      if(!validPosition(position?.[k])) throw Error('Invalid project position');
+      entry[k]=position[k];
+    }
+    const {dockPositions={},settings={}}=await chrome.storage.local.get(['dockPositions','settings']);
+    if(settings.perProjectPosition===false) return;
+    await chrome.storage.local.set({dockPositions:{...dockPositions,[getProjectKeyFromUrl(url)]:entry}});
   });
   storageWriteQueue=write.catch(()=>{});
   return write;
@@ -215,13 +225,12 @@ function patchSettings(patch) {
     if (!patch || typeof patch !== 'object' || Array.isArray(patch)) {
       throw new Error('Invalid settings patch');
     }
-    const safePatch = Object.fromEntries(
-      Object.entries(patch).filter(([k]) => k !== '__proto__' && k !== 'constructor' && k !== 'prototype')
-    );
+    const safePatch = validatedPatch(patch);
     const stored = await chrome.storage.local.get('settings');
     const revision = (Number(stored.settings?._revision) || 0) + 1;
     await chrome.storage.local.set({settings:{...(stored.settings || {}), ...safePatch, _revision:revision}});
-    if(Object.hasOwn(safePatch,'settingsOpenMode'))await configureOptions(safePatch.settingsOpenMode);
+    if('settingsOpenMode' in safePatch || 'toolbarPopup' in safePatch)
+      await configureOptions({...stored.settings,...safePatch});
     return revision;
   });
   storageWriteQueue = write.catch(() => {});
@@ -259,10 +268,12 @@ function mutatePreset(message) {
 }
 
 let settingsOpenMode='tab',defaultsReady=null,defaultsLoaded=false;
-async function configureOptions(mode){
-  settingsOpenMode=mode==='sidePanel'?'sidePanel':'tab';
+async function configureOptions(settings={}){
+  settingsOpenMode=settings.settingsOpenMode==='sidePanel'?'sidePanel':'tab';
+  const popup=settings.toolbarPopup === true;
+  await chrome.action?.setPopup?.({popup:popup?'popup.html':''});
   if(chrome.sidePanel?.setPanelBehavior){
-    await chrome.sidePanel.setPanelBehavior({openPanelOnActionClick:settingsOpenMode==='sidePanel'});
+    await chrome.sidePanel.setPanelBehavior({openPanelOnActionClick:!popup && settingsOpenMode==='sidePanel'});
   }
 }
 function ensureDefaults(){
@@ -279,14 +290,14 @@ function ensureDefaults(){
     }
     if(!stored.factorySeedVersion)values.factorySeedVersion=1;
     if(Object.keys(values).length)await chrome.storage.local.set(values);
-    await configureOptions((values.settings||stored.settings||{}).settingsOpenMode);
+    await configureOptions(values.settings||stored.settings);
     defaultsLoaded=true;
   });
   storageWriteQueue=write.catch(()=>{});
   defaultsReady=write.catch(error=>{defaultsReady=null;throw error});return defaultsReady;
 }
 function cleanSettings(raw,previous={}){
-  const known=Object.fromEntries(Object.keys(WeavyDefaults.settings).filter(k=>Object.hasOwn(raw,k)).map(k=>[k,raw[k]]));
+  const known=validatedPatch(raw,false);
   const settings=WeavyAppearance.normalize({...WeavyDefaults.settings,...previous,...known,settingsSchemaVersion:8});
   settings.settingsOpenMode=settings.settingsOpenMode==='sidePanel'?'sidePanel':'tab';
   return settings;
@@ -309,7 +320,7 @@ function importBackup(data){
       try{nextStore.customDefaults={...(stored.customDefaults||{}),...WeavyDefaults.parseSnapshot({values:backup.customDefaults}).values};}catch{}
     }
     await chrome.storage.local.set(nextStore);
-    await configureOptions(settings?.settingsOpenMode);
+    await configureOptions(settings);
     return {added:incoming.length,skipped:backup.clips.length-incoming.length};
   });
   storageWriteQueue=write.catch(()=>{});return write;
@@ -317,8 +328,13 @@ function importBackup(data){
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!msg || typeof msg !== 'object' || sender?.id !== chrome.runtime.id) return false;
+  if (msg.action === 'saveProjectPosition') {
+    saveProjectPosition(sender,msg.position).then(()=>sendResponse({success:true}))
+      .catch(error=>sendResponse({success:false,error:error.message}));
+    return true;
+  }
   if (msg.action === 'patchClips') {
-    patchClips(msg.operations).then(revision=>sendResponse({success:true,revision})).catch(error=>sendResponse({success:false,error:error.message}));
+    patchClips(msg.operations).then(revision=>sendResponse({success:true,revision})).catch(error=>sendResponse({success:false,error:error.message,blockedIndex:error.blockedIndex}));
     return true;
   }
   if (msg.action === 'presetMutation') {
@@ -326,7 +342,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return true;
   }
   if (msg.action === 'patchSettings') {
-    patchSettings(msg.patch || {}).then(revision => sendResponse({success:true,revision}))
+    patchSettings(msg.patch).then(revision => sendResponse({success:true,revision}))
       .catch(error => sendResponse({success:false,error:error.message}));
     return true;
   }
@@ -401,14 +417,16 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
   if (msg.action === 'forceSystemCopy' || msg.action === 'forceSystemPaste') {
     const tabId = sender.tab?.id;
-    if (!tabId || !isWeavyTabUrl(sender.tab?.url || sender.url || '')) {
+    const sourceUrl = sender.url || sender.tab?.url;
+    if (!Number.isInteger(tabId) || sender.frameId>0 || !isWeavyTabUrl(sourceUrl) ||
+        (sender.tab?.url && sourceUrl!==sender.tab.url) || sender.tab.active===false) {
       sendResponse({ success: false, error: 'No Weavy source tab available' });
       return true;
     }
 
     const key = msg.action === 'forceSystemCopy' ? 'c' : 'v';
     console.log(`[WeavyClips] Executing debugger Ctrl/Cmd+${key.toUpperCase()}`);
-    runSerializedDebuggerShortcut(tabId, key)
+    runSerializedDebuggerShortcut(tabId, key, sourceUrl)
       .then(() => sendResponse({ success: true }))
       .catch((error) => {
         console.error('[WeavyClips] Debugger shortcut error:', error);

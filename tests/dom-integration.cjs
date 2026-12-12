@@ -27,7 +27,7 @@ function makePage(html){
  const chrome={storage,runtime:{id:'extension',getManifest:()=>JSON.parse(read('manifest.json')),onMessage:{addListener(){}},sendMessage(msg,cb){return new Promise(resolve=>{listener(clone(msg),{id:'extension',tab:{id:1,windowId:1}},result=>{cb?.(result);resolve(result)})})}},tabs:{query(_,cb){cb?.([]);return Promise.resolve([])}}};
  const context=vm.createContext({...basic,window,document,chrome,location:{origin:'https://app.weavy.ai',pathname:'/test'},innerWidth:1280,innerHeight:900,navigator:{clipboard:{writeText:async()=>{},write:async()=>{}}},confirm:()=>true,Blob,Event:window.Event,KeyboardEvent:window.Event});
  window.innerWidth=1280;window.innerHeight=900;
- for(const file of ['appearance.js','factory.js','clips.js','backup.js','ui.js'])vm.runInContext(read(file),context);
+ for(const file of ['appearance.js','factory.js','clips.js','backup.js','transfer.js','ui.js'])vm.runInContext(read(file),context);
  return {context,document,window};
 }
 let passed=0;function check(test,label){assert.ok(test,label);passed++;console.log('PASS '+label)}
@@ -90,7 +90,7 @@ let passed=0;function check(test,label){assert.ok(test,label);passed++;console.l
  query.value='Node 1199';query.dispatchEvent(new options.window.Event('input'));check(d.querySelectorAll('.wc-palette-results button').length===1,'palette searches clips beyond virtual window');d.querySelector('.wc-palette-head button').click();check(!d.getElementById('wc-command-palette'),'palette closes');
  const site=makePage('<!doctype html><html><body><main tabindex="0"></main></body></html>');vm.runInContext(read('content.js'),site.context);await pause();
  const dock=site.document.getElementById('wc-dock');check(!!dock&&dock.querySelectorAll('[data-clip-id]').length===5,'content script mounts dock with pinned clips');
- check(dock.querySelector('#wc-save-btn .wc-glyph').textContent==='💾','save emoji restored');
+ check(dock.querySelector('#wc-save-btn svg')?.getAttribute('stroke')==='currentColor','monochrome save icon');
  check(dock.querySelector('#wc-library-btn svg')?.getAttribute('viewBox')==='0 0 24 24'&&d.querySelector('#dock-preview-box svg')?.getAttribute('viewBox')==='0 0 24 24','Library uses the same geometric icon in dock and live preview');
  check(dock.querySelector('#wc-settings-btn').getAttribute('aria-label')==='Settings','settings icon has an accessible name');
  const saveButton=dock.querySelector('#wc-save-btn');vm.runInContext('state.clips[0].usageCount=7;renderDock()',site.context);
@@ -99,7 +99,7 @@ let passed=0;function check(test,label){assert.ok(test,label);passed++;console.l
  vm.runInContext('showTooltip({target:clipTrigger})',site.context);
  const tip=site.document.getElementById('wc-tooltip');check(tip.children.length===2&&tip.querySelector('time')&&!tip.querySelector('img,.wc-tooltip-preview,.wc-tooltip-meta2'),'tooltip contains only the title and updated date');
  vm.runInContext('showContextMenu({target:clipTrigger,preventDefault(){},clientX:100})',site.context);
- check(site.document.querySelectorAll('.wc-context-menu [role="menuitem"]').length===5&&!site.document.querySelector('.wc-context-menu [data-action="lock"],.wc-context-menu [data-action="toggle-pin"]'),'compact context menu omits Lock and Pin');
+ check(site.document.querySelectorAll('.wc-context-menu [role="menuitem"]').length===6&&!!site.document.querySelector('.wc-context-menu [data-action="download"]')&&!site.document.querySelector('.wc-context-menu [data-action="lock"],.wc-context-menu [data-action="toggle-pin"]'),'compact context menu omits Lock and Pin');
  const contextName=vm.runInContext('state.clips.find(c=>c.id===clipTrigger.dataset.clipId).name',site.context);
  site.document.querySelector('.wc-context-menu [data-action="rename"]').click();const contextEditor=site.document.querySelector('.wc-rename-input');contextEditor.value='Do not save';
  const cancelRename=new site.window.Event('keydown',{bubbles:true});Object.defineProperty(cancelRename,'key',{value:'Escape'});contextEditor.dispatchEvent(cancelRename);contextEditor.dispatchEvent(new site.window.Event('blur'));
@@ -131,7 +131,7 @@ let passed=0;function check(test,label){assert.ok(test,label);passed++;console.l
  check(!vm.runInContext('state.isDragging',site.context),'button clicks do not drag the dock');
  // Verify lazy previews are only assigned a source on intersection.
  let trigger;options.context.IntersectionObserver=class{constructor(fn){trigger=fn}observe(){}unobserve(){}disconnect(){}};
- const images=d.createElement('div');images.innerHTML='<img data-clip-image="clip-0" alt="test">';
+ const images=d.createElement('div');d.body.appendChild(images);images.innerHTML='<img data-clip-image="clip-0" alt="test">';
  options.context.WeavyUI.lazyImages(images,()=>clips[0].content);check(!images.firstChild.hasAttribute('src'),'offscreen image has no source');trigger([{isIntersecting:true,target:images.firstChild}]);check(images.firstChild.getAttribute('src')===clips[0].content,'visible image receives its source');
  store.activeSettingsSection='clips-section';
  const reopened=makePage(read('options.html'));vm.runInContext(read('options.js'),reopened.context);await pause();
@@ -163,8 +163,8 @@ let passed=0;function check(test,label){assert.ok(test,label);passed++;console.l
  check(store.settings.dockBlur===5&&d.getElementById('dock-blur-num').value==='5','double-click on slider resets parameter to default');
  const swatchBtn=d.querySelector('[data-color-trigger="accentColor"]');swatchBtn.click();
  check(!!d.getElementById('wc-color-popover'),'clicking color swatch opens themed color picker popover');
- d.querySelector('#wc-color-popover [data-swatch="#3b82f6"]').click();await pause();
- check(store.settings.accentColor==='#3b82f6'&&d.getElementById('accent-color').value==='#3b82f6','color popover swatch updates setting and editable input');
+ d.querySelector('#wc-color-popover [data-swatch="#888888"]').click();await pause();
+ check(store.settings.accentColor==='#888888'&&d.getElementById('accent-color').value==='#888888','color popover swatch updates setting and editable input');
  const escPop=new options.window.Event('keydown',{bubbles:true});Object.defineProperty(escPop,'key',{value:'Escape'});d.dispatchEvent(escPop);
  check(!d.getElementById('wc-color-popover'),'Escape closes color popover');
  // Settings snapshot import + pre-flight diff preview + promote to local defaults.
@@ -178,8 +178,8 @@ let passed=0;function check(test,label){assert.ok(test,label);passed++;console.l
  d.getElementById('dock-blur').dispatchEvent(new options.window.Event('dblclick',{bubbles:true}));await pause();
  check(store.settings.dockBlur===14,'double-click slider reset restores promoted custom default');
  // Wave 2: Command Palette filter chips, live preview, Inspect, Pin toggle & Alt+K toggle.
- const altK=new options.window.Event('keydown',{bubbles:true});Object.defineProperties(altK,{altKey:{value:true},code:{value:'KeyK'}});
- d.dispatchEvent(altK);
+ const altK=()=>Object.defineProperties(new options.window.Event('keydown',{bubbles:true,cancelable:true}),{altKey:{value:true},code:{value:'KeyK'},key:{value:'л'}});
+ d.dispatchEvent(altK());
  check(!!d.querySelector('#wc-command-palette[open]'),'Alt+K opens upgraded palette');
  d.querySelector('#wc-command-palette [data-palette-filter="image"]').click();
  check(d.querySelectorAll('#wc-command-results [role="option"]').length===60&&!!d.querySelector('#wc-command-preview img.wc-palette-preview-img'),'palette Images filter shows image clips and renders active image preview');
@@ -187,7 +187,7 @@ let passed=0;function check(test,label){assert.ok(test,label);passed++;console.l
  const pinToggleBtn=d.querySelector('#wc-command-preview [data-preview-action="pin"]');
  const wasPinLabel=pinToggleBtn?.textContent;pinToggleBtn?.click();
  check(d.querySelector('#wc-command-preview [data-preview-action="pin"]')?.textContent!==wasPinLabel,'palette Pin action toggles pinned state live');
- d.dispatchEvent(altK);
+ d.dispatchEvent(altK());
  check(!d.getElementById('wc-command-palette'),'pressing Alt+K while open toggles palette closed');
  // Clips Manager: sort selector, group filter, Move Down, Clip Inspector & Clear filters.
  openSection('clips-section');

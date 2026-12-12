@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <title>Weavy Clips</title>
+  <link rel="stylesheet" href="popup.css">
+  <script defer src="appearance.js"></script>
+  <script defer src="factory.js"></script>
+  <script defer src="clips.js"></script>
+  <script defer src="backup.js"></script>
+  <script defer src="transfer.js"></script>
+  <script defer src="ui.js"></script>
+  <script defer src="popup.js"></script>
+</head>
+<body>
+  <header>
+    <div class="mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 5h10M4 5v10"/><rect x="8" y="9" width="12" height="11" rx="2"/><path d="m11 14 2 2 4-4"/></svg></div>
+    <h1>Weavy Clips</h1>
+    <select id="theme" aria-label="Theme" title="Theme">
+      <option value="system">System</option><option value="light">Light</option>
+      <option value="dark">Dark</option><option value="custom">Custom</option>
+    </select>
+    <button id="manage" class="square" title="Open Settings" aria-label="Open Settings" data-icon="settings"></button>
+  </header>
+  <main>
+    <div class="search">
+      <span data-icon="search"></span>
+      <input id="query" type="search" autocomplete="off" spellcheck="false" aria-label="Search all clips" placeholder="Find a clip or group…" aria-controls="list" aria-keyshortcuts="Alt+K" autofocus>
+      <kbd>Alt K</kbd>
+    </div>
+    <div class="filters" role="group" aria-label="View clips">
+      <button data-filter="all" aria-pressed="true" title="All clips (Alt+1)">All</button>
+      <button data-filter="pinned" aria-pressed="false" title="Pinned clips (Alt+2)">Pinned</button>
+      <button data-filter="recent" aria-pressed="false" title="Recently used clips (Alt+R)">Recent</button>
+      <span id="count"></span>
+    </div>
+    <div id="list" role="group" aria-label="Clips"></div>
+    <div id="pages" hidden>
+      <button id="prev" aria-label="Previous results">←</button>
+      <span id="page"></span>
+      <button id="next" aria-label="Next results">→</button>
+    </div>
+  </main>
+  <footer>
+    <div id="status" role="status" aria-live="polite">Loading clips…</div>
+    <button id="save" aria-keyshortcuts="Alt+S" disabled>
+      <span data-icon="save"></span>Save clipboard<kbd>Alt S</kbd>
+    </button>
+  </footer>
+</body>
+</html>

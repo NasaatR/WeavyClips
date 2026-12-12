@@ -31,3 +31,9 @@ footer span{opacity:.76}
 @media(max-width:420px){header{align-items:flex-start}.help-lang-wrap{width:100%;justify-content:space-between}section{padding:16px}footer{flex-wrap:wrap}}
 @media(prefers-reduced-motion:reduce){header a,a,.seg-option span,section{transition:none}header a:hover,header a:active,section:hover{transform:none;box-shadow:none}}
 @media(forced-colors:active){section,.segmented,header a{border:1px solid CanvasText}.seg-option input:checked+span{border:1px solid SelectedItem}}
+::selection{background:var(--page-fg);color:var(--page-bg)}
+section ::selection{background:var(--panel-fg);color:var(--panel-bg)}
+html{scrollbar-color:color-mix(in srgb,var(--page-fg) 34%,var(--page-bg)) var(--page-bg)}
+section p{line-height:1.6;text-wrap:pretty}
+@media (max-width:420px){main{padding-top:14px}header{margin-bottom:20px}.seg-option span{min-height:32px}}
+@media(forced-colors:active){html{scrollbar-color:auto}}

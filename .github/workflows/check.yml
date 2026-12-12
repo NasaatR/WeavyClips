@@ -46,6 +46,7 @@ jobs:
             assert.ok(fs.existsSync(manifest.background.service_worker));
             assert.ok(fs.existsSync(manifest.options_page));
             assert.ok(fs.existsSync(manifest.side_panel.default_path));
+            if (manifest.action?.default_popup) assert.ok(fs.existsSync(manifest.action.default_popup));
             for (const cs of manifest.content_scripts || []) {
               for (const f of [...(cs.js || []), ...(cs.css || [])]) {
                 assert.ok(fs.existsSync(f), f);

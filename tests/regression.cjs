@@ -38,7 +38,7 @@ const base={matchMedia:()=>({matches:false}),queueMicrotask,ResizeObserver:class
 const worker=vm.createContext({...base,navigator:{userAgent:'Linux'},chrome:{sidePanel:{setPanelBehavior:async()=>{},open:async()=>{}},storage,runtime:{id:'test',onMessage:{addListener(fn){workerListener=fn}},onInstalled:{addListener(){}}},action:{onClicked:{addListener(){}}},tabs:{query:async()=>[]}}});
 worker.importScripts=file=>vm.runInContext(read(file),worker);vm.runInContext(read('background.js'),worker);
 function clientChrome(){return {storage,runtime:{id:'test',getManifest:()=>JSON.parse(read('manifest.json')),onMessage:{addListener(){}},sendMessage(msg){return new Promise(resolve=>workerListener(clone(msg),{id:'test'},resolve))}},tabs:{query(_,cb){cb([])}}}}
-function context(doc){const c=vm.createContext({...base,document:doc,chrome:clientChrome(),requestAnimationFrame:fn=>fn(),location:{origin:'https://app.weavy.ai',pathname:'/test/project'},navigator:{},window:{innerWidth:1280,innerHeight:900,addEventListener(){}}});vm.runInContext(read('appearance.js'),c);vm.runInContext(read('factory.js'),c);vm.runInContext(read('clips.js'),c);vm.runInContext(read('backup.js'),c);vm.runInContext(read('ui.js'),c);return c}
+function context(doc){const c=vm.createContext({...base,document:doc,chrome:clientChrome(),requestAnimationFrame:fn=>fn(),location:{origin:'https://app.weavy.ai',pathname:'/test/project'},navigator:{},window:{innerWidth:1280,innerHeight:900,addEventListener(){}}});vm.runInContext(read('appearance.js'),c);vm.runInContext(read('factory.js'),c);vm.runInContext(read('clips.js'),c);vm.runInContext(read('backup.js'),c);vm.runInContext(read('transfer.js'),c);vm.runInContext(read('ui.js'),c);return c}
 (async()=>{
  const doc=documentFixture(),options=context(doc);
  vm.runInContext(read('options.js').replace(/\ninit\(\);\s*$/,'\n'),options);
@@ -88,11 +88,11 @@ function context(doc){const c=vm.createContext({...base,document:doc,chrome:clie
  check(store.settings.borderRadius===48,'double-clicking numeric input preserves value instead of resetting slider');
  input('dock-blur-num','40');await drain();check(store.settings.dockBlur===40&&dock.style['--wc-blur']==='blur(40px)','unbounded backdrop blur accepted without clamping');
  input('dock-max-width-num','2400');await drain();check(store.settings.dockMaxWidth===2400,'unbounded dock max width accepted without arbitrary 1800px cap');
- input('accent-color','#abc');await drain();check(store.settings.accentColor==='#aabbcc','3-digit hex shorthand expands cleanly');
- input('accent-color','rgb(10, 20, 30)');await drain();check(store.settings.accentColor==='#0a141e','rgb() color input parses cleanly');
+ input('accent-color','#abc');await drain();check(store.settings.accentColor==='#b9b9b9','3-digit hex expands to neutral tone');
+ input('accent-color','rgb(10, 20, 30)');await drain();check(store.settings.accentColor==='#131313','rgb() input maps to neutral tone');
  vm.runInContext("state.settings.dockLeft='314px';state.settings.dockTop='271px';",content);input('accent-color','#aabbcc');await drain();check(dock.style.left==='314px'&&dock.style.top==='271px','appearance update preserves local per-project position');
  await Promise.all([vm.runInContext("patchSettings({bgColor:'#123456'})",worker),vm.runInContext("patchSettings({dockLeft:'50px'})",worker)]);
- check(store.settings.bgColor==='#123456'&&store.settings.dockLeft==='50px','concurrent worker patches preserve unrelated changes');
+ check(store.settings.bgColor==='#2f2f2f'&&store.settings.dockLeft==='50px','concurrent worker patches preserve unrelated changes');
  failNext=true;input('border-radius',3);await sleep(30);check(doc.getElementById('settings-save-status').textContent.includes('failed'),'write failure visible');input('border-radius',4);await drain();check(store.settings.borderRadius===4,'queue retries after failure with latest value');
  const invalid=A.normalize({borderRadius:NaN,dockShadow:null,bgColor:'url(bad)',accentColor:'red',settingsPatternSpacing:0,dockOpacity:-10});check(invalid.borderRadius===11&&invalid.dockShadow===41&&invalid.bgColor==='#1e1e1e'&&invalid.settingsPatternSpacing===8&&invalid.dockOpacity===0,'invalid imported appearance is sanitized');
  const backup=clone(store.settings);const normalized=A.normalize(backup);check(normalized.dockLeft===backup.dockLeft&&normalized.borderRadius===backup.borderRadius,'normalization preserves saved unrelated settings');
@@ -104,7 +104,7 @@ function context(doc){const c=vm.createContext({...base,document:doc,chrome:clie
  check(dock.style['--wc-shadow'].startsWith('-8px 0px 0px '),'shadow direction and sharp softness independent');
  check(dock.style['--wc-border-width']==='0px','outline completely off at zero width');
  input('dock-border-color','#ff6600');input('dock-border-opacity',100);input('dock-border-width',3);await drain();
- check(dock.style['--wc-border-color']==='rgba(255, 102, 0, 1)'&&dock.style['--wc-border-width']==='3px','outline color, thickness and opacity');
+ check(dock.style['--wc-border-color']==='rgba(127, 127, 127, 1)'&&dock.style['--wc-border-width']==='3px','outline color, thickness and opacity');
  check(A.parseColor('rgb(10 20 30)')==='#0a141e'&&A.parseColor('hsl(120 100% 50%)')==='#00ff00','CSS4 space-separated rgb() and hsl() parse cleanly');
  check(A.parseColor('rgb(256 0 0)')===null&&A.parseColor('hsl(0 101% 50%)')===null,'out-of-range CSS4 colors rejected');
  check(Object.is(A.normalize({borderRadius:-0,dockShadowDirection:-45}).borderRadius,0)&&A.normalize({dockShadowDirection:-45}).dockShadowDirection===-45,'negative zero normalizes to +0 while negative angles remain valid');
@@ -113,7 +113,7 @@ function context(doc){const c=vm.createContext({...base,document:doc,chrome:clie
  check(A.defaults.accentColor==='#ffffff'&&A.defaults.bgColor==='#1e1e1e'&&A.defaults.borderRadius===11&&A.defaults.dockBlur===5&&A.defaults.dockOpacity===0&&A.defaults.dockShadow===41&&A.defaults.settingsPatternSpacing===16,'current backup appearance defaults');
  check(A.presets.length===4&&A.presets.every(p=>A.keys.every(k=>k in p.values)),'four complete built-in presets');
  const created=await vm.runInContext("mutatePreset({operation:'create',name:'Ocean',values:{accentColor:'#00ccff'}})",worker);
- check(created.selectedId.startsWith('custom-')&&store.appearancePresets[0].values.accentColor==='#00ccff','create custom preset');
+ check(created.selectedId.startsWith('custom-')&&store.appearancePresets[0].values.accentColor==='#a4a4a4','create custom preset');
  worker.testPresetId=created.selectedId;
  await vm.runInContext("mutatePreset({operation:'update',id:testPresetId,name:'Ocean edited',values:{borderRadius:0}})",worker);
  check(store.appearancePresets.length===1&&store.appearancePresets[0].name==='Ocean edited'&&store.appearancePresets[0].values.borderRadius===0,'update custom preset without duplicating');

@@ -1,6 +1,8 @@
 // Shared factory settings. Absolute screen coordinates and runtime revisions are not defaults.
 (() => {
   const settings=Object.freeze({
+  "themeMode": "custom",
+  "toolbarPopup": true,
   "accentColor": "#ffffff",
   "bgColor": "#1e1e1e",
   "borderRadius": 11,
@@ -55,6 +57,8 @@
     const s = globalThis.WeavyAppearance
       ? WeavyAppearance.normalize({ ...settings, ...raw })
       : { ...settings, ...raw };
+    // Retain direct toolbar access for profiles upgraded from 2.8 and earlier.
+    if (!Object.hasOwn(raw,'toolbarPopup')) s.toolbarPopup = false;
     const oldSchema = Number(raw.settingsSchemaVersion || 0);
     let changed = false;
 
@@ -109,7 +113,7 @@
   }
 
   const APPEARANCE_KEYS = Object.freeze([
-    'accentColor', 'bgColor', 'borderRadius', 'dockButtonSize', 'dockOpacity', 'dockBlur',
+    'themeMode', 'accentColor', 'bgColor', 'borderRadius', 'dockButtonSize', 'dockOpacity', 'dockBlur',
     'dockShadow', 'accentMode', 'dockShadowSoftness', 'dockShadowDirection', 'dockShadowDistance',
     'dockBorderWidth', 'dockBorderColor', 'dockBorderOpacity', 'settingsBgColor',
     'settingsPanelColor', 'settingsAccentColor', 'settingsPatternSpacing', 'settingsPatternOpacity',
@@ -137,6 +141,7 @@
     maxVersions: 'versions'
   });
   const ENUM_SETTINGS = Object.freeze({
+    themeMode: ['system','light','dark','custom'],
     accentMode: ['minimal', 'normal', 'strong'],
     pasteMethod: ['datatransfer', 'debugger_ctrlv', 'copy_only'],
     captureSelectionMethod: ['synthetic_ctrlc', 'smart', 'execcommand_copy', 'debugger_ctrlc'],
@@ -148,7 +153,7 @@
     settingsOpenMode: ['tab', 'sidePanel']
   });
   const BOOLEAN_SETTINGS = new Set([
-    'settingsPatternEnabled', 'captureSelectionBeforeSave', 'verifySelectionCopy',
+    'toolbarPopup', 'settingsPatternEnabled', 'captureSelectionBeforeSave', 'verifySelectionCopy',
     'smartAllowDebugger', 'restoreClipboardAfterDebuggerPaste', 'quickPasteEnabled',
     'clampDock', 'snapDock', 'perProjectPosition', 'showDragGuides', 'showDeleteConfirm', 'dockAutoHide'
   ]);
@@ -176,9 +181,11 @@
 
   function sanitizeSettingEntry(key, rawValue) {
     if (!PORTABLE_SETTINGS_KEYS.includes(key)) return { valid: false, reason: 'unknown' };
+    if (typeof rawValue === 'object' || (typeof rawValue === 'string' && !rawValue.trim()))
+      return {valid:false,reason:'invalid value'};
     if (COLOR_SETTINGS.has(key)) {
       const parsed = globalThis.WeavyAppearance?.parseColor
-        ? WeavyAppearance.parseColor(rawValue)
+        ? WeavyAppearance.neutral(rawValue)
         : (/^#[0-9a-f]{6}$/i.test(String(rawValue || '').trim()) ? String(rawValue).trim().toLowerCase() : null);
       return parsed ? { valid: true, value: parsed } : { valid: false, reason: 'invalid color' };
     }
@@ -243,6 +250,7 @@
   }
 
   function parseSnapshot(rawInput) {
+    if (typeof rawInput === 'string' && rawInput.length > 256*1024) throw new Error('Use Import backup for large files');
     let parsed = rawInput;
     if (typeof rawInput === 'string') {
       const trimmed = rawInput.trim();
@@ -253,12 +261,11 @@
       throw new Error('Snapshot must be a JSON object');
     }
 
+    if (parsed.product != null && parsed.product !== 'WeavyClips') throw new Error('Unsupported product');
+    if (parsed.scope != null && !['settings','appearance'].includes(parsed.scope)) throw new Error('Unsupported scope');
     let candidateValues = parsed;
-    let detectedScope = 'auto';
+    let detectedScope = parsed.scope || 'auto';
     if (Object.hasOwn(parsed, 'values')) {
-      if (parsed.product != null && parsed.product !== 'WeavyClips') {
-        throw new Error(`Unsupported product "${String(parsed.product)}"`);
-      }
       if (parsed.schemaVersion != null && (!Number.isInteger(parsed.schemaVersion) || parsed.schemaVersion < 1 || parsed.schemaVersion > 3)) {
         throw new Error('Unsupported snapshot schema version');
       }
@@ -286,6 +293,16 @@
     for (const [key, rawValue] of Object.entries(candidateValues)) {
       if (!PORTABLE_SETTINGS_KEYS.includes(key)) {
         if (!POSITION_COORDS.has(key)) ignoredKeys.push(key);
+        continue;
+      }
+      if (detectedScope === 'appearance' && !APPEARANCE_KEYS.includes(key)) {
+        ignoredKeys.push(key); continue;
+      }
+      if (key === 'dockShadow' && parsed.units?.dockShadow === '%') {
+        if (['number','string'].includes(typeof rawValue) && String(rawValue).trim() && Number.isFinite(Number(rawValue)) && Number(rawValue) >= 0) {
+          values[key] = Number(rawValue) / 100 * 48;
+          appliedKeys.push(key);
+        } else invalidFields.push('dockShadow (invalid percentage)');
         continue;
       }
       const res = sanitizeSettingEntry(key, rawValue);

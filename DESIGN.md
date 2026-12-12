@@ -1,16 +1,16 @@
 # Weavy Clips visual language
 
-Use this guide to build companion Weavy extensions with the same appearance. It describes the implemented design; `factory.js`, `appearance.js`, `appearance.css` and `options.css` are the source of truth.
+## Surfaces
 
-## Character
+Use the system font throughout. The toolbar popup is 384 px wide and fits a 320 px viewport. Keep a single flexible column for its list. Truncate long titles before they can push pin and download buttons offscreen. Each row has a text, JSON or image symbol, title and short metadata line. Search and Save stay accessible outside the scrolling results.
 
-A compact, neutral utility UI: quiet dark surfaces, restrained outlines, clear labels and short purposeful motion. Color identifies the primary action, selection and errors. Avoid decorative gradients, large branding, oversized cards and permanent payload previews.
+The canvas dock and Settings preview share the same tokens, icon geometry and button rules. Use stroke SVGs for actions. Custom glyphs and previews are displayed in grayscale. Leave the source image untouched. The Library and Clips Manager use virtual rows. The palette has side-by-side results and preview, switching to a stacked layout at 600 px.
 
-Use the system UI font, without downloads. Settings text is 13 px; labels and buttons are 12 px; supporting text is 11 px. Section headings are 16 px with a medium weight. Controls are 32 px high. Use a 4 px spacing base, 8–10 px gaps and 10–14 px panel padding. Outer panels have 12 px corners; controls generally have 7 px corners.
+## Color and feedback
 
-## Two independent themes
+Every authored RGB color has equal red, green and blue components. Use black, white, gray and neutral alpha mixtures. Avoid vertical left-edge indicators. Show selected state with a full background, outline and pressed state. Use text and symbols for failure, lock, pending and retry feedback. Keep operating-system forced colors available.
 
-The **dock theme** controls its background, accent, geometry and effects. The **settings-page theme** controls page background, panel surfaces, control accent and dot pattern. Changing the page theme must not change the dock. Appearance presets intentionally include both themes; clip data, position and paste methods are excluded.
+Light and Dark supply fixed tones. System follows the media query. Custom retains separate dock and page values. Convert parsed colors to gray with the same weighted RGB calculation in appearance.js. Theme selection travels with appearance snapshots. The toolbar behavior, clipboard policy, clips and absolute coordinates stay outside those snapshots.
 
 | Factory value | Setting |
 | --- | --- |
@@ -23,31 +23,16 @@ The **dock theme** controls its background, accent, geometry and effects. The **
 | Page / panel / accent | `#1e1e1e` / `#2b2b2b` / `#ffffff` |
 | Dot pattern | 16 px spacing, 11% contrast |
 
-Choose light (`#ffffff`) or pure-neutral dark (`#161616`) foreground from the background’s luminance (`R = G = B` across all neutral surfaces, borders and shadows). Derive muted text and outlines from that foreground instead of embedding blue-gray colors. Inputs, segmented controls, popovers, dialogs and overlays use the same semantic tokens.
+## Controls
 
-## Controls and snapshots
+Use a four-pixel spacing scale, 8–10 px gaps, 10–14 px panel padding, 13 px system text and 11–12 px supporting labels. Keep touch and pointer targets distinct and easy to reach. Use segmented controls for small sets of choices.
 
-- **Control semantics:** Use segmented radio controls (`role="radiogroup"`) for 2–5 mutually exclusive choices, `<select>` for larger or dynamic lists (presets, group filter) and `role="switch"` for instant toggles.
-- **Sliders + exact numeric inputs:** Pair every continuous slider with an exact numeric input and unit. Keep slider rails tuned to common ranges while allowing valid out-of-rail numbers above (and angle variations) by extending the rail dynamically. Double-clicking any slider thumb or track resets that parameter to its effective default while protecting numeric text selection and trailing `change` races.
-- **Compact color editor:** Render each color field as clickable swatch + editable HEX/RGB/HSL input + single reset button, expanding into a theme-matched popover picker with 2D SV pad, hue track, quick monochrome/accent swatches and EyeDropper support.
-- **Settings snapshots & Quick Search:** Export clean, allowlisted `schemaVersion: 1` JSON snapshots (`appearance` or `settings` scope, units, save state; zero clips or secrets), inspect an inline pre-flight diff (`old → new`) before applying or promoting to local defaults, and export `default-backup.json`. Both the `Alt+K` Quick Clip Search and the on-page Library expose quick-filter chips (`All`, `Pinned`, `Text`, `JSON`, `Images`) plus a dynamic Group filter; `Alt+K` pairs them with a responsive live preview pane and layout-independent keyboard actions (`Alt+1…5`, `Alt+G`, `Alt+P`, `Alt+I`, `Alt+Backspace`) while keeping list rows compact.
+Each range has a numeric field, a unit and a reset. Exact values can extend the slider scale. Bound rendered alpha and fit controls to the viewport while preserving the stored number. Double-click restores the effective local default. Provide a visible reset and keyboard control for each setting. Show a diff before applying a snapshot.
 
-## Dock and icon geometry
+## Motion and keyboard
 
-Use one shared component style in the real dock and live preview. Buttons are equal squares: 30, 36 or 42 px. Center the icon area with flex alignment and reset inherited margin, padding, text indent and letter spacing.
+Favor short 140–160 ms transitions for opening a panel, changing the preview or pressing a button. Respect reduced motion in styles and scripted animations. Restore keyboard focus after closing panels. Keep actions out of the way of composition, AltGr and native text editing. Assign layout-independent shortcuts by physical key code.
 
-Keep the Save icon as a colored **💾** emoji. The Settings gear and clip emoji use an explicit 18 px emoji font in a 20 px line box. `centerGlyphs()` calculates a vertical correction from the painted glyph and font bounds, with a small cache and a native fallback. Do not add a second fixed vertical nudge. Library uses an 18 px SVG with symmetric strokes in a 24 × 24 view box.
+## Lifetime
 
-## Appearance behavior
-
-Apply settings through shared CSS variables. Background opacity affects only the dock surface; it never fades the buttons or text. Blur filters content behind that surface, so an opaque surface conceals it. Shadow strength controls alpha, softness controls blur, and direction/distance control the offset. Zero strength produces `box-shadow: none`; zero outline width removes the border. Save is the primary accent action; Minimal and Strong accent modes use the same theme values.
-
-Live preview uses the actual page background and the same dot phase, resembling a cutout in the panel. Keep popup surfaces opaque so labels remain readable even with a transparent dock. Context menus follow dock background, foreground, accent, radius, outline and shadow. Layer menus and tooltips above the dock and Library, with dialogs above menus.
-
-## Settings layout and interaction
-
-A small name/version and tools sit above horizontally scrollable section links. The entire top bar has an opaque panel background. Show every settings section on one page. Navigation scrolls below the measured header and highlights the current section during manual scrolling. Support Left/Right, Home/End, visible keyboard focus and reduced motion. Backup comes first; Clipboard & Paste is penultimate.
-
-Group related controls, keep helpers close to their controls, and keep auxiliary preset/history/restore blocks expanded by default, with optional manual collapse. On narrow screens, grids become a single column and clip actions move below the title. Lists show icon, name, updated date and actions; payloads remain available in storage and exports.
-
-Use brief 140–160 ms transitions for interaction or panel entry, with no blanket `transition: all`. Respect `prefers-reduced-motion`. Create list rows only for the visible window, defer offscreen settings work, reserve list geometry to stabilize anchors and preserve active editors during storage updates. Autosave must show progress or failure and preserve retryable edits. Changes to design must preserve existing user settings and clip data.
+Use the active Weavy project for positions. Keep observation limited to the direct children of the document body and the active virtual list. Cancel stale frames, disconnect observers and remove temporary listeners on disposal. Release image resources and object URLs on error and teardown.

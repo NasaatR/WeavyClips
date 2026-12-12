@@ -7,16 +7,18 @@
   border: var(--wc-border-width, 1px) solid var(--wc-border-color, rgba(255,255,255,.14));
   border-radius: var(--wc-radius, 9px);
   opacity: 1;
+  --wc-visible-size:min(var(--wc-btn-size,36px),max(24px,calc((100vw - 106px) / 4)),max(24px,calc(100vh - 42px)));
+
   backdrop-filter: var(--wc-blur, none);
   -webkit-backdrop-filter: var(--wc-blur, none);
   box-shadow: var(--wc-shadow, none);
 }
 :is(#wc-dock, #dock-preview-box) :is(button, [data-clip-id]) {
   box-sizing: border-box;
-  width: var(--wc-btn-size, 36px) !important; height: var(--wc-btn-size, 36px) !important;
-  min-width: var(--wc-btn-size, 36px) !important; max-width: var(--wc-btn-size, 36px) !important;
-  min-height: var(--wc-btn-size, 36px) !important;
-  max-height: var(--wc-btn-size, 36px) !important;
+  width: var(--wc-visible-size) !important; height: var(--wc-visible-size) !important;
+  min-width: var(--wc-visible-size) !important; max-width: var(--wc-visible-size) !important;
+  min-height: var(--wc-visible-size) !important;
+  max-height: var(--wc-visible-size) !important;
   display: inline-flex; justify-content: center; align-items: center; flex-shrink: 0;
   padding: 0; margin:0; text-indent:0; letter-spacing:normal; text-transform:none;
   appearance:none; vertical-align:middle; font: 16px/1 system-ui; cursor: pointer;
@@ -74,4 +76,22 @@
   font:400 18px/20px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",system-ui;
   letter-spacing:normal;text-align:center;text-indent:0;text-transform:none;
   transform:translateY(var(--wc-glyph-offset,0px));pointer-events:none;
+}
+
+:is(#wc-dock,#dock-preview-box) .wc-glyph {filter:grayscale(1);max-width:100%;overflow:hidden}
+:is(#wc-dock,#dock-preview-box) button:not([data-wc-role=save]){
+  background:color-mix(in srgb,var(--wc-bg) 88%,var(--wc-on-bg));
+}
+:is(#wc-dock,#dock-preview-box) button:not([data-wc-role=save]):hover{
+  background:color-mix(in srgb,var(--wc-bg) 77%,var(--wc-on-bg));
+}
+/* A transparent dock can sit over a canvas of either polarity. */
+#wc-drag-handle,#dock-preview-box > span[aria-hidden] {
+  border-radius:5px;color:var(--wc-on-bg);opacity:.85;
+  background:color-mix(in srgb,var(--wc-bg) 85%,transparent)
+}
+#wc-drag-handle:hover{opacity:1}
+:is(#wc-dock,#dock-preview-box) button:focus-visible {
+  outline:2px solid var(--wc-accent);
+  box-shadow:0 0 0 2px var(--wc-on-accent)
 }

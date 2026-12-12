@@ -5,6 +5,10 @@ const DEFAULT_SETTINGS = WeavyDefaults.settings;
 let state = { clips: [], settings: { ...DEFAULT_SETTINGS }, search: '', filter: 'all', groupFilter: 'all', sort: 'manual' };
 let customDefaults = null;
 
+function validatedDefaults(values) {
+  try { return WeavyDefaults.parseSnapshot({values}).values; }
+  catch { return null; }
+}
 function getEffectiveDefault(key) {
   return customDefaults && Object.hasOwn(customDefaults, key) ? customDefaults[key] : DEFAULT_SETTINGS[key];
 }
@@ -16,6 +20,7 @@ const clipStore = new WeavyClips.Client({
   get: () => state.clips,
   set: clips => { state.clips = clips; scheduleClipsRender(); },
   status: status => {
+    if (status==='locked') notify('Another window locked this clip. The original was kept.');
     const label = document.getElementById('clips-save-status');
     const retry = document.getElementById('retry-clips-btn');
     if (label) { label.hidden = status !== 'error'; label.textContent = 'Clips could not be saved'; }
@@ -24,7 +29,8 @@ const clipStore = new WeavyClips.Client({
 });
 
 const PRESET_ICONS = ['📦','🔥','⚡','🎨','🖼','📝','✨','🎯','💡','🔷','⭐','🚀','🎬','❤️','💎','🌊'];
-const QUICK_SWATCHES = ['#0f0f0f','#161616','#1e1e1e','#2b2b2b','#525252','#8c8c8c','#b5b5b5','#ffffff','#e23445','#f59e0b','#22c55e','#3b82f6','#6366f1','#a855f7','#ec4899','#14b8a6'];
+const QUICK_SWATCHES = ['#000000','#161616','#1e1e1e','#2b2b2b','#383838','#484848','#575757','#666666',
+  '#777777','#888888','#999999','#aaaaaa','#bbbbbb','#cccccc','#eeeeee','#ffffff'];
 
 function normalizeSettings(raw = {}) {
   const { settings, changed } = WeavyDefaults.migrateSettings(raw);
@@ -67,8 +73,18 @@ function saveSettings() {
   else settingsJobs.push(patch);
   drainSettings();
 }
-async function drainSettings() {
-  if (savingSettings || !settingsJobs.length) return;
+let settingsDrain = null;
+function drainSettings() {
+  if (savingSettings) return settingsDrain;
+  if (!settingsJobs.length) return Promise.resolve(true);
+  settingsDrain = writeSettings();
+  return settingsDrain;
+}
+async function flushAll() {
+  const ok=await drainSettings();
+  return ok && !settingsJobs.length && await clipStore.flush();
+}
+async function writeSettings() {
   savingSettings = true;
   const status = document.getElementById('settings-save-status');
   const retryBtn = document.getElementById('retry-settings-btn');
@@ -83,33 +99,20 @@ async function drainSettings() {
     }
     if (status) { status.dataset.state = 'saved'; status.textContent = 'All changes saved'; }
     if (retryBtn) retryBtn.hidden = true;
+    return true;
   } catch (error) {
     if (status) { status.dataset.state = 'error'; status.textContent = 'Save failed'; }
     if (retryBtn) retryBtn.hidden = false;
     console.error('[WeavyClips]', error);
+    return false;
   } finally { savingSettings = false; }
 }
 
 function esc(v = '') { return WeavyUI.escape(v); }
 function fmt(ts) { return WeavyUI.formatDate(ts); }
 function preview(content) { const s = typeof content === 'string' ? content : JSON.stringify(content); return (s || '').slice(0, 120).replace(/\s+/g, ' '); }
-function dataUrlToBlob(dataUrl) {
-  const comma = typeof dataUrl === 'string' ? dataUrl.indexOf(',') : -1;
-  if (comma < 0) throw new Error('Invalid image data URL');
-  const meta = dataUrl.slice(0, comma), b64 = dataUrl.slice(comma + 1);
-  const mime = (meta.match(/data:([^;]+)/) || [])[1] || 'image/png';
-  const bytes = atob(b64); const a = new Uint8Array(bytes.length);
-  for (let i = 0; i < bytes.length; i++) a[i] = bytes.charCodeAt(i);
-  return new Blob([a], { type: mime });
-}
 function ensureVersions(c) { if (!Array.isArray(c.versions)) c.versions = []; return c.versions; }
-function simpleHash(value = '') {
-  let h = 2166136261; const s = String(value);
-  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
-  return (h >>> 0).toString(16).padStart(8, '0');
-}
-function signature(type, content) { const s = typeof content === 'string' ? content : JSON.stringify(content); return `${type}:${s.length}:${simpleHash(s)}`; }
-function snapshot(c) { return { id: crypto.randomUUID(), type: c.type, content: c.content, savedAt: c.updatedAt || c.createdAt || Date.now(), signature: signature(c.type, c.content) }; }
+function snapshot(c) { return { id: crypto.randomUUID(), type: c.type, content: c.content, savedAt: c.updatedAt || c.createdAt || Date.now() }; }
 function trimVersions(c) { const max = WeavyDefaults.resolveMaxVersions(state.settings.maxVersions, 25); if (max > 0 && ensureVersions(c).length > max) c.versions.splice(0, c.versions.length - max); }
 function diffSummary(aType, aContent, bType, bContent) {
   if (aType !== bType) return `Type: ${aType} → ${bType}`;
@@ -134,39 +137,19 @@ function diffSummary(aType, aContent, bType, bContent) {
   return `${a.length} → ${b.length} lines · ${Math.max(a.length, b.length) - same} changed/added`;
 }
 
-async function readClipboard() {
-  try {
-    const items = await navigator.clipboard.read();
-    for (const item of items) {
-      const imageType = item.types.find(t => t.startsWith('image/'));
-      if (imageType) {
-        const blob = await item.getType(imageType);
-        const base64 = await new Promise((res, rej) => {
-          const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = () => rej(fr.error || new Error('Failed to read image')); fr.readAsDataURL(blob);
-        });
-        return { type: 'image', content: base64 };
-      }
-      if (item.types.includes('text/plain')) {
-        const t = await (await item.getType('text/plain')).text();
-        let type = 'text'; try { JSON.parse(t); type = 'json'; } catch {}
-        return { type, content: t };
-      }
-    }
-  } catch {}
-  const t = await navigator.clipboard.readText();
-  let type = 'text'; try { JSON.parse(t); type = 'json'; } catch {}
-  return { type, content: t };
-}
+const readClipboard = () => WeavyTransfer.read();
 
 async function updateClipFromClipboard(clip) {
   if (clip.locked) throw new Error('Clip is locked');
+  const previous = clip.content;
   const data = await readClipboard();
+  if (!state.clips.includes(clip) || clip.locked || previous!==clip.content) throw Error('Clip changed. Retry the update.');
   if (!data?.content) throw new Error('Clipboard empty');
-  const oldSig = signature(clip.type, clip.content), newSig = signature(data.type, data.content);
-  if (oldSig === newSig) return false;
+  if (clip.type===data.type && clip.content===data.content) return false;
   ensureVersions(clip).push(snapshot(clip)); trimVersions(clip);
   clip.type = data.type; clip.content = data.content; clip.updatedAt = Date.now();
-  saveClips(true); return true;
+  if(!await saveClips(true)) throw Error('Update pending. Retry clip save.');
+  return true;
 }
 function restoreVersion(clip, v) {
   if (clip.locked) return false;
@@ -204,6 +187,7 @@ function updateGroupControls() {
 function getFilteredClips() {
   const ordered = [...state.clips].sort((a, b) => {
     if (state.sort === 'updated') return (Number(b.updatedAt || b.createdAt || 0) - Number(a.updatedAt || a.createdAt || 0)) || (a.sortOrder - b.sortOrder);
+    if (state.sort === 'recent') return (b.lastUsedAt||0)-(a.lastUsedAt||0) || a.sortOrder-b.sortOrder;
     if (state.sort === 'used') return (Number(b.usageCount || 0) - Number(a.usageCount || 0)) || (a.sortOrder - b.sortOrder);
     if (state.sort === 'name') return String(a.name || '').localeCompare(String(b.name || '')) || (a.sortOrder - b.sortOrder);
     return a.sortOrder - b.sortOrder;
@@ -219,7 +203,7 @@ function getFilteredClips() {
 
 let clipsView = null, clipsRenderFrame = 0;
 function scheduleClipsRender() {
-  if (!clipsRenderFrame) clipsRenderFrame = requestAnimationFrame(() => { clipsRenderFrame = 0; renderClipsList(); });
+  if (!clipsRenderFrame) clipsRenderFrame = requestAnimationFrame(() => { clipsRenderFrame = 0; renderClipsList(); document.getElementById('wc-command-palette')?._refresh?.(); });
 }
 function canReorderClips() {
   return state.sort === 'manual' && state.filter === 'all' && state.groupFilter === 'all' && !state.search.trim();
@@ -291,16 +275,16 @@ function clipRowMarkup(c, idx) {
     <button type="button" class="clip-icon-btn" data-icon-for="${esc(c.id)}" title="Change icon" aria-label="Change icon"><span class="wc-glyph">${esc(c.icon || '📦')}</span></button>
     <div class="clip-info"><div class="clip-title-row"><button type="button" class="clip-name-text" data-name-for="${esc(c.id)}" title="${esc(c.name)} (click to rename)">${esc(c.name)}</button></div><div class="clip-meta">${fmt(c.updatedAt || c.createdAt)}${c.group ? ` · ${esc(c.group)}` : ''}</div></div>
     <div class="clip-actions">
-      <button type="button" class="btn-icon" data-action="inspect" data-id="${esc(c.id)}" title="Inspect &amp; edit content" aria-label="Inspect and edit content"><span class="wc-glyph" aria-hidden="true">🔍</span></button>
+      <button type="button" class="btn-icon" data-action="inspect" data-id="${esc(c.id)}" title="Inspect &amp; edit content" aria-label="Inspect and edit content">${WeavyAppearance.icons.search}</button>
       <button type="button" class="btn-icon" data-action="move-up" data-id="${esc(c.id)}" ${upDisabled ? 'disabled' : ''} title="Move up${reorderTitle}" aria-label="Move clip up">↑</button>
       <button type="button" class="btn-icon" data-action="move-down" data-id="${esc(c.id)}" ${downDisabled ? 'disabled' : ''} title="Move down${reorderTitle}" aria-label="Move clip down">↓</button>
-      <button type="button" class="btn-icon ${c.pinned ? 'active' : ''}" data-action="pin" data-id="${esc(c.id)}" aria-pressed="${!!c.pinned}" title="${pinLabel}" aria-label="${pinLabel}"><span class="wc-glyph" aria-hidden="true">${c.pinned ? '📌' : '📍'}</span></button>
-      <button type="button" class="btn-icon ${c.locked ? 'active' : ''}" data-action="lock" data-id="${esc(c.id)}" aria-pressed="${!!c.locked}" title="${lockLabel}" aria-label="${lockLabel}"><span class="wc-glyph" aria-hidden="true">${c.locked ? '🔒' : '🔓'}</span></button>
-      <button type="button" class="btn-icon" data-action="group" data-id="${esc(c.id)}" title="Edit group" aria-label="Edit group"><span class="wc-glyph" aria-hidden="true">🏷️</span></button>
-      <button type="button" class="btn-icon" data-action="copy" data-id="${esc(c.id)}" title="Copy" aria-label="Copy"><span class="wc-glyph" aria-hidden="true">📋</span></button>
-      <button type="button" class="btn-icon" data-action="update" data-id="${esc(c.id)}" title="Update from clipboard" aria-label="Update from clipboard"><span class="wc-glyph" aria-hidden="true">🔄</span></button>
-      <button type="button" class="btn-icon" data-action="history" data-id="${esc(c.id)}" title="Version history" aria-label="Version history"><span class="wc-glyph" aria-hidden="true">🕘</span></button>
-      <button type="button" class="btn-icon clip-delete" data-action="delete" data-id="${esc(c.id)}" title="Delete" aria-label="Delete"><span class="wc-glyph" aria-hidden="true">🗑️</span></button>
+      <button type="button" class="btn-icon ${c.pinned ? 'active' : ''}" data-action="pin" data-id="${esc(c.id)}" aria-pressed="${!!c.pinned}" title="${pinLabel}" aria-label="${pinLabel}">${WeavyAppearance.icons.pin}</button>
+      <button type="button" class="btn-icon ${c.locked ? 'active' : ''}" data-action="lock" data-id="${esc(c.id)}" aria-pressed="${!!c.locked}" title="${lockLabel}" aria-label="${lockLabel}">${WeavyAppearance.icons[c.locked?'lock':'unlock']}</button>
+      <button type="button" class="btn-icon" data-action="group" data-id="${esc(c.id)}" title="Edit group" aria-label="Edit group">${WeavyAppearance.icons.group}</button>
+      <button type="button" class="btn-icon" data-action="copy" data-id="${esc(c.id)}" title="Copy" aria-label="Copy">${WeavyAppearance.icons.copy}</button>
+      <button type="button" class="btn-icon" data-action="update" data-id="${esc(c.id)}" title="Update from clipboard" aria-label="Update from clipboard">${WeavyAppearance.icons.update}</button>
+      <button type="button" class="btn-icon" data-action="history" data-id="${esc(c.id)}" title="Version history" aria-label="Version history">${WeavyAppearance.icons.history}</button>
+      <button type="button" class="btn-icon clip-delete" data-action="delete" data-id="${esc(c.id)}" title="Delete" aria-label="Delete">${WeavyAppearance.icons.trash}</button>
     </div></div>`;
 }
 
@@ -326,7 +310,7 @@ function bindClipRows(root) {
 
   root.querySelectorAll('.clip-item').forEach(row => {
     row.addEventListener('keydown', e => {
-      if (!e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') || e.target.matches('input,textarea')) return;
+      if (!WeavyUI.alt(e) || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') || e.target.matches('input,textarea')) return;
       const id = row.dataset.clipId;
       const dir = e.key === 'ArrowUp' ? -1 : 1;
       if (moveClipByOffset(id, dir)) {
@@ -446,12 +430,12 @@ function openIconPicker(id, anchor, e) {
 }
 
 async function copyClipPayload(c) {
-  if (c.type === 'image') {
-    const b = dataUrlToBlob(c.content);
-    await navigator.clipboard.write([new ClipboardItem({ [b.type || 'image/png']: b })]);
-  } else {
-    await navigator.clipboard.writeText(String(c.content));
-  }
+  await WeavyTransfer.write(c);
+  void WeavyClips.used(c);
+}
+function downloadClip(c) {
+  try { notify('Downloading '+WeavyTransfer.download(c)); }
+  catch(error) { notify(error.message || 'Download failed'); }
 }
 
 function duplicateClip(c) {
@@ -566,6 +550,7 @@ function openClipInspector(c, triggerEl) {
   const dialog = document.createElement('dialog');
   dialog.id = 'wc-clip-inspector'; dialog.className = 'wc-modal-dialog';
   dialog.setAttribute('aria-label', 'Inspect and edit clip');
+  const originalContent=c.content;
   const isImage = c.type === 'image';
   const charCount = isImage ? `${Math.round((c.content.length * 0.75) / 1024)} KB` : `${String(c.content || '').length} chars`;
   dialog.innerHTML = `
@@ -587,7 +572,7 @@ function openClipInspector(c, triggerEl) {
       <div class="button-row">
         <button type="button" class="btn-secondary" id="wc-insp-copy">Copy</button>
         <button type="button" class="btn-secondary" id="wc-insp-dup">Duplicate</button>
-        ${isImage ? '<button type="button" class="btn-secondary" id="wc-insp-download">Download image</button>' : ''}
+        <button type="button" class="btn-secondary" id="wc-insp-download">Download ${isImage ? 'image' : c.type==='json' ? 'JSON' : 'text'}</button>
         ${!isImage ? '<button type="button" class="btn-ghost" id="wc-insp-format">Format JSON</button>' : ''}
       </div>
       <div class="button-row">
@@ -611,20 +596,14 @@ function openClipInspector(c, triggerEl) {
   };
   dialog.querySelector('#wc-insp-dup').onclick = () => { duplicateClip(c); close(); };
 
+  dialog.querySelector('#wc-insp-download').onclick=()=>downloadClip(c);
   if (isImage) {
     const img = dialog.querySelector('img');
-    if (/^data:image\/(png|jpe?g|webp|gif|avif|bmp);base64,/i.test(c.content)) img.src = c.content;
-    img.onload = () => {
-      const dim = dialog.querySelector('#wc-inspector-img-dim');
-      if (dim) dim.textContent = `${img.naturalWidth} × ${img.naturalHeight} px`;
-    };
-    dialog.querySelector('#wc-insp-download').onclick = () => {
-      const blob = dataUrlToBlob(c.content);
-      const ext = (blob.type.split('/')[1] || 'png').replace('jpeg', 'jpg');
-      const a = document.createElement('a'), url = URL.createObjectURL(blob);
-      a.href = url; a.download = `${c.name.replace(/[^\w.-]+/g, '_').slice(0, 60) || 'clip'}.${ext}`;
-      a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
-    };
+    const dim = dialog.querySelector('#wc-inspector-img-dim');
+    img.onload = () => {dim.textContent = `${img.naturalWidth} × ${img.naturalHeight} px`;};
+    img.onerror = () => {dim.textContent='Cannot display this image';dim.dataset.error='true';};
+    if (WeavyClips.isImage(c.content)) img.src=c.content;
+    else img.onerror();
   } else {
     const editor = dialog.querySelector('#wc-inspector-editor');
     const statusEl = dialog.querySelector('#wc-inspector-status');
@@ -651,10 +630,13 @@ function openClipInspector(c, triggerEl) {
     const saveBtn = dialog.querySelector('#wc-insp-save');
     if (saveBtn) {
       saveBtn.onclick = () => {
-        if (c.locked) return;
+        if (c.locked || !state.clips.includes(c) || originalContent!==c.content) {
+          statusEl.textContent='This clip changed elsewhere. Copy your draft and reopen it.';
+          statusEl.dataset.error='true';return;
+        }
         const parsed = validateEditor();
         if (!parsed) return;
-        if (signature(c.type, c.content) === signature(parsed.type, parsed.content)) {
+        if (c.type===parsed.type && c.content===parsed.content) {
           close(); notify('No content change'); return;
         }
         ensureVersions(c).push(snapshot(c)); trimVersions(c);
@@ -761,17 +743,17 @@ function openNewClipDialog() {
 /* Unified slider + unbounded numeric input + double-click reset configuration */
 const SLIDER_CONFIG = {
   borderRadius:           { rangeId: 'border-radius',           numId: 'border-radius-num',           extId: 'border-radius-extended',           rail: [0, 24],   min: 0,         max: Infinity, step: 1,    unit: 'px', scope: 'dock' },
-  dockOpacity:            { rangeId: 'dock-opacity',            numId: 'dock-opacity-num',            extId: null,                               rail: [0, 100],  min: 0,         max: 100,      step: 1,    unit: '%',  scope: 'dock' },
+  dockOpacity:            { rangeId: 'dock-opacity',            numId: 'dock-opacity-num',            extId: null,                               rail: [0, 100],  min: 0,         max: Infinity,      step: 1,    unit: '%',  scope: 'dock' },
   dockBlur:               { rangeId: 'dock-blur',               numId: 'dock-blur-num',               extId: 'dock-blur-extended',               rail: [0, 24],   min: 0,         max: Infinity, step: 1,    unit: 'px', scope: 'dock' },
-  dockShadow:             { rangeId: 'dock-shadow',             numId: 'dock-shadow-num',             extId: null,                               rail: [0, 48],   min: 0,         max: 48,       step: 1,    unit: '%',  scope: 'dock',
-    toUi: v => Math.round(v / 48 * 100), fromUi: v => Math.round(Math.min(100, Math.max(0, v)) / 100 * 48) },
+  dockShadow:             { rangeId: 'dock-shadow',             numId: 'dock-shadow-num',             extId: null,                               rail: [0, 48],   min: 0,         max: Infinity,       step: 1,    unit: '%',  scope: 'dock',
+    toUi: v => Math.round(v / 48 * 100), fromUi: v => Math.max(0, v) / 100 * 48 },
   dockShadowSoftness:     { rangeId: 'dock-shadow-softness',    numId: 'dock-shadow-softness-num',    extId: 'dock-shadow-softness-extended',    rail: [0, 80],   min: 0,         max: Infinity, step: 1,    unit: 'px', scope: 'dock' },
   dockShadowDirection:    { rangeId: 'dock-shadow-direction',   numId: 'dock-shadow-direction-num',   extId: 'dock-shadow-direction-extended',   rail: [0, 360],  min: -Infinity, max: Infinity, step: 1,    unit: '°',  scope: 'dock' },
   dockShadowDistance:     { rangeId: 'dock-shadow-distance',    numId: 'dock-shadow-distance-num',    extId: 'dock-shadow-distance-extended',    rail: [0, 40],   min: 0,         max: Infinity, step: 0.25, unit: 'px', scope: 'dock' },
   dockBorderWidth:        { rangeId: 'dock-border-width',       numId: 'dock-border-width-num',       extId: 'dock-border-width-extended',       rail: [0, 6],    min: 0,         max: Infinity, step: 0.5,  unit: 'px', scope: 'dock' },
-  dockBorderOpacity:      { rangeId: 'dock-border-opacity',     numId: 'dock-border-opacity-num',     extId: null,                               rail: [0, 100],  min: 0,         max: 100,      step: 1,    unit: '%',  scope: 'dock' },
+  dockBorderOpacity:      { rangeId: 'dock-border-opacity',     numId: 'dock-border-opacity-num',     extId: null,                               rail: [0, 100],  min: 0,         max: Infinity,      step: 1,    unit: '%',  scope: 'dock' },
   settingsPatternSpacing: { rangeId: 'settings-pattern-spacing',numId: 'settings-pattern-spacing-num',extId: 'settings-pattern-spacing-extended',rail: [8, 64],   min: 8,         max: Infinity, step: 1,    unit: 'px', scope: 'page' },
-  settingsPatternOpacity: { rangeId: 'settings-pattern-opacity',numId: 'settings-pattern-opacity-num',extId: 'settings-pattern-opacity-extended',rail: [0, 30],   min: 0,         max: 100,      step: 1,    unit: '%',  scope: 'page' },
+  settingsPatternOpacity: { rangeId: 'settings-pattern-opacity',numId: 'settings-pattern-opacity-num',extId: 'settings-pattern-opacity-extended',rail: [0, 30],   min: 0,         max: Infinity,      step: 1,    unit: '%',  scope: 'page' },
   dockMaxWidth:           { rangeId: 'dock-max-width',          numId: 'dock-max-width-num',          extId: 'dock-max-width-extended',          rail: [240, 1800],min: 240,      max: Infinity, step: 10,   unit: 'px', scope: 'behavior' }
 };
 
@@ -785,6 +767,7 @@ const COLOR_CONFIG = {
 };
 
 const SEGMENTED_CONFIG = {
+  themeMode:                   { name: 'theme-mode', after: () => renderSettings(true) },
   settingsOpenMode:            { name: 'settings-open-mode',       numeric: false },
   dockButtonSize:              { name: 'dock-button-size',         numeric: true,  after: () => updateAppearancePreview() },
   accentMode:                  { name: 'accent-mode',              numeric: false, after: () => updateAppearancePreview() },
@@ -822,9 +805,12 @@ function syncSliderControl(key, force = false) {
   if (rangeEl) {
     const targetMin = val < cfg.rail[0] ? Math.floor(val) : cfg.rail[0];
     const targetMax = val > cfg.rail[1] ? Math.ceil(val) : cfg.rail[1];
-    rangeEl.min = String(targetMin);
-    rangeEl.max = String(targetMax);
+    if (!sliderStates.get(key)?.pointerActive || force) {
+      rangeEl.min = String(targetMin);
+      rangeEl.max = String(targetMax);
+    }
     rangeEl.value = String(val);
+    rangeEl.setAttribute('aria-valuetext', `${uiVal}${cfg.unit}`);
     rangeEl.disabled = disabled;
     rangeEl.title = `Double-click slider to reset to ${defUiVal}${cfg.unit}`;
   }
@@ -845,7 +831,7 @@ function syncSliderControl(key, force = false) {
 function syncColorControl(key, force = false) {
   const cfg = COLOR_CONFIG[key];
   if (!cfg) return;
-  const hex = String(state.settings[key] ?? getEffectiveDefault(key));
+  const hex = WeavyAppearance.resolve(state.settings)[key];
   const def = getEffectiveDefault(key);
   const inputEl = document.getElementById(cfg.id);
   const swatchEl = document.querySelector(`[data-color-trigger="${key}"]`);
@@ -863,7 +849,15 @@ function syncColorControl(key, force = false) {
   if (activeColorPopover?.key === key) activeColorPopover.sync(hex);
 }
 
+function editCustomTones() {
+  if (state.settings.themeMode==='custom') return;
+  const visible=WeavyAppearance.resolve(state.settings);
+  for (const k of WeavyAppearance.COLOR_KEYS) state.settings[k]=visible[k];
+  state.settings.themeMode='custom';
+  renderSegmented('theme-mode','custom');
+}
 function resetSingleSetting(key) {
+  if(COLOR_CONFIG[key])editCustomTones();
   const defVal = getEffectiveDefault(key);
   state.settings[key] = defVal;
   if (SLIDER_CONFIG[key]) {
@@ -902,15 +896,11 @@ function openColorPopover(key, trigger) {
   pop.setAttribute('role', 'dialog');
   pop.setAttribute('aria-label', `${cfg.label} picker`);
   let format = 'hex';
-  let currentHsv = WeavyAppearance.rgbToHsv(...WeavyAppearance.rgb(state.settings[key] || '#ffffff'));
+  let tone=WeavyAppearance.resolve(state.settings)[key];
 
   pop.innerHTML = `
-    <div class="color-sv-pad" tabindex="0" role="slider" aria-label="Saturation and brightness" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${currentHsv[1]}" aria-valuetext="Saturation ${currentHsv[1]}%, Brightness ${currentHsv[2]}%">
-      <div class="color-sv-white"></div><div class="color-sv-black"></div>
+    <div class="color-sv-pad" tabindex="0" role="slider" aria-label="Gray level" aria-valuemin="0" aria-valuemax="255" title="Double-click to reset">
       <div class="color-sv-thumb"></div>
-    </div>
-    <div class="color-hue-row">
-      <input type="range" class="color-hue-slider" min="0" max="360" step="1" aria-label="Hue">
     </div>
     <div class="segmented compact" role="radiogroup" aria-label="Color format">
       <label class="seg-option"><input type="radio" name="wc-color-fmt" value="hex" checked><span>HEX</span></label>
@@ -930,7 +920,6 @@ function openColorPopover(key, trigger) {
 
   const pad = pop.querySelector('.color-sv-pad');
   const thumb = pop.querySelector('.color-sv-thumb');
-  const hueEl = pop.querySelector('.color-hue-slider');
   const valInput = pop.querySelector('.color-popover-input');
 
   const positionPopover = () => {
@@ -948,36 +937,33 @@ function openColorPopover(key, trigger) {
   trigger.setAttribute('aria-expanded', 'true');
 
   const renderPad = () => {
-    const [h, s, v] = currentHsv;
-    const pureRgb = WeavyAppearance.hsvToRgb(h, 100, 100);
-    pad.style.backgroundColor = WeavyAppearance.toHex(...pureRgb);
-    pad.setAttribute('aria-valuenow', String(s));
-    pad.setAttribute('aria-valuetext', `Saturation ${s}%, Brightness ${v}%`);
-    thumb.style.left = `${s}%`;
-    thumb.style.top = `${100 - v}%`;
-    hueEl.value = String(h);
+    const n=WeavyAppearance.rgb(tone)[0];
+    pad.setAttribute('aria-valuenow',String(n));
+    pad.setAttribute('aria-valuetext',`Gray ${n} of 255`);
+    thumb.style.left=`${n/255*100}%`;
+    thumb.style.top='50%';
     if (document.activeElement !== valInput) {
-      valInput.value = WeavyAppearance.formatColor(state.settings[key], format);
+      valInput.value = WeavyAppearance.formatColor(tone, format);
       valInput.classList?.remove('invalid');
       valInput.removeAttribute?.('aria-invalid');
     }
   };
-  const commitHex = (hex, keepHsv = false) => {
-    state.settings[key] = hex;
-    if (!keepHsv) currentHsv = WeavyAppearance.rgbToHsv(...WeavyAppearance.rgb(hex));
+  const commitHex = value => {
+    if (!pop.isConnected || !value) return;
+    editCustomTones();
+    tone=state.settings[key]=WeavyAppearance.neutral(value);
     renderPad();
     syncColorControl(key);
     afterSettingChanged(cfg.scope);
     renderPresets();
     saveSettings();
   };
-  const applyPadClientPoint = (clientX, clientY) => {
-    const rect = pad.getBoundingClientRect();
-    const s = Math.max(0, Math.min(100, Math.round(((clientX - rect.left) / Math.max(1, rect.width)) * 100)));
-    const v = Math.max(0, Math.min(100, Math.round((1 - (clientY - rect.top) / Math.max(1, rect.height)) * 100)));
-    currentHsv = [currentHsv[0], s, v];
-    commitHex(WeavyAppearance.toHex(...WeavyAppearance.hsvToRgb(...currentHsv)), true);
+  const setGray = n => commitHex(WeavyAppearance.toHex(n,n,n));
+  const applyPadClientPoint = x => {
+    const rect=pad.getBoundingClientRect();
+    setGray(Math.round((x-rect.left)*255/Math.max(1,rect.width)));
   };
+  pad.addEventListener('dblclick',e=>{ e.preventDefault();resetSingleSetting(key); });
 
   let activeDragCleanup = null;
   pad.addEventListener('pointerdown', e => {
@@ -997,27 +983,17 @@ function openColorPopover(key, trigger) {
     document.addEventListener('pointerup', cleanup);
     document.addEventListener('pointercancel', cleanup);
   });
-  pad.addEventListener('keydown', e => {
-    const step = e.shiftKey ? 10 : 2;
-    let [h, s, v] = currentHsv;
-    if (e.key === 'ArrowRight') s = Math.min(100, s + step);
-    else if (e.key === 'ArrowLeft') s = Math.max(0, s - step);
-    else if (e.key === 'ArrowUp') v = Math.min(100, v + step);
-    else if (e.key === 'ArrowDown') v = Math.max(0, v - step);
-    else return;
-    e.preventDefault();
-    currentHsv = [h, s, v];
-    commitHex(WeavyAppearance.toHex(...WeavyAppearance.hsvToRgb(...currentHsv)), true);
-  });
-  hueEl.addEventListener('input', () => {
-    currentHsv = [Number(hueEl.value), currentHsv[1], currentHsv[2]];
-    commitHex(WeavyAppearance.toHex(...WeavyAppearance.hsvToRgb(...currentHsv)), true);
+  pad.addEventListener('keydown',e=>{
+    const step=e.shiftKey?10:1, n=WeavyAppearance.rgb(tone)[0];
+    const next={ArrowRight:n+step,ArrowUp:n+step,ArrowLeft:n-step,ArrowDown:n-step,Home:0,End:255};
+    if(!Object.hasOwn(next,e.key))return;
+    e.preventDefault();setGray(next[e.key]);
   });
   pop.querySelectorAll('input[name="wc-color-fmt"]').forEach(r => {
     r.addEventListener('change', () => {
       if (r.checked) {
         format = r.value;
-        valInput.value = WeavyAppearance.formatColor(state.settings[key], format);
+        valInput.value = WeavyAppearance.formatColor(tone, format);
         valInput.classList?.remove('invalid');
         valInput.removeAttribute?.('aria-invalid');
       }
@@ -1043,9 +1019,9 @@ function openColorPopover(key, trigger) {
       if (parsed) commitHex(parsed);
       valInput.classList?.remove('invalid');
       valInput.removeAttribute?.('aria-invalid');
-      valInput.value = WeavyAppearance.formatColor(state.settings[key], format);
+      valInput.value = WeavyAppearance.formatColor(tone, format);
     } else if (ev.key === 'Escape') {
-      const formatted = WeavyAppearance.formatColor(state.settings[key], format);
+      const formatted = WeavyAppearance.formatColor(tone, format);
       const isInvalid = valInput.classList?.contains('invalid') || valInput.value.trim() !== formatted;
       if (isInvalid) {
         ev.preventDefault();
@@ -1059,7 +1035,7 @@ function openColorPopover(key, trigger) {
   valInput.addEventListener('blur', () => {
     valInput.classList?.remove('invalid');
     valInput.removeAttribute?.('aria-invalid');
-    valInput.value = WeavyAppearance.formatColor(state.settings[key], format);
+    valInput.value = WeavyAppearance.formatColor(tone, format);
   });
   pop.querySelectorAll('[data-swatch]').forEach(b => b.addEventListener('click', () => commitHex(b.dataset.swatch)));
   pop.querySelector('[data-eyedropper]')?.addEventListener('click', async () => {
@@ -1086,7 +1062,7 @@ function openColorPopover(key, trigger) {
     cleanupDrag: () => activeDragCleanup?.(),
     reposition: positionPopover,
     sync: hex => {
-      currentHsv = WeavyAppearance.rgbToHsv(...WeavyAppearance.rgb(hex));
+      tone=hex;
       renderPad();
     }
   };
@@ -1156,6 +1132,7 @@ function openQuickFind() {
       try { await copyClipPayload(clip); notify('Copied · paste into Weavy'); }
       catch { notify('Could not copy clip'); }
     },
+    onDownload:downloadClip,
     onInspect: (clip, triggerEl) => openClipInspector(clip, triggerEl),
     onTogglePin: clip => {
       clip.pinned = !clip.pinned;
@@ -1315,6 +1292,9 @@ function renderSettings(force = false) {
   Object.keys(COLOR_CONFIG).forEach(k => syncColorControl(k, force));
   for (const [key, cfg] of Object.entries(SEGMENTED_CONFIG)) renderSegmented(cfg.name, s[key]);
 
+  check('toolbar-popup',s.toolbarPopup);
+  set('dock-size-num',s.dockButtonSize);
+  set('max-versions-num',s.maxVersions);
   check('settings-pattern-enabled', s.settingsPatternEnabled);
   check('dock-auto-hide', s.dockAutoHide);
   check('show-delete-confirm', s.showDeleteConfirm);
@@ -1349,7 +1329,7 @@ function renderSettings(force = false) {
 }
 
 function updatePageAppearance() {
-  const s = state.settings, root = document.documentElement;
+  const s = WeavyAppearance.resolve(state.settings), root = document.documentElement;
   const fg = WeavyAppearance.foreground(s.settingsPanelColor), pageFg = WeavyAppearance.foreground(s.settingsBgColor);
   const isDarkPanel = fg === '#ffffff';
   const vars = {
@@ -1359,18 +1339,18 @@ function updatePageAppearance() {
     '--panel-fg': fg,
     '--panel-muted': isDarkPanel ? `rgba(${WeavyAppearance.rgb(fg).join(',')},.72)` : `rgba(${WeavyAppearance.rgb(fg).join(',')},.74)`,
     '--control-border': `color-mix(in srgb, var(--panel-fg) ${isDarkPanel ? '36%' : '50%'}, var(--panel-bg))`,
-    '--danger': isDarkPanel ? 'color-mix(in srgb, #e23445 62%, var(--panel-fg))' : 'color-mix(in srgb, #c81e2e 86%, var(--panel-fg))',
+    '--danger': fg,
     '--ui-accent': s.settingsAccentColor,
     '--ui-on-accent': WeavyAppearance.foreground(s.settingsAccentColor),
     '--pattern-size': s.settingsPatternSpacing + 'px',
-    '--pattern-color': `rgba(${WeavyAppearance.rgb(pageFg).join(',')},${s.settingsPatternEnabled ? s.settingsPatternOpacity / 100 : 0})`
+    '--pattern-color': `rgba(${WeavyAppearance.rgb(pageFg).join(',')},${s.settingsPatternEnabled ? Math.min(1,s.settingsPatternOpacity / 100) : 0})`
   };
   for (const [key, value] of Object.entries(vars)) root.style.setProperty(key, value);
   root.style.colorScheme = isDarkPanel ? 'dark' : 'light';
   const pat = document.getElementById('settings-pattern-enabled');
   if (pat) pat.checked = s.settingsPatternEnabled;
-  ['settingsBgColor', 'settingsPanelColor', 'settingsAccentColor'].forEach(syncColorControl);
-  ['settingsPatternSpacing', 'settingsPatternOpacity'].forEach(syncSliderControl);
+  ['settingsBgColor', 'settingsPanelColor', 'settingsAccentColor'].forEach(k=>syncColorControl(k));
+  ['settingsPatternSpacing', 'settingsPatternOpacity'].forEach(k=>syncSliderControl(k));
   updatePreviewAlignment();
 }
 
@@ -1378,11 +1358,14 @@ function updateAppearancePreview() {
   const s = state.settings;
   const previewBox = document.getElementById('dock-preview-box');
   if (!previewBox) return;
+  previewBox.querySelectorAll('[data-preview-icon]').forEach(node=>{
+    if(!node.firstChild)node.innerHTML=WeavyAppearance.icons[node.dataset.previewIcon];
+  });
   WeavyAppearance.apply(previewBox, s);
   WeavyAppearance.centerGlyphs(previewBox);
   const help = document.getElementById('blur-help');
   if (help) {
-    help.textContent = s.dockBlur > 0 && s.dockOpacity === 100
+    help.textContent = s.dockBlur > 0 && s.dockOpacity >= 100
       ? 'Blur is enabled but hidden by the opaque background. Try 65–85% background opacity.'
       : 'Blur softens content behind the dock. Background opacity never fades buttons or text.';
   }
@@ -1444,7 +1427,9 @@ function bindSliderControl(key) {
     const startInteract = () => { st.justResetAt = 0; st.pointerActive = true; };
     rangeEl.addEventListener('pointerdown', startInteract);
     rangeEl.addEventListener('keydown', () => { st.justResetAt = 0; });
-    rangeEl.addEventListener('pointerup', () => { st.pointerActive = false; });
+    for(const type of ['pointerup','pointercancel','lostpointercapture']) {
+      rangeEl.addEventListener(type, () => { st.pointerActive = false; });
+    }
 
     rangeEl.addEventListener('input', () => {
       st.justResetAt = 0;
@@ -1526,7 +1511,7 @@ function bindColorControl(key) {
   const swatchEl = document.querySelector(`[data-color-trigger="${key}"]`);
   if (inputEl) {
     inputEl.addEventListener('input', () => {
-      const parsed = WeavyAppearance.parseColor(inputEl.value);
+      const parsed = WeavyAppearance.neutral(inputEl.value);
       if (!parsed) {
         const hasText = !!inputEl.value.trim();
         inputEl.classList?.toggle('invalid', hasText);
@@ -1536,6 +1521,7 @@ function bindColorControl(key) {
       }
       inputEl.classList?.remove('invalid');
       inputEl.removeAttribute?.('aria-invalid');
+      editCustomTones();
       state.settings[key] = parsed;
       if (swatchEl) swatchEl.style.backgroundColor = parsed;
       const resetBtn = document.querySelector(`[data-reset-key="${key}"]`);
@@ -1546,16 +1532,17 @@ function bindColorControl(key) {
       saveSettings();
     });
     const commitColor = () => {
-      const parsed = WeavyAppearance.parseColor(inputEl.value);
+      const parsed = WeavyAppearance.neutral(inputEl.value);
       inputEl.classList?.remove('invalid');
       inputEl.removeAttribute?.('aria-invalid');
-      if (parsed && parsed !== state.settings[key]) {
-        state.settings[key] = parsed;
+      if (parsed && parsed !== WeavyAppearance.resolve(state.settings)[key]) {
+        editCustomTones();
+      state.settings[key] = parsed;
         afterSettingChanged(cfg.scope);
         if (APPEARANCE_KEY_SET.has(key)) renderPresets();
         saveSettings();
       }
-      inputEl.value = state.settings[key];
+      inputEl.value = WeavyAppearance.resolve(state.settings)[key];
       syncColorControl(key);
     };
     inputEl.addEventListener('change', commitColor);
@@ -1566,7 +1553,7 @@ function bindColorControl(key) {
         ev.preventDefault();
         inputEl.classList?.remove('invalid');
         inputEl.removeAttribute?.('aria-invalid');
-        inputEl.value = state.settings[key];
+        inputEl.value = WeavyAppearance.resolve(state.settings)[key];
         syncColorControl(key, true);
       }
     });
@@ -1594,18 +1581,17 @@ async function copySettingsSnapshot(scope = 'appearance') {
   }
 }
 
-function downloadJsonFile(filename, data) {
-  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-  const a = document.createElement('a'), url = URL.createObjectURL(blob);
-  a.href = url; a.download = filename; a.hidden = true;
-  document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+function downloadJsonFile(filename,data) {
+  try {
+    WeavyBackup.downloadBlob(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}),filename);
+    notify('Downloading '+filename);
+  } catch (error) { notify('Download failed · '+error.message); }
 }
 
 async function promoteValuesToLocalDefaults(values) {
   const res = await chrome.runtime.sendMessage({ action: 'setCustomDefaults', values });
   if (!res?.success) throw new Error(res?.error || 'Could not save local defaults');
-  customDefaults = res.customDefaults || values;
+  customDefaults = validatedDefaults(res.customDefaults || values);
   updateCustomDefaultsUI();
   renderSettings();
 }
@@ -1621,6 +1607,7 @@ async function restoreFactoryDefaults() {
 }
 
 const SETTING_LABELS = {
+  themeMode:'Theme',toolbarPopup:'Toolbar popup',
   accentColor: 'Dock accent color', bgColor: 'Dock background', borderRadius: 'Corner radius',
   dockButtonSize: 'Button size', dockOpacity: 'Background opacity', dockBlur: 'Backdrop blur',
   dockShadow: 'Shadow strength', accentMode: 'Accent usage', dockShadowSoftness: 'Shadow softness',
@@ -1672,6 +1659,8 @@ function openSnapshotDialog({ initialText = '', mode = 'paste', scope = 'setting
       <button type="button" class="btn-ghost" id="wc-snap-fill-appearance">Load current appearance</button>
       <button type="button" class="btn-ghost" id="wc-snap-fill-settings">Load all settings</button>
       <button type="button" class="btn-ghost" id="wc-snap-read-clip">Read clipboard</button>
+      <button type="button" class="btn-ghost" id="wc-snap-open-file">Open JSON…</button>
+      <input type="file" id="wc-snap-file" accept=".json,application/json" hidden>
     </div>
     <textarea id="wc-snap-textarea" class="wc-dialog-textarea" aria-label="Settings JSON snapshot" placeholder='Paste a WeavyClips snapshot or JSON object, e.g. {"borderRadius": 14, "dockBlur": 12}'></textarea>
     <p class="wc-dialog-status" id="wc-snap-status" role="status"></p>
@@ -1708,6 +1697,16 @@ function openSnapshotDialog({ initialText = '', mode = 'paste', scope = 'setting
     }
     try {
       const parsed = WeavyDefaults.parseSnapshot(text);
+      if (scope==='appearance' && parsed.appliedKeys.some(k=>!APPEARANCE_KEY_SET.has(k)))
+        throw Error('This includes non-appearance settings. Use Import settings in Backup.');
+      if (!('themeMode' in parsed.values) && state.settings.themeMode!=='custom' &&
+          parsed.appliedKeys.some(k=>COLOR_CONFIG[k])) {
+        const visible=WeavyAppearance.resolve(state.settings);
+        for(const k of WeavyAppearance.COLOR_KEYS){
+          if(!(k in parsed.values)){parsed.values[k]=visible[k];parsed.appliedKeys.push(k);}
+        }
+        parsed.values.themeMode='custom';parsed.appliedKeys.push('themeMode');
+      }
       lastParsed = parsed;
       const changed = parsed.appliedKeys.filter(k => state.settings[k] !== parsed.values[k]);
       const notes = [`Valid ${parsed.scope} snapshot`, `${parsed.appliedKeys.length} setting${parsed.appliedKeys.length === 1 ? '' : 's'}`, `${changed.length} change${changed.length === 1 ? '' : 's'} vs current`];
@@ -1746,6 +1745,18 @@ function openSnapshotDialog({ initialText = '', mode = 'paste', scope = 'setting
     textarea.value = JSON.stringify(WeavyDefaults.createSnapshot({ settings: state.settings, scope: 'settings', saveState: savingSettings || settingsJobs.length ? 'pending' : 'saved' }), null, 2);
     validate();
   };
+  const fileInput=dialog.querySelector('#wc-snap-file');
+  dialog.querySelector('#wc-snap-open-file').onclick=()=>fileInput.click();
+  fileInput.onchange=async()=>{
+    const file=fileInput.files[0];fileInput.value='';
+    if(!file)return;
+    try {
+      if(file.size>256*1024)throw Error('Use Import backup for large files');
+      textarea.value=await file.text();validate();
+    } catch (error) {
+      textarea.value='';validate();statusEl.textContent=error.message;statusEl.dataset.error='true';
+    }
+  };
   dialog.querySelector('#wc-snap-read-clip').onclick = async () => {
     try {
       textarea.value = await navigator.clipboard.readText();
@@ -1764,30 +1775,31 @@ function openSnapshotDialog({ initialText = '', mode = 'paste', scope = 'setting
       notify('Press Ctrl+C to copy selected JSON');
     }
   };
-  applyBtn.onclick = () => {
-    if (!lastParsed) return;
-    Object.assign(state.settings, lastParsed.values);
-    saveSettings(); renderSettings(); close();
-    notify(`Applied ${lastParsed.appliedKeys.length} settings`);
-  };
-  promoteBtn.onclick = async () => {
-    if (!lastParsed) return;
+  async function commitSnapshot(promote) {
+    const parsed=lastParsed;
+    if (!parsed || dialog.hasAttribute('aria-busy')) return;
+    dialog.setAttribute('aria-busy','true');
+    applyBtn.disabled=promoteBtn.disabled=true;
     try {
-      Object.assign(state.settings, lastParsed.values);
-      saveSettings();
-      await promoteValuesToLocalDefaults(lastParsed.values);
-      close();
-      notify(`Applied & saved ${lastParsed.appliedKeys.length} local defaults`);
+      Object.assign(state.settings,parsed.values);
+      saveSettings();renderSettings();
+      if (!await drainSettings()) throw Error('Could not save. Try Apply again.');
+      if (promote) await promoteValuesToLocalDefaults(parsed.values);
+      if (dialog.isConnected) close();
+      const count=parsed.appliedKeys.length;
+      notify(promote ? `Applied & saved ${count} local defaults` : `Applied ${count} settings`);
     } catch (error) {
-      statusEl.textContent = error.message || 'Could not save defaults';
-      statusEl.dataset.error = 'true';
-    }
-  };
+      statusEl.textContent=error.message || 'Could not save settings';
+      statusEl.dataset.error='true';
+      applyBtn.disabled=promoteBtn.disabled=!lastParsed;
+    } finally { dialog.removeAttribute('aria-busy'); }
+  }
+  applyBtn.onclick=()=>commitSnapshot(false);
+  promoteBtn.onclick=()=>commitSnapshot(true);
   exportDefBtn.onclick = () => {
     if (!lastParsed) return;
     const backup = WeavyDefaults.buildDefaultBackup({ ...state.settings, ...lastParsed.values });
     downloadJsonFile('default-backup.json', backup);
-    notify('default-backup.json downloaded');
   };
 
   dialog.showModal();
@@ -1796,7 +1808,8 @@ function openSnapshotDialog({ initialText = '', mode = 'paste', scope = 'setting
 }
 
 function onGlobalKeydown(e) {
-  if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyK') {
+  if (!WeavyUI.alt(e) || document.querySelector('.wc-modal-dialog[open],#clip-history-overlay,#wc-color-popover,#wc-icon-picker')) return;
+  if (e.code==='KeyK') {
     e.preventDefault();
     const existing = document.getElementById('wc-command-palette');
     if (existing) existing._close?.();
@@ -1819,6 +1832,8 @@ function attachListeners() {
         if (!radio.checked) return;
         radios.forEach(other => { if (other !== radio) other.checked = false; });
         state.settings[key] = cfg.numeric ? Number(radio.value) : radio.value;
+        if(key==='dockButtonSize')document.getElementById('dock-size-num').value=radio.value;
+        if(key==='maxVersions')document.getElementById('max-versions-num').value=radio.value;
         saveSettings();
         cfg.after?.();
         if (APPEARANCE_KEY_SET.has(key)) renderPresets();
@@ -1830,6 +1845,27 @@ function attachListeners() {
     if (r.checked) nudgeRadios.forEach(o => { if (o !== r) o.checked = false; });
   }));
 
+  bindSetting('toolbar-popup','toolbarPopup','checked');
+  for(const [id,key] of [['dock-size-num','dockButtonSize'],['max-versions-num','maxVersions']]){
+    const el=document.getElementById(id);
+    const commit=()=>{
+      const check=WeavyDefaults.sanitizeSettingEntry(key,el.value);
+      if(check.valid && state.settings[key]!==check.value){
+        state.settings[key]=check.value;
+        renderSegmented(SEGMENTED_CONFIG[key].name,check.value);
+        if(key==='dockButtonSize'){updateAppearancePreview();renderPresets();}
+        saveSettings();
+      }
+      el.value=String(state.settings[key]);
+    };
+    el.addEventListener('change',commit);
+    el.addEventListener('blur',commit);
+    el.addEventListener('wheel',ev=>{if(document.activeElement===el)ev.preventDefault();},{passive:false});
+    el.addEventListener('keydown',ev=>{
+      if(ev.key==='Enter'){ ev.preventDefault();commit(); }
+      if(ev.key==='Escape'){ ev.preventDefault();el.value=String(state.settings[key]); }
+    });
+  }
   bindSetting('dock-auto-hide', 'dockAutoHide', 'checked');
   bindSetting('settings-pattern-enabled', 'settingsPatternEnabled', 'checked', updatePageAppearance);
   bindSetting('show-delete-confirm', 'showDeleteConfirm', 'checked');
@@ -1881,7 +1917,6 @@ function attachListeners() {
   };
   document.getElementById('download-default-backup-btn').onclick = () => {
     downloadJsonFile('default-backup.json', WeavyDefaults.buildDefaultBackup(state.settings));
-    notify('default-backup.json downloaded');
   };
   document.getElementById('restore-factory-defaults-btn').onclick = restoreFactoryDefaults;
 
@@ -1912,11 +1947,13 @@ function attachListeners() {
   document.addEventListener('keydown', onGlobalKeydown);
 
   document.getElementById('reset-page-appearance-btn').onclick = () => {
+    editCustomTones();
     ['settingsBgColor', 'settingsPanelColor', 'settingsAccentColor', 'settingsPatternSpacing', 'settingsPatternOpacity', 'settingsPatternEnabled']
       .forEach(key => { state.settings[key] = getEffectiveDefault(key); });
     renderSettings(); saveSettings(); notify('Settings page appearance reset');
   };
   document.getElementById('reset-appearance-btn').onclick = () => {
+    editCustomTones();
     ['accentColor', 'bgColor', 'borderRadius', 'dockButtonSize', 'dockOpacity', 'dockBlur', 'dockShadow', 'accentMode', 'dockShadowSoftness', 'dockShadowDirection', 'dockShadowDistance', 'dockBorderWidth', 'dockBorderColor', 'dockBorderOpacity']
       .forEach(k => { state.settings[k] = getEffectiveDefault(k); });
     saveSettings(); renderSettings(); notify('Appearance reset');
@@ -2008,8 +2045,8 @@ function messageWeavy(message) {
   }));
 }
 
-async function handleImport(e) { const file = e.target.files[0]; e.target.value = ''; return WeavyBackup.importFile(file, { before: () => clipStore.flush(), report: notify }); }
-function handleExport() { return WeavyBackup.exportFile({ before: () => clipStore.flush(), report: notify }); }
+async function handleImport(e) { const file = e.target.files[0]; e.target.value = ''; return WeavyBackup.importFile(file, { before: flushAll, report: notify }); }
+function handleExport() { return WeavyBackup.exportFile({ before: flushAll, report: notify }); }
 async function applyBundledDefaults() {
   if (!confirm('Apply bundled settings and add missing starter clips? Existing clips will be kept.')) return;
   if (!await clipStore.flush()) return;
@@ -2020,10 +2057,15 @@ async function applyBundledDefaults() {
     notify('Could not apply defaults: ' + (error?.message || 'Unknown error'));
   }
 }
-function handleClear() {
-  if (!confirm('Delete ALL clips? Export a backup first if needed.')) return;
-  if (state.settings.showDeleteConfirm && !confirm('Really delete all clips?')) return;
-  state.clips = []; saveClips(true); renderClipsList(); notify('All clips cleared');
+async function handleClear() {
+  const count=state.clips.filter(c=>!c.locked).length;
+  if (!count) { notify('No unlocked clips to clear'); return; }
+  if (!confirm(`Delete ${count} unlocked clips? Locked clips will be kept. Export a backup first if needed.`)) return;
+  if (state.settings.showDeleteConfirm && !confirm('Confirm deletion of all unlocked clips?')) return;
+  state.clips=state.clips.filter(c=>c.locked);
+  const saved=await saveClips(true);
+  renderClipsList();
+  if (saved) notify('Unlocked clips cleared');
 }
 
 let diagnosticsInFlight = null;
@@ -2080,7 +2122,7 @@ function notify(message, undo) {
     button.onclick = () => { clearTimeout(notifyTimer); undo(); t.remove(); };
     t.appendChild(button);
   }
-  document.body.appendChild(t);
+  (document.querySelector('dialog[open]') || document.body).appendChild(t);
   notifyTimer = setTimeout(() => t.remove(), undo ? 6000 : 2200);
 }
 
@@ -2100,7 +2142,7 @@ async function init() {
     state.clips = r.clips || [];
     clipStore.reset(state.clips, r.clipsRevision);
     customPresets = WeavyAppearance.sanitizePresets(r.appearancePresets);
-    customDefaults = r.customDefaults && typeof r.customDefaults === 'object' ? r.customDefaults : null;
+    customDefaults = validatedDefaults(r.customDefaults);
     state.settings = normalizeSettings(r.settings || {});
     settingsSnapshot = { ...state.settings };
     document.querySelectorAll('[data-version]').forEach(el => { el.textContent = 'v' + chrome.runtime.getManifest().version; });
@@ -2112,7 +2154,7 @@ function onStorageChanged(ch, area) {
   if (area !== 'local') return;
   if (ch.appearancePresets) { customPresets = WeavyAppearance.sanitizePresets(ch.appearancePresets.newValue); renderPresets(); }
   if (ch.customDefaults) {
-    customDefaults = ch.customDefaults.newValue && typeof ch.customDefaults.newValue === 'object' ? ch.customDefaults.newValue : null;
+    customDefaults = validatedDefaults(ch.customDefaults.newValue);
     renderSettings();
   }
   if (ch.clips) { clipStore.receive(ch.clips.newValue || [], ch.clipsRevision?.newValue); normalizeClips(); }
@@ -2120,18 +2162,22 @@ function onStorageChanged(ch, area) {
     if (Number(ch.settings.newValue?._revision || 0) < acknowledgedRevision) return;
     const next = normalizeSettings(ch.settings.newValue || {});
     settingsJobs.forEach(patch => Object.assign(next, patch));
-    const changed = Object.keys(next).some(k => next[k] !== state.settings[k]);
+    const changed = Object.keys(next).some(k => k!=='_revision' && next[k] !== state.settings[k]);
     state.settings = next;
     settingsSnapshot = { ...next };
     if (changed) renderSettings();
   }
 }
 chrome.storage.onChanged.addListener(onStorageChanged);
+const stopThemeWatch=WeavyAppearance.watchTheme(()=>{
+  if(state.settings.themeMode==='system')renderSettings();
+});
 
 // Hand remaining edits to the worker when the settings tab closes.
 window.addEventListener('pagehide', event => {
   clipStore.flush();
-  if (settingsJobs.length > 1) chrome.runtime.sendMessage({ action: 'patchSettings', patch: Object.assign({}, ...settingsJobs) }).catch(() => {});
+  const remaining=settingsJobs.slice(savingSettings ? 1 : 0);
+  if (!event?.persisted && remaining.length) chrome.runtime.sendMessage({ action:'patchSettings',patch:Object.assign({},...remaining) }).catch(()=>{});
   clearTimeout(notifyTimer);
   if (previewFrame) { cancelAnimationFrame(previewFrame); previewFrame = 0; }
   if (clipsRenderFrame) { cancelAnimationFrame(clipsRenderFrame); clipsRenderFrame = 0; }
@@ -2141,6 +2187,7 @@ window.addEventListener('pagehide', event => {
   closeColorPopover(false);
   document.getElementById('clip-history-overlay')?._close?.();
   if (!event?.persisted) {
+    stopThemeWatch();
     window.removeEventListener('scroll', updatePreviewAlignment);
     window.removeEventListener('resize', onWindowResize);
     document.removeEventListener('keydown', onGlobalKeydown);

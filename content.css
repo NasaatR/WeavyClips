@@ -438,7 +438,7 @@
 #wc-library-panel .wc-lib-action{box-sizing:border-box;width:26px;height:28px;min-width:26px;padding:0;display:grid;place-items:center;border:0;border-radius:var(--wc-button-radius,10px);background:color-mix(in srgb,var(--wc-on-bg,#fff) 7%,transparent);color:var(--wc-on-bg,#fff);font:12px/1 system-ui;cursor:pointer;transition:background-color .14s ease,color .14s ease,transform .14s cubic-bezier(.2,0,0,1)}
 #wc-library-panel :is(.wc-lib-action,.wc-lib-icon-btn):hover{background:var(--wc-accent,#fff);color:var(--wc-on-accent,#161616);transform:translateY(-1px)}
 #wc-library-panel :is(.wc-lib-action,.wc-lib-icon-btn):active{transform:scale(.92)}
-#wc-library-panel .wc-lib-delete:hover{background:color-mix(in srgb,#e54855 82%,var(--wc-bg,#1e1e1e));color:#fff}
+#wc-library-panel .wc-lib-delete:hover{background:var(--wc-on-bg,#fff);color:var(--wc-bg,#161616)}
 #wc-library-panel .wc-lib-action[aria-pressed=true]{box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--wc-accent,#fff) 45%,transparent)}
 #wc-library-panel :is(button,input,select):focus-visible{outline:2px solid var(--wc-accent,#fff);outline-offset:2px}
 #wc-library-panel .wc-lib-rename{box-sizing:border-box;min-width:0;width:100%;padding:2px 5px;border:1px solid var(--wc-accent,#fff);border-radius:5px;background:var(--wc-bg,#1e1e1e);color:var(--wc-on-bg,#fff);font:12px/1.35 system-ui}
@@ -462,11 +462,11 @@
 }
 
 #wc-dock .wc-clip-btn.wc-drop-before {
-  box-shadow: inset 3px 0 0 var(--wc-accent, #ffffff);
+  box-shadow: inset 0 0 0 2px var(--wc-accent, #ffffff);
 }
 
 #wc-dock .wc-clip-btn.wc-drop-after {
-  box-shadow: inset -3px 0 0 var(--wc-accent, #ffffff);
+  box-shadow: inset 0 0 0 2px var(--wc-accent, #ffffff);
 }
 
 #wc-library-panel .wc-lib-item.wc-drop-before {
@@ -567,8 +567,8 @@
 .wc-context-menu .wc-context-item{box-sizing:border-box;display:flex;align-items:center;gap:9px;width:100%;min-height:30px;padding:6px 9px;margin:0;border:0;border-radius:max(0px,calc(var(--wc-radius,11px) - 4px));background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer;white-space:nowrap;transition:background-color .12s ease,color .12s ease,transform .12s cubic-bezier(.2,0,0,1)}
 .wc-context-menu .wc-context-item:is(:hover,:focus-visible):not(:disabled){background:var(--wc-accent,#fff);color:var(--wc-on-accent,#161616);outline:none}
 .wc-context-menu .wc-context-item:active:not(:disabled){transform:scale(.98)}
-.wc-context-menu .wc-context-danger{color:color-mix(in srgb,#e54855 82%,var(--wc-on-bg,#fff))}
-.wc-context-menu .wc-context-danger:is(:hover,:focus-visible):not(:disabled){background:color-mix(in srgb,#e54855 84%,var(--wc-bg,#1e1e1e));color:#fff}
+.wc-context-menu .wc-context-danger{font-weight:650}
+.wc-context-menu .wc-context-danger:is(:hover,:focus-visible):not(:disabled){background:var(--wc-on-bg,#fff);color:var(--wc-bg,#161616)}
 .wc-context-menu .wc-context-item:disabled{opacity:.4;cursor:not-allowed}
 .wc-context-menu .wc-menu-glyph{display:inline-flex;align-items:center;justify-content:center;width:18px;flex:0 0 18px;line-height:1;transform:translateY(-1px);font-family:"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",system-ui}
 .wc-context-menu .wc-context-divider{margin:4px 5px;background:color-mix(in srgb,var(--wc-on-bg,#fff) 12%,transparent)}
@@ -614,3 +614,54 @@
   #wc-dock,#wc-library-panel,.wc-context-menu,#wc-tooltip,.wc-history-modal,#wc-icon-picker,#wc-toast,#wc-library-panel .wc-lib-group-filter{border:1px solid CanvasText!important}
   #wc-library-panel .wc-lib-action[aria-pressed=true],#wc-library-panel .wc-lib-filters button[aria-pressed=true],.wc-context-menu .wc-context-item:focus-visible{outline:1px solid SelectedItem}
 }
+
+/* Keep host styles and native emoji from tinting extension controls. */
+:is(#wc-library-panel,#wc-icon-picker,#wc-dock,.wc-context-menu,.wc-history-overlay,#wc-tooltip,#wc-toast,#wc-command-palette){
+  accent-color:var(--wc-on-bg);caret-color:currentColor;color-scheme:var(--wc-scheme,dark);
+}
+:is(#wc-library-panel,#wc-icon-picker,#wc-dock,.wc-context-menu,.wc-history-overlay,#wc-tooltip,#wc-toast,#wc-command-palette) ::selection {
+  color:var(--wc-bg);background:var(--wc-on-bg)
+}
+#wc-library-panel :is(.wc-lib-name,.wc-glyph,.wc-lib-group-filter,#wc-library-count),
+#wc-icon-picker .wc-icon-option,.wc-context-menu .wc-menu-glyph,.wc-history-modal,
+#wc-toast,#wc-tooltip {filter:grayscale(1)}
+#wc-toast {width:max-content;overflow-wrap:anywhere;max-height:calc(100vh - 16px);overflow:auto}
+#wc-library-panel {box-sizing:border-box}
+#wc-library-panel .wc-lib-item {transition:background-color .15s ease,border-color .15s ease}
+#wc-library-panel .wc-lib-action {min-height:28px}
+#wc-dock[aria-busy=true] #wc-save-btn {cursor:progress;opacity:.65}
+#wc-dock[data-auto-hide=true]:focus-within {clip-path:none}
+#wc-dock[data-auto-hide=true]:focus-within button,#wc-dock[data-auto-hide=true]:focus-within #wc-clips-row {visibility:visible}
+#wc-dock:focus-visible {outline:2px solid var(--wc-on-bg);outline-offset:2px}
+.wc-context-menu {overflow:auto;max-height:calc(100vh - 16px)}
+@media(prefers-reduced-motion:reduce) {
+  :is(#wc-dock,#wc-library-panel,#wc-icon-picker,.wc-context-menu,.wc-history-overlay,#wc-tooltip,#wc-toast),
+  :is(#wc-dock,#wc-library-panel,#wc-icon-picker,.wc-context-menu,.wc-history-overlay,#wc-tooltip,#wc-toast) *{
+    transition:none!important;animation:none!important;scroll-behavior:auto!important;
+  }
+}
+/* Keep the host application's generic theme properties out of our palette. */
+#wc-command-palette {
+  --panel-fg:var(--wc-on-bg);
+  --panel-bg:var(--wc-bg);
+  --page-bg:var(--wc-bg);
+  --ui-accent:var(--wc-accent);
+  --ui-on-accent:var(--wc-on-accent);
+  --line:color-mix(in srgb,var(--wc-on-bg) 16%,transparent);
+  --line-strong:color-mix(in srgb,var(--wc-on-bg) 28%,transparent);
+  --control-border:var(--line-strong);
+  --control-bg:color-mix(in srgb,var(--wc-on-bg) 7%,transparent);
+  --hover:color-mix(in srgb,var(--wc-on-bg) 9%,transparent);
+}
+#wc-library-panel :is(.wc-lib-header-btn,.wc-lib-action) svg{
+  width:16px;height:16px;display:block;stroke:currentColor;fill:none;pointer-events:none
+}
+#wc-library-panel .wc-lib-action{color:color-mix(in srgb,var(--wc-on-bg) 79%,var(--wc-bg))}
+#wc-library-panel .wc-lib-action[aria-pressed=true],
+#wc-library-panel .wc-lib-action:is(:hover,:focus-visible){color:var(--wc-on-accent);background:var(--wc-accent)}
+#wc-library-panel .wc-lib-action[data-action="toggle-pin"][aria-pressed=true] svg{fill:currentColor}
+#wc-library-panel input::-webkit-search-cancel-button{filter:grayscale(1)}
+.wc-context-menu .wc-menu-glyph svg{display:block;width:16px;height:16px;stroke:currentColor;fill:none;pointer-events:none}
+#wc-command-palette #wc-toast{position:static!important;transform:none!important;align-self:center;flex:none;margin-top:8px;max-width:100%;width:fit-content}
+#wc-toast[hidden]{display:none!important}
+:is(#wc-library-panel,#wc-icon-picker,.wc-context-menu,#wc-command-palette) input{filter:grayscale(1)}
