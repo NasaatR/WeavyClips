@@ -624,7 +624,7 @@
 }
 #wc-library-panel :is(.wc-lib-name,.wc-glyph,.wc-lib-group-filter,#wc-library-count),
 #wc-icon-picker .wc-icon-option,.wc-context-menu .wc-menu-glyph,.wc-history-modal,
-#wc-toast,#wc-tooltip {filter:grayscale(1)}
+#wc-tooltip {filter:grayscale(1)}
 #wc-toast {width:max-content;overflow-wrap:anywhere;max-height:calc(100vh - 16px);overflow:auto}
 #wc-library-panel {box-sizing:border-box}
 #wc-library-panel .wc-lib-item {transition:background-color .15s ease,border-color .15s ease}
@@ -677,7 +677,7 @@
   margin:auto;inset:0;padding:16px;border:1px solid var(--line);border-radius:14px;
   background:var(--wc-bg,#1e1e1e);color:var(--wc-on-bg,#fff);
   font:13px/1.45 system-ui,sans-serif;box-shadow:0 12px 52px #0006;overflow:auto;
-  overscroll-behavior:contain;filter:grayscale(1);
+  overscroll-behavior:contain;
 }
 #wc-batch[open] {display:flex;flex-direction:column;gap:12px}
 #wc-batch,#wc-batch * {box-sizing:border-box}
@@ -724,3 +724,22 @@
 @media(prefers-reduced-motion:reduce) {
   #wc-batch,#wc-batch *,#wc-batch::backdrop {transition:none!important;animation:none!important}
 }
+
+
+/* Preserve neutral text and surface contrast under every dock theme.
+   The dot reinforces the explicit status, including when motion is off. */
+:is(#wc-toast,#wc-batch-status)[data-wc-status=working] {--wc-status:#4cb4ff}
+:is(#wc-toast,#wc-batch-status)[data-wc-status=saved] {--wc-status:#22c786}
+:is(#wc-toast,#wc-batch-status,#wc-batch small)[data-wc-status=duplicate] {--wc-status:#e8ab35}
+:is(#wc-toast,#wc-batch-status)[data-wc-status=error] {--wc-status:#f05b61}
+:is(#wc-toast,#wc-batch-status,#wc-batch small)[data-wc-status]:not([data-wc-status=""])::before {
+  content:"";display:inline-block;width:7px;height:7px;margin-inline-end:7px;
+  vertical-align:1px;border-radius:50%;background:var(--wc-status);
+}
+#wc-batch .wc-batch-list span {flex:1;min-width:0}
+#wc-batch .wc-batch-list small {
+  flex:none;font:500 11px/1.5 system-ui,sans-serif;color:var(--wc-on-bg);
+  padding:1px 7px;border-radius:10px;background:color-mix(in srgb,var(--wc-status) 14%,var(--wc-bg));
+}
+#wc-batch #wc-batch-status {color:var(--wc-on-bg);font-size:12px}
+#wc-batch[aria-busy=true] {cursor:progress}

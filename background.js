@@ -254,14 +254,17 @@ function saveProjectPosition(sender,position) {
   storageWriteQueue=write.catch(()=>{});
   return write;
 }
-function patchSettings(patch) {
+function patchSettings(patch, ifRevision) {
   const write = storageWriteQueue.then(async () => {
     if (!patch || typeof patch !== 'object' || Array.isArray(patch)) {
       throw new Error('Invalid settings patch');
     }
     const safePatch = validatedPatch(patch);
     const stored = await chrome.storage.local.get('settings');
-    const revision = (Number(stored.settings?._revision) || 0) + 1;
+    const current = Number(stored.settings?._revision) || 0;
+    if (ifRevision!==undefined && (!Number.isSafeInteger(ifRevision) || ifRevision!==current))
+      throw Error('Settings changed. Review the changes and retry.');
+    const revision = current + 1;
     await chrome.storage.local.set({settings:{...(stored.settings || {}), ...safePatch, _revision:revision}});
     if('settingsOpenMode' in safePatch || 'toolbarPopup' in safePatch)
       await configureOptions({...stored.settings,...safePatch});
@@ -389,7 +392,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return true;
   }
   if (msg.action === 'patchSettings') {
-    patchSettings(msg.patch).then(revision => sendResponse({success:true,revision}))
+    patchSettings(msg.patch,msg.ifRevision).then(revision => sendResponse({success:true,revision}))
       .catch(error => sendResponse({success:false,error:error.message}));
     return true;
   }

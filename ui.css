@@ -62,7 +62,7 @@
 
 #wc-command-palette [hidden]{display:none!important}
 #wc-command-palette,#wc-command-palette *{box-sizing:border-box}
-#wc-command-palette :is(.wc-glyph,.wc-palette-preview-img,.wc-palette-preview-title,pre,small,.wc-palette-results span){filter:grayscale(1)}
+#wc-command-palette .wc-glyph{filter:grayscale(1)}
 #wc-command-palette .wc-palette-preview-meta{font-size:11px}
 #wc-command-palette .wc-palette-act,#wc-command-palette .wc-palette-filters button {min-height:28px;font-size:12px}
 #wc-command-palette .wc-palette-results button{flex:none}
@@ -78,8 +78,7 @@
 @media(prefers-reduced-motion:reduce){
   #wc-command-palette *,#wc-command-palette::backdrop{transition:none!important;animation:none!important;scroll-behavior:auto!important}
 }
-#wc-command-palette input::-webkit-search-cancel-button,
-#wc-command-palette .wc-palette-group {filter:grayscale(1)}
+#wc-command-palette input::-webkit-search-cancel-button {filter:grayscale(1)}
 @media(max-width:600px){
   #wc-command-palette{top:4vh;max-height:92vh}
   #wc-command-palette .wc-palette-body{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(95px,27vh) auto}
@@ -91,4 +90,12 @@
   #wc-command-palette .wc-palette-preview-actions{padding-top:5px;flex-shrink:0;gap:4px}
   #wc-command-palette .wc-palette-act{font-size:11px;padding:4px 5px}
   #wc-command-palette .wc-palette-help{display:none}
+}
+
+#wc-command-palette .wc-project{
+  display:inline-block;vertical-align:middle;max-width:65%;overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap;line-height:1.45;border-radius:20px;
+  padding:1px 6px;font-weight:600;color:var(--panel-fg,var(--wc-on-bg,#fff));
+  background:color-mix(in srgb,var(--project) 22%,transparent);
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--project) 52%,transparent)
 }

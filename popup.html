@@ -35,16 +35,21 @@
       <button data-filter="pinned" aria-pressed="false" title="Pinned clips (Alt+2)">Pinned</button>
       <button data-filter="recent" aria-pressed="false" title="Recently used clips (Alt+R)">Recent</button>
       <button data-filter="history" aria-pressed="false" aria-keyshortcuts="Alt+H" title="Capture history (Alt+H)">History</button>
-      <span id="count"></span>
+      <span id="count" role="status"></span>
     </div>
     <div id="history-tools" hidden>
       <div class="history-head">
-        <span>Last 40 captures</span>
-        <button id="clear-history" title="Clear all history without deleting clips">Clear history</button>
+        <select id="history-project" aria-label="Filter by project or tag" aria-controls="list" aria-keyshortcuts="Alt+G" title="Cycle projects and tags (Alt+G)"></select>
+        <select id="history-type" aria-label="Filter by type" aria-controls="list" aria-keyshortcuts="Alt+T" title="Cycle types (Alt+T)">
+          <option value="">All types</option><option value="image">Images</option>
+          <option value="json">JSON</option><option value="text">Text</option>
+        </select>
+        <button id="clear-history" aria-label="Clear history" title="Clear all history without deleting clips">Clear</button>
+        <button id="reset-history" hidden title="Reset history filters">Reset</button>
       </div>
       <button id="peek" aria-label="Open capture preview" hidden>
         <span id="peek-media"></span>
-        <span class="peek-label"><strong id="peek-name"></strong><small id="peek-meta"></small></span>
+        <span class="peek-label"><strong id="peek-name"></strong><small id="peek-meta"></small><small id="peek-date"></small></span>
         <span data-icon="search"></span>
       </button>
     </div>
@@ -56,21 +61,22 @@
     </div>
   </main>
   <footer>
-    <div id="status" role="status" aria-live="polite">Loading clips…</div>
+    <div class="status" id="status" role="status" aria-live="polite">Loading clips…</div>
     <button id="save" aria-keyshortcuts="Alt+S" disabled>
-      <span data-icon="save"></span>Save clipboard<kbd>Alt S</kbd>
+      <span data-icon="save"></span><span id="save-label">Save clipboard</span><kbd>Alt S</kbd>
     </button>
   </footer>
   <dialog id="lightbox" aria-labelledby="light-name">
     <div class="light-head"><strong id="light-name"></strong><button id="light-close" aria-label="Close preview">Close</button></div>
-    <div id="light-meta"></div>
+    <div id="light-meta"><div id="light-pills"></div><small id="light-date"></small></div>
     <div id="light-media" tabindex="0" role="region" aria-label="Clip preview"></div>
-    <div id="light-status" role="status"></div>
+    <div class="status" id="light-status" role="status"></div>
     <div class="light-foot">
-      <button id="light-prev" aria-label="Previous clip" title="Previous clip">←</button>
-      <button id="light-next" aria-label="Next clip" title="Next clip">→</button>
-      <button id="light-download" class="square" aria-label="Download" title="Download" data-icon="download"></button>
-      <button id="light-copy"><span data-icon="copy"></span>Copy</button>
+      <button id="light-prev" aria-keyshortcuts="ArrowLeft" aria-label="Previous clip" title="Previous clip">←</button>
+      <span id="light-index"></span>
+      <button id="light-next" aria-keyshortcuts="ArrowRight" aria-label="Next clip" title="Next clip">→</button>
+      <button id="light-download" class="square" aria-label="Download again" aria-keyshortcuts="D Alt+D Control+Enter" title="Download again (D or Ctrl+Enter)" data-icon="download"></button>
+      <button id="light-copy" aria-keyshortcuts="C Alt+C" title="Copy original (C)"><span data-icon="copy"></span><span id="copy-label">Copy</span></button>
     </div>
   </dialog>
 </body>

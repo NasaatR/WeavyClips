@@ -19,7 +19,7 @@
           <button type="button" aria-label="Search clips (Alt+K)" aria-keyshortcuts="Alt+K" id="quick-find-btn" class="btn-ghost" title="Search clips (Alt+K)">Search clips <kbd>Alt K</kbd></button>
         </div>
         <div class="save-status">
-          <span id="settings-save-status" data-state="saved" role="status" aria-live="polite">All changes saved</span>
+          <span id="settings-save-status" class="status" data-state="saved" role="status" aria-live="polite">All changes saved</span>
           <button type="button" id="retry-settings-btn" class="btn-ghost" hidden>Retry save</button>
           <span id="clips-save-status" role="status" aria-live="polite" hidden></span>
           <button type="button" id="retry-clips-btn" class="btn-ghost" hidden>Retry clip save</button>
@@ -30,14 +30,14 @@
 
     <section id="backup-section">
       <div class="section-head">
-        <h2>Backup</h2>
+        <h2>Workspace &amp; Backup</h2>
         <div class="head-actions">
           <span id="custom-defaults-badge" class="status-pill" hidden>Custom defaults</span>
-          <button type="button" id="copy-settings-btn" class="btn-ghost" title="Copy portable settings JSON snapshot">Copy settings</button>
-          <button type="button" id="paste-settings-btn" class="btn-ghost" title="Paste settings JSON snapshot or promote defaults">Import settings…</button>
+          <button type="button" id="copy-settings-btn" class="btn-primary" title="Copy portable settings JSON snapshot">Copy settings</button>
+          <button type="button" id="paste-settings-btn" class="btn-ghost" title="Read a settings snapshot from the clipboard and review it before applying">Import settings…</button>
         </div>
       </div>
-      <p class="section-help">Settings snapshots exclude clips. A full backup includes your clips and version history.</p>
+      <p class="section-help">Copy settings without your clips. Import reads a snapshot from your clipboard for review.</p>
       <div class="workspace-preferences">
         <div class="field">
           <span id="theme-mode-label">Theme</span>
@@ -48,8 +48,21 @@
             <label class="seg-option"><input type="radio" name="theme-mode" value="custom"><span>Custom</span></label>
           </div>
         </div>
+        <div class="field settings-open-field">
+          <span id="settings-open-mode-label">Open settings in</span>
+          <div id="settings-open-mode" class="segmented" role="radiogroup" aria-labelledby="settings-open-mode-label">
+            <label class="seg-option"><input type="radio" name="settings-open-mode" value="tab" checked><span>New tab</span></label>
+            <label class="seg-option"><input type="radio" name="settings-open-mode" value="sidePanel"><span>Side panel</span></label>
+          </div>
+        </div>
         <label class="toggle-label"><input type="checkbox" role="switch" id="toolbar-popup"><span class="toggle-slider"></span><span>Quick popup on toolbar click<small>Turn off to open Settings directly.</small></span></label>
       </div>
+      <div class="download-summary">
+        <span>Download filename</span>
+        <code id="filename-summary" dir="ltr"></code>
+        <button type="button" class="btn-secondary" id="template-jump" aria-controls="download-names">Edit template</button>
+      </div>
+      <h3 class="backup-heading">Full library backup</h3>
       <div class="backup-actions">
         <div class="backup-action">
           <div><strong>Export backup</strong><small>Download clips, history and settings.</small></div>
@@ -61,18 +74,9 @@
         </div>
       </div>
       <input type="file" id="import-file" accept=".json" hidden>
-      <div class="backup-secondary">
-        <div class="field settings-open-field">
-          <span id="settings-open-mode-label">Open settings in</span>
-          <div id="settings-open-mode" class="segmented" role="radiogroup" aria-labelledby="settings-open-mode-label">
-            <label class="seg-option"><input type="radio" name="settings-open-mode" value="tab" checked><span>New tab (default)</span></label>
-            <label class="seg-option"><input type="radio" name="settings-open-mode" value="sidePanel"><span>Chrome side panel</span></label>
-          </div>
-        </div>
-      </div>
       <details open class="danger-zone">
         <summary>Restore defaults &amp; clear data</summary>
-        <p>Applying defaults keeps existing clips. Promoting settings saves custom local defaults for reset actions. Clear removes unlocked clips only. Export a backup first.</p>
+        <p>Defaults keep your clips. Save local defaults to customize resets. Export a backup before clearing.</p>
         <div class="button-row">
           <button type="button" id="apply-defaults-btn" class="btn-secondary">↺ Apply bundled defaults</button>
           <button type="button" id="promote-current-defaults-btn" class="btn-secondary">Save current as local defaults</button>
@@ -88,13 +92,13 @@
         <h2>Appearance</h2>
         <div class="head-actions">
           <button type="button" id="copy-appearance-btn" class="btn-ghost" title="Copy dock &amp; page appearance JSON snapshot">Copy appearance</button>
-          <button type="button" id="paste-appearance-btn" class="btn-ghost" title="Paste appearance JSON snapshot">Import…</button>
+          <button type="button" id="paste-appearance-btn" class="btn-ghost" title="Read an appearance snapshot from the clipboard and review it before applying">Import…</button>
           <button type="button" id="reset-appearance-btn" class="btn-ghost">↺ Reset appearance</button>
         </div>
       </div>
       <p class="section-help">Double-click a slider to reset. Type beyond its scale for precise values. Opacity stops changing at 100%. Editing a tone switches to Custom grayscale.</p>
       <div class="preview-stage" role="region" aria-label="Live dock preview on the settings page background">
-        <span class="preview-note">Your dock · updates instantly</span>
+        <span id="preview-metrics" class="preview-note">Your dock</span>
         <span class="preview-caption">LIVE PREVIEW</span>
         <div id="dock-preview-box" class="dock-preview-box">
           <span aria-hidden="true">⠿</span>
@@ -408,6 +412,7 @@
               <label class="seg-option" title="Allow saving duplicate clip content"><input type="radio" name="duplicate-behavior" value="allow"><span>Allow</span></label>
               <label class="seg-option" title="Open the existing clip in Library"><input type="radio" name="duplicate-behavior" value="focus_existing"><span>Open existing</span></label>
             </div>
+            <small>Batch capture also checks for matching graphs. Reordering object keys keeps the same graph.</small>
           </div>
           <div class="field">
             <div class="field-label-row"><span id="max-versions-label">Keep previous versions</span>
@@ -553,24 +558,35 @@
       </div>
 
       <div class="divider"></div>
-      <div id="download-names" class="field">
+      <div id="download-names" class="field control-group">
         <div class="field-label-row">
           <label for="filename-template" class="setting-subtitle">Download filename</label>
-          <button type="button" class="btn-ghost" id="template-reset">Reset</button>
+          <div class="head-actions">
+            <span id="template-count"></span>
+            <button type="button" class="btn-ghost" id="template-reset">Reset</button>
+          </div>
         </div>
         <input id="filename-template" class="search-input" maxlength="120" spellcheck="false" autocomplete="off" dir="ltr" aria-describedby="template-help template-message">
-        <div id="template-tools" role="group" aria-label="Filename tokens">
-          <button type="button" id="template-example">Project + shot</button>
-          <button type="button" data-token="name">{name}</button>
-          <button type="button" data-token="project">{project}</button>
-          <button type="button" data-token="shot">{shot}</button>
-          <button type="button" data-token="date">{date}</button>
-          <button type="button" data-token="n">{n}</button>
-          <button type="button" data-token="time">{time}</button>
-          <button type="button" data-token="type">{type}</button>
-          <button type="button" data-token="group">{group}</button>
+        <div id="template-presets" role="group" aria-label="Filename examples">
+          <button type="button" class="btn-secondary" id="template-example" data-pattern="{project}_{shot}_{date}_{n}">Project + shot</button>
+          <button type="button" class="btn-secondary" data-pattern="{date}_{time}_{name}">Timestamp</button>
+          <button type="button" class="btn-secondary" data-pattern="{group}_{type}_{n}">Group + number</button>
         </div>
-        <small id="template-help">Project uses the clip group or Weavy. Shot uses the clip name. Date and time are local. Each numbered download advances {n}. The file extension is automatic.</small>
+        <div id="template-tools" role="group" aria-label="Insert a filename variable at the cursor">
+          <button type="button" data-token="name" title="Clip name" aria-label="Insert {name} — Clip name">{name}</button>
+          <button type="button" data-token="project" title="Clip group or Weavy" aria-label="Insert {project} — Clip group or Weavy">{project}</button>
+          <button type="button" data-token="shot" title="Clip name" aria-label="Insert {shot} — Clip name">{shot}</button>
+          <button type="button" data-token="date" title="Local date (YYYY-MM-DD)" aria-label="Insert {date} — Local date (YYYY-MM-DD)">{date}</button>
+          <button type="button" data-token="n" title="Next download number" aria-label="Insert {n} — Next download number">{n}</button>
+          <button type="button" data-token="time" title="Local time (HH-MM-SS)" aria-label="Insert {time} — Local time (HH-MM-SS)">{time}</button>
+          <button type="button" data-token="type" title="Clip type (json, image or text)" aria-label="Insert {type} — Clip type (json, image or text)">{type}</button>
+          <button type="button" data-token="group" title="Clip group or Ungrouped" aria-label="Insert {group} — Clip group or Ungrouped">{group}</button>
+        </div>
+        <small id="template-help">Insert a variable at the cursor or replace selected text. {project} uses the group or Weavy, {shot} uses the clip name. Only numbered downloads advance {n}.</small>
+        <div id="template-sample" role="group" aria-label="Preview inputs, visible only in this tab">
+          <label>Sample group<input id="sample-project" class="search-input" value="Studio" placeholder="No group" maxlength="120" spellcheck="false" autocomplete="off"></label>
+          <label>Sample clip<input id="sample-name" class="search-input" value="Shot 04" placeholder="Untitled" maxlength="120" spellcheck="false" autocomplete="off"></label>
+        </div>
         <div id="template-preview" aria-live="polite">
           <span>Graph</span><code id="filename-graph"></code>
           <span>Still</span><code id="filename-still"></code>

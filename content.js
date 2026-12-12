@@ -133,7 +133,10 @@ const clipStore=new WeavyClips.Client({get:()=>state.clips,set:clips=>{state.cli
   if(status==='error')showUndoToast('Clip save failed',()=>clipStore.flush(),'Retry');
 }});
 function saveClips(immediate=false){return clipStore.save(immediate);}
-function onWindowBlur(){if(state.isDragging)onDragEnd();}
+// Leaving the tab invalidates even a later clipboard read on the same
+// project. The explicit batch preview itself can remain open across blur.
+let focusEpoch=0;
+function onWindowBlur(){++focusEpoch;if(state.isDragging)onDragEnd();}
 window.addEventListener('blur',onWindowBlur);
 window.addEventListener('pagehide', event => {
   pageHidden=true;
@@ -463,9 +466,19 @@ async function tryCaptureMethod(method) {
   return requestDomCopy();
 }
 
-async function captureClipboardData(clipboardOnly=false) {
+async function readCaptureClipboard() {
+  // A blocked permission prompt must not hold the dock lock indefinitely.
+  let timer;
+  try {
+    return await Promise.race([readClipboard(),new Promise((_,reject)=>{
+      timer=setTimeout(()=>reject(Object.assign(Error('Clipboard timed out. Focus Weavy and retry.'),
+        {code:'CLIPBOARD_TIMEOUT'})),6000);
+    })]);
+  } finally { clearTimeout(timer); }
+}
+
+async function captureClipboardData(clipboardOnly=false, progress=()=>{}) {
   return withClipboard(async()=>{
-    if (clipboardOnly || !state.settings.captureSelectionBeforeSave) return readClipboard();
     const settings=state.settings;
     const configured=settings.captureSelectionMethod;
     const methods=configured==='smart'
@@ -473,12 +486,25 @@ async function captureClipboardData(clipboardOnly=false) {
       : [configured];
     // Do not write a marker over rich clipboard data. Compare the actual
     // payload and fail closed if we cannot establish a baseline.
-    const origin=getProjectKey(), epoch=canvasEpoch;
-    const original=settings.verifySelectionCopy ? await readClipboard() : null;
+    const origin=getProjectKey(), epoch=canvasEpoch, focus=focusEpoch;
+    const assertCanvas=()=>{
+      if (focus!==focusEpoch) throw Error('Focus changed. Return to Weavy and retry.');
+      if (pageHidden || epoch!==canvasEpoch || origin!==getProjectKey() || document.visibilityState==='hidden')
+        throw Error('Canvas changed during capture');
+    };
+    assertCanvas();
+    if (clipboardOnly || !settings.captureSelectionBeforeSave) {
+      const data=await readCaptureClipboard();
+      assertCanvas();
+      return data;
+    }
+    const original=settings.verifySelectionCopy ? await readCaptureClipboard() : null;
     let lastError;
-    for (const method of methods) {
-      if (pageHidden || epoch!==canvasEpoch || origin!==getProjectKey()) throw Error('Canvas changed during capture');
-      if (document.activeElement?.closest?.(extensionUI) || document.activeElement===document.body) focusCanvas();
+    for (const [index,method] of methods.entries()) {
+      assertCanvas();
+      progress('Copying selection'+(methods.length>1?' · '+(index+1)+' of '+methods.length:'')+'…');
+      if (document.activeElement?.closest?.(extensionUI+',input,textarea,select,[role="textbox"],[contenteditable]:not([contenteditable=false])') ||
+          document.activeElement===document.body) focusCanvas();
       let copyEventSeen=false, nativeTypes=[];
       const onCopy=event=>{
         copyEventSeen=true;
@@ -487,24 +513,41 @@ async function captureClipboardData(clipboardOnly=false) {
       document.addEventListener('copy',onCopy,true);
       try {
         const signal=await tryCaptureMethod(method);
-        for (const delay of [70,150,240]) {
+        const delays=[65,125,220,360,540];
+        for (const [attempt,delay] of delays.entries()) {
           await new Promise(resolve=>setTimeout(resolve,delay));
-          if (pageHidden || epoch!==canvasEpoch || origin!==getProjectKey()) throw Error('Canvas changed during capture');
-          const after=await readClipboard();
-          if (pageHidden || epoch!==canvasEpoch || origin!==getProjectKey()) throw Error('Canvas changed during capture');
+          assertCanvas();
+          if (attempt) progress('Checking clipboard · '+(attempt+1)+' of '+delays.length+'…');
+          let after;
+          try { after=await readCaptureClipboard(); }
+          catch (error) {
+            // A temporarily locked clipboard can recover without another
+            // shortcut. A timed-out read must never trigger another copy.
+            assertCanvas();
+            if (error?.code==='CLIPBOARD_TIMEOUT') throw error;
+            lastError=error;
+            continue;
+          }
+          assertCanvas();
           if (!after?.content) { lastError=Error('Clipboard is empty after copy');continue; }
           const changed=!original || after.type!==original.type || after.content!==original.content;
           if (!settings.verifySelectionCopy || changed) {
             state.lastCaptureStatus={ok:true,method,verified:!!settings.verifySelectionCopy,
-              copyEventSeen,handled:!!signal?.handled,nativeTypes,at:Date.now()};
+              copyEventSeen,handled:!!signal?.handled,nativeTypes,attempt:attempt+1,at:Date.now()};
             return after;
           }
-          lastError=Error('Clipboard unchanged. Shift-click Save to keep the current clipboard.');
+          lastError=Object.assign(Error('Clipboard unchanged. Shift-click to use the current clipboard.'),{unchanged:true});
         }
-      } catch(error) { lastError=error; }
-      finally { document.removeEventListener('copy',onCopy,true); }
+      } catch(error) {
+        assertCanvas();
+        lastError=error;
+        if (error?.code==='CLIPBOARD_TIMEOUT') break;
+      } finally { document.removeEventListener('copy',onCopy,true); }
     }
     state.lastCaptureStatus={ok:false,method:configured,error:lastError?.message||'Copy failed',at:Date.now()};
+    // An unchanged clipboard is not evidence that the copy succeeded. It
+    // may explain a no-op, but must never authorize a new write.
+    if (lastError?.unchanged) lastError.original=original;
     throw lastError||Error('Selection copy failed');
   });
 }
@@ -566,6 +609,7 @@ function closeBatch(restore=false) {
   batchDialog=null;
   const trigger=panel._trigger;
   panel._trigger=null;
+  panel._checkDuplicates=null;
   if (panel.open) panel.close();
   panel.remove();
   if (restore && !pageHidden) (trigger?.isConnected ? trigger : document.getElementById('wc-batch-btn'))?.focus?.({preventScroll:true});
@@ -587,16 +631,17 @@ function showBatch(data,epoch,project) {
     <div class="wc-batch-tools" ${parts.length?'':'hidden'}>
       <button type="button" data-pick="all">Select all</button>
       <button type="button" data-pick="none">None</button>
+      <button type="button" data-pick="new" hidden>New only</button>
       <span>Shift-click for a range</span>
     </div>
     <div class="wc-batch-list" role="group" aria-label="Nodes" ${parts.length?'':'hidden'}>
-      ${parts.map((p,i)=>`<label><input type="checkbox" checked data-part="${i}"><span>${escapeHtml(p.name)}</span></label>`).join('')}
+      ${parts.map((p,i)=>`<label><input type="checkbox" checked data-part="${i}"><span>${escapeHtml(p.name)}</span><small data-wc-status="duplicate" hidden>Saved</small></label>`).join('')}
     </div>
     <div class="wc-batch-options">
       <label>Group<input type="text" id="wc-batch-group" maxlength="100" placeholder="Optional" autocomplete="off"></label>
       <label><input type="checkbox" id="wc-batch-pin" ${parts.length?'':'checked'}> Pin to dock</label>
     </div>
-    <p role="status" id="wc-batch-status"></p>
+    <p role="status" aria-atomic="true" id="wc-batch-status"></p>
     <div class="wc-batch-actions">
       <button type="button" id="wc-batch-cancel">Cancel</button>
       <button type="button" id="wc-batch-whole" title="Save the full original selection, including all connections">Save together</button>
@@ -606,14 +651,36 @@ function showBatch(data,epoch,project) {
   const boxes=[...panel.querySelectorAll('[data-part]')];
   const save=get('#wc-batch-save'),together=get('#wc-batch-whole'),status=get('#wc-batch-status');
   const pin=get('#wc-batch-pin'), group=get('#wc-batch-group');
-  let anchor=null,pending=false;
+  const newOnly=get('[data-pick="new"]');
+  let anchor=null,pending=false,wholeId=null,matched=[];
+  function report(label,kind='') {
+    status.dataset.wcStatus=kind;
+    status.textContent=label;
+  }
   function refresh() {
+    if (pending) return;
     const count=boxes.filter(b=>b.checked).length;
+    const repeated=boxes.filter((b,i)=>b.checked&&matched[i]).length;
+    const summary=parts.length
+      ? [count+' selected', (count-repeated)+' new', ...(repeated?[repeated+' already saved']:[])]
+      : [];
+    if (wholeId) summary.push('Full selection already saved');
+    report(summary.join(' · '),repeated||wholeId?'duplicate':'');
     save.textContent='Save '+count+' of '+parts.length;
     save.disabled=pending||!count;
     together.textContent=parts.length?'Save all as one':'Save selection';
     (parts.length?save:together).classList.add('wc-batch-primary');
   }
+  // A hint, never a write decision. The serialized worker rechecks against
+  // current settings and clips, including changes made by another window.
+  panel._checkDuplicates=()=>{
+    if (pending) return;
+    [wholeId,...matched]=WeavyClips.duplicateMatches(state.clips,[whole,...parts],
+      state.settings.duplicateBehavior==='allow');
+    newOnly.hidden=!matched.some(Boolean) || matched.every(Boolean);
+    boxes.forEach((box,i)=>box.parentElement.querySelector('small').hidden=!matched[i]);
+    refresh();
+  };
   boxes.forEach((box,i)=>{
     box.checked=true;
     box.addEventListener('click',event=>{
@@ -625,7 +692,9 @@ function showBatch(data,epoch,project) {
     box.addEventListener('change',refresh);
   });
   for (const button of panel.querySelectorAll('[data-pick]')) button.onclick=()=>{
-    boxes.forEach(box=>box.checked=button.dataset.pick==='all');
+    if (pending) return;
+    const mode=button.dataset.pick;
+    boxes.forEach((box,i)=>box.checked=mode==='all'||(mode==='new'&&!matched[i]));
     anchor=null;refresh();
   };
   const valid=()=>!pageHidden && batchDialog===panel && panel.isConnected &&
@@ -640,21 +709,28 @@ function showBatch(data,epoch,project) {
     panel.setAttribute('aria-busy','true');
     const controls=panel.querySelectorAll('button,input');
     controls.forEach(el=>el.disabled=true);
-    status.textContent='Saving…';
+    report('Checking pending edits…','working');
     try {
       if (!await clipStore.flush()) throw Error('Resolve the pending clip edit and retry.');
       if (!valid()) return;
+      report('Checking and saving '+items.length+(items.length===1?' clip…':' clips…'),'working');
       const {saved,skipped}=await WeavyClips.capture(items);
       if (!valid()) return;
       closeBatch(true);
-      showToast(saved.length+' saved'+(skipped.length?' · '+skipped.length+' already in Library':''));
+      if (!saved.length) {
+        focusDuplicate(skipped[0]);
+        showToast(skipped.length+' already saved · No changes','duplicate');
+      } else {
+        const skippedLabel=skipped.length?' · '+skipped.length+' already saved':'';
+        showToast(saved.length+' of '+items.length+' saved'+skippedLabel,'saved');
+      }
     } catch(error) {
       if (!valid()) return;
       pending=false;
       panel.removeAttribute('aria-busy');
       controls.forEach(el=>el.disabled=false);
-      refresh();
-      status.textContent=error.message||'Save failed. Retry.';
+      panel._checkDuplicates();
+      report((error?.message||'No confirmation.')+' Retry to check and save again.','error');
       (intact?together:save).focus();
     }
   }
@@ -668,10 +744,36 @@ function showBatch(data,epoch,project) {
     if(e.code==='Escape'){e.preventDefault();cancel();}
     if(e.code==='Enter'&&e.ctrlKey){e.preventDefault();commit(!parts.length);}
   });
-  document.body.appendChild(panel);
-  refresh();
-  panel.showModal();
-  (boxes[0]||group).focus({preventScroll:true});
+  try {
+    document.body.appendChild(panel);
+    panel._checkDuplicates();
+    panel.showModal();
+    (boxes.find((_,i)=>!matched[i])||boxes[0]||group).focus({preventScroll:true});
+  } catch (error) {
+    closeBatch(true);
+    throw error;
+  }
+}
+
+function focusDuplicate(id) {
+  const duplicate=state.clips.find(c=>c.id===id);
+  if (duplicate && state.settings.duplicateBehavior==='focus_existing') {
+    state.librarySearch='';state.libraryGroupFilter='all';state.libraryFilter='all';
+    openLibraryModal(duplicate.id);
+  }
+  return duplicate?.name||'Library';
+}
+
+function unchangedCapture(data,batch) {
+  if (!data || state.settings.duplicateBehavior==='allow') return false;
+  const {whole,parts}=batch?WeavyClips.batchPlan(data):{whole:data,parts:[]};
+  const [wholeId,...matched]=WeavyClips.duplicateMatches(state.clips,[whole,...parts]);
+  const all=matched.length && matched.every(Boolean);
+  if (!wholeId && !all) return false;
+  // Never infer that the selection matches solely from the old clipboard.
+  showToast('Clipboard unchanged · '+(all?matched.length+' nodes already saved':'already saved')+
+    (batch?' · Shift-click Batch to review':''),'duplicate');
+  return true;
 }
 
 async function saveCurrentClipboard(clipboardOnly=false,batch=false) {
@@ -679,30 +781,42 @@ async function saveCurrentClipboard(clipboardOnly=false,batch=false) {
   savingClipboard=true;
   const project=getProjectKey(), epoch=canvasEpoch;
   const valid=()=>!pageHidden && epoch===canvasEpoch && project===getProjectKey();
+  // Avoid a flash on fast saves. Once visible, announce real stages and
+  // retry counts, never estimated percentages for a single atomic write.
+  let stage='Reading clipboard…', shown=false;
+  function progress(label) {
+    stage=label;
+    if (shown && valid()) showToast(stage,'working');
+  }
+  const timer=setTimeout(()=>{
+    if (valid() && !document.querySelector('#wc-toast:not([hidden]) #wc-undo-btn')) {
+      shown=true;progress(stage);
+    }
+  },180);
   try {
-    const data=await captureClipboardData(clipboardOnly);
+    const data=await captureClipboardData(clipboardOnly,progress);
     if (!valid()) return;
-    if (!data?.content) { showToast('Clipboard is empty'); return; }
+    if (!data?.content) { showToast('Clipboard is empty','error'); return; }
     if (batch) {showBatch(data,epoch,project);return;}
+    progress('Checking Library…');
     if (!await clipStore.flush() || !valid()) return;
     const clip={...data,id:crypto.randomUUID(),name:generateClipName()};
     const {skipped}=await WeavyClips.capture([clip]);
     if (!valid()) return;
     if (skipped.length) {
-      const duplicate=state.clips.find(c=>c.id===skipped[0]);
-      if (duplicate && state.settings.duplicateBehavior==='focus_existing') {
-        state.librarySearch='';state.libraryGroupFilter='all';state.libraryFilter='all';
-        openLibraryModal(duplicate.id);
-      }
-      showToast('Already saved · '+(duplicate?.name||'Library'));
+      showToast('Already saved · '+focusDuplicate(skipped[0]),'duplicate');
       return;
     }
-    showToast((!clipboardOnly && state.settings.captureSelectionBeforeSave?'Selection saved · ':'Saved · ')+clip.name);
+    showToast((!clipboardOnly && state.settings.captureSelectionBeforeSave?'Selection saved · ':'Saved · ')+clip.name,'saved');
   } catch (err) {
-    if (valid()) showToast(err.message||'Failed to save clipboard');
-  } finally { savingClipboard=false; }
+    if (valid() && !unchangedCapture(err?.original,batch)) showToast(err?.message||'Failed to save clipboard','error');
+  } finally {
+    clearTimeout(timer);
+    const toast=document.getElementById('wc-toast');
+    if (shown && toast?.dataset.wcStatus==='working') {clearTimeout(toast._timer);toast.hidden=true;}
+    savingClipboard=false;
+  }
 }
-
 
 function numberSetting(value, fallback = 0) {
   const parsed = Number(value);
@@ -1517,6 +1631,7 @@ function showUndoToast(message, undo, label='Undo') {
   if(!toast){toast=document.createElement('div');toast.id='wc-toast';document.body.appendChild(toast);}
   (document.getElementById('wc-command-palette')||document.body).appendChild(toast);
   toast.hidden=false;
+  delete toast.dataset.wcStatus;
   toast.className='wc-toast-undo';
   toast.setAttribute('role','status');
   toast.setAttribute('aria-live','polite');
@@ -1538,12 +1653,13 @@ function positionToast(toast,rect) {
   const y=rect.top>=height+16?rect.top-height-8:(rect.bottom||rect.top)+8;
   toast.style.top=Math.max(8,Math.min(innerHeight-height-8,y))+'px';
 }
-function showToast(message) {
+function showToast(message,status='') {
   let toast=document.getElementById('wc-toast');
   if(!toast){toast=document.createElement('div');toast.id='wc-toast';document.body.appendChild(toast);}
   (document.getElementById('wc-command-palette')||document.body).appendChild(toast);
   toast.hidden=false;
   toast.className='';
+  if (status) toast.dataset.wcStatus=status; else delete toast.dataset.wcStatus;
   toast.setAttribute('role','status');
   toast.setAttribute('aria-live','polite');
   toast.style.cssText='';
@@ -1552,7 +1668,7 @@ function showToast(message) {
   const dock=document.getElementById('wc-dock');const r=dock?.getBoundingClientRect()||{left:innerWidth/2,width:0,top:innerHeight-40};
   toast.style.left=(r.left+r.width/2)+'px';toast.style.top=Math.max(8,r.top-44)+'px';toast.style.transform='translateX(-50%)';
   positionToast(toast,r);
-  clearTimeout(toast._timer);toast._timer=setTimeout(()=>{toast.style.opacity='0';toast.hidden=true},2200);
+  clearTimeout(toast._timer);toast._timer=setTimeout(()=>{toast.style.opacity='0';toast.hidden=true},status==='working'?8500:status?3800:2200);
 }
 
 function receiveSettings(raw) {
@@ -1586,6 +1702,8 @@ function onStorageChanged(changes, area) {
   if (changes.settings) {
     receiveSettings(changes.settings.newValue || {});
   }
+  if (changes.clips || changes.settings?.newValue?.duplicateBehavior!==changes.settings?.oldValue?.duplicateBehavior)
+    batchDialog?._checkDuplicates?.();
 }
 chrome.storage.onChanged.addListener(onStorageChanged);
 

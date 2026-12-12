@@ -273,7 +273,7 @@ function clipRowMarkup(c, idx) {
   const reorderTitle = reorderable ? '' : (state.sort !== 'manual' ? ' · switch sort to Custom order to reorder' : ' · clear search and filters to reorder');
   return `<div class="clip-item ${c.locked ? 'locked' : ''}" draggable="${reorderable}" data-clip-id="${esc(c.id)}">
     <button type="button" class="clip-icon-btn" data-icon-for="${esc(c.id)}" title="Change icon" aria-label="Change icon"><span class="wc-glyph">${esc(c.icon || '📦')}</span></button>
-    <div class="clip-info"><div class="clip-title-row"><button type="button" class="clip-name-text" data-name-for="${esc(c.id)}" title="${esc(c.name)} (click to rename)">${esc(c.name)}</button></div><div class="clip-meta">${fmt(c.updatedAt || c.createdAt)}${c.group ? ` · ${esc(c.group)}` : ''}</div></div>
+    <div class="clip-info"><div class="clip-title-row"><button type="button" class="clip-name-text" data-name-for="${esc(c.id)}" title="${esc(c.name)} (click to rename)">${esc(c.name)}</button></div><div class="clip-meta">${fmt(c.updatedAt || c.createdAt)}${c.group ? ` <span class="manager-group" title="${esc(c.group)}" style="--group-accent:${WeavyUI.pillColor(c.group)}">${esc(c.group)}</span>` : ''}</div></div>
     <div class="clip-actions">
       <button type="button" class="btn-icon" data-action="inspect" data-id="${esc(c.id)}" title="Inspect &amp; edit content" aria-label="Inspect and edit content">${WeavyAppearance.icons.search}</button>
       <button type="button" class="btn-icon" data-action="move-up" data-id="${esc(c.id)}" ${upDisabled ? 'disabled' : ''} title="Move up${reorderTitle}" aria-label="Move clip up">↑</button>
@@ -1289,12 +1289,22 @@ function previewTemplate() {
   const message=document.getElementById('template-message');
   const preview=document.getElementById('template-preview');
   const check=WeavyDefaults.templateEntry(input.value);
+  const summary=document.getElementById('filename-summary');
+  if (summary) summary.textContent=check.valid ? check.value : state.settings.filenameTemplate;
+  document.getElementById('template-count').textContent=input.value.length+' / 120';
+  for (const chip of document.querySelectorAll('#template-tools [data-token]')) {
+    chip.classList.toggle('used', input.value.includes('{'+chip.dataset.token+'}'));
+  }
+  for (const preset of document.querySelectorAll('#template-presets [data-pattern]')) {
+    if (check.value===preset.dataset.pattern) preset.setAttribute('aria-current','true');
+    else preset.removeAttribute('aria-current');
+  }
   let error=check.reason;
   if (check.valid) {
     try {
       const n=check.value.includes('{n}')?WeavyTransfer.nextNumber(downloadCounter):1;
       const date=new Date();
-      const sample={name:'Shot 04',group:'Studio'};
+      const sample={name:document.getElementById('sample-name').value,group:document.getElementById('sample-project').value};
       const format=(type,ext)=>WeavyTransfer.formatName({...sample,type},ext,check.value,n,date);
       document.getElementById('filename-graph').textContent=format('json','json');
       document.getElementById('filename-still').textContent=format('image','png');
@@ -1323,9 +1333,14 @@ function bindTemplate() {
       input.value=state.settings.filenameTemplate;previewTemplate();
     } else if (e.code==='Enter') {e.preventDefault();edit();}
   });
-  input.addEventListener('blur',()=>{if(previewTemplate())input.value=state.settings.filenameTemplate;});
+  input.addEventListener('blur',()=>{
+    if (previewTemplate() && input.value!==state.settings.filenameTemplate) {
+      input.value=state.settings.filenameTemplate;
+      previewTemplate();
+    }
+  });
   document.querySelectorAll('#template-tools [data-token]').forEach(button=>button.onclick=()=>{
-    const token=button.textContent;
+    const token='{'+button.dataset.token+'}';
     if (input.value.length-input.selectionEnd+input.selectionStart+token.length>120) {
       notify('Use at most 120 characters');return;
     }
@@ -1333,7 +1348,18 @@ function bindTemplate() {
     input.focus();edit();
   });
   function replace(value){input.value=value;edit();input.focus();input.select();}
-  document.getElementById('template-example').onclick=()=>replace('{project}_{shot}_{date}_{n}');
+  document.querySelectorAll('#template-presets [data-pattern]').forEach(button=>{
+    button.onclick=()=>replace(button.dataset.pattern);
+  });
+  document.getElementById('template-jump').onclick=()=>{
+    input.focus({preventScroll:true});
+    document.getElementById('download-names').scrollIntoView({
+      block:'start', behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'
+    });
+  };
+  for (const id of ['sample-name','sample-project']) {
+    document.getElementById(id).addEventListener('input',previewTemplate);
+  }
   document.getElementById('template-reset').onclick=()=>replace(getEffectiveDefault('filenameTemplate'));
 }
 
@@ -1419,6 +1445,8 @@ function updateAppearancePreview() {
     if(!node.firstChild)node.innerHTML=WeavyAppearance.icons[node.dataset.previewIcon];
   });
   WeavyAppearance.apply(previewBox, s);
+  const metrics = document.getElementById('preview-metrics');
+  if (metrics) metrics.textContent = `${s.dockButtonSize} px · ${Math.min(100,s.dockOpacity)}% opacity · ${s.dockBlur} px blur`;
   WeavyAppearance.centerGlyphs(previewBox);
   const help = document.getElementById('blur-help');
   if (help) {
@@ -1634,7 +1662,9 @@ async function copySettingsSnapshot(scope = 'appearance') {
     await navigator.clipboard.writeText(json);
     notify(scope === 'appearance' ? 'Appearance snapshot copied' : 'Settings snapshot copied');
   } catch {
-    openSnapshotDialog({ initialText: json, mode: 'copy-fallback', scope });
+    if (document.getElementById('wc-snapshot-dialog')) {
+      notify('Clipboard blocked. Load the settings to copy them manually.');
+    } else openSnapshotDialog({ initialText: json, mode: 'copy-fallback', scope });
   }
 }
 
@@ -1664,7 +1694,7 @@ async function restoreFactoryDefaults() {
 }
 
 const SETTING_LABELS = {
-  themeMode:'Theme',toolbarPopup:'Toolbar popup',
+  themeMode:'Theme',
   accentColor: 'Dock accent color', bgColor: 'Dock background', borderRadius: 'Corner radius',
   dockButtonSize: 'Button size', dockOpacity: 'Background opacity', dockBlur: 'Backdrop blur',
   dockShadow: 'Shadow strength', accentMode: 'Accent usage', dockShadowSoftness: 'Shadow softness',
@@ -1707,10 +1737,10 @@ function openSnapshotDialog({ initialText = '', mode = 'paste', scope = 'setting
   const dialog = document.createElement('dialog');
   dialog.id = 'wc-snapshot-dialog'; dialog.className = 'wc-modal-dialog';
   dialog.setAttribute('aria-label', mode === 'copy-fallback' ? 'Copy settings snapshot' : 'Paste or import settings snapshot');
-  const titleText = mode === 'copy-fallback' ? 'Copy Settings Snapshot' : 'Paste / Import Settings Snapshot';
+  const titleText = (mode === 'copy-fallback' ? 'Copy ' : 'Import ') + scope + ' snapshot';
   dialog.innerHTML = `
     <div class="history-header">
-      <div><strong>${titleText}</strong><div class="clip-meta">Portable, allowlisted JSON · zero clips, paths or secrets</div></div>
+      <div><strong>${titleText}</strong><div class="clip-meta">Select the changes to apply. Your clips stay on this device.</div></div>
       <button type="button" class="history-close" aria-label="Close snapshot dialog">×</button>
     </div>
     <div class="button-row" style="margin-bottom:8px">
@@ -1720,8 +1750,12 @@ function openSnapshotDialog({ initialText = '', mode = 'paste', scope = 'setting
       <button type="button" class="btn-ghost" id="wc-snap-open-file">Open JSON…</button>
       <input type="file" id="wc-snap-file" accept=".json,application/json" hidden>
     </div>
-    <textarea id="wc-snap-textarea" class="wc-dialog-textarea" aria-label="Settings JSON snapshot" placeholder='Paste a WeavyClips snapshot or JSON object, e.g. {"borderRadius": 14, "dockBlur": 12}'></textarea>
-    <p class="wc-dialog-status" id="wc-snap-status" role="status"></p>
+    <textarea spellcheck="false" autocomplete="off" id="wc-snap-textarea" class="wc-dialog-textarea" aria-label="Settings JSON snapshot" placeholder='Paste a WeavyClips snapshot or JSON object, e.g. {"borderRadius": 14, "dockBlur": 12}'></textarea>
+    <p class="wc-dialog-status status" id="wc-snap-status" role="status"></p>
+    <div id="wc-snap-sample" hidden>
+      <span class="wc-sample-dock" aria-hidden="true">${WeavyAppearance.icons.save}${WeavyAppearance.icons.settings}</span>
+      <span id="wc-sample-description"></span>
+    </div>
     <div id="wc-snap-diff" class="wc-snap-diff" aria-label="Setting changes preview" hidden></div>
     <div class="wc-dialog-footer">
       <div class="button-row">
@@ -1742,8 +1776,32 @@ function openSnapshotDialog({ initialText = '', mode = 'paste', scope = 'setting
   const exportDefBtn = dialog.querySelector('#wc-snap-export-default');
   textarea.value = initialText;
 
-  let lastParsed = null;
-  const validate = () => {
+  const sample = dialog.querySelector('#wc-snap-sample');
+  const copyBtn = dialog.querySelector('#wc-snap-copy');
+  let lastParsed = null, reviewed = null;
+  let excluded = new Set();
+  const selectedValues = () => Object.fromEntries(
+    Object.entries(lastParsed.values).filter(([key]) => !excluded.has(key))
+  );
+  const updateSample = () => {
+    const values=selectedValues();
+    const effective=WeavyAppearance.resolve({...state.settings,...values});
+    sample.hidden=!Object.keys(values).some(key=>APPEARANCE_KEY_SET.has(key));
+    if (!sample.hidden) {
+      sample.style.background=effective.settingsBgColor;
+      sample.style.color=WeavyAppearance.foreground(effective.settingsBgColor);
+      WeavyAppearance.apply(sample.firstElementChild, effective);
+      dialog.querySelector('#wc-sample-description').textContent =
+        `${effective.themeMode} · ${effective.dockButtonSize} px · ${Math.min(100,effective.dockOpacity)}% opacity`;
+    }
+    const selected=Object.keys(values).length;
+    applyBtn.disabled=promoteBtn.disabled=exportDefBtn.disabled=copyBtn.disabled=!selected;
+    applyBtn.textContent=excluded.size ? `Apply selected (${selected})` : 'Apply now';
+  };
+  const validate = (keepSelection=false) => {
+    sample.hidden=true;
+    copyBtn.disabled=true;
+    if (!keepSelection) excluded.clear();
     const text = textarea.value.trim();
     if (!text) {
       lastParsed = null;
@@ -1755,6 +1813,7 @@ function openSnapshotDialog({ initialText = '', mode = 'paste', scope = 'setting
     }
     try {
       const parsed = WeavyDefaults.parseSnapshot(text);
+      if (parsed.invalidFields.length) throw Error('Fix invalid settings before importing. '+parsed.invalidFields.slice(0,2).join(', '));
       if (scope==='appearance' && parsed.appliedKeys.some(k=>!APPEARANCE_KEY_SET.has(k)))
         throw Error('This includes non-appearance settings. Use Import settings in Backup.');
       if (!('themeMode' in parsed.values) && state.settings.themeMode!=='custom' &&
@@ -1766,19 +1825,32 @@ function openSnapshotDialog({ initialText = '', mode = 'paste', scope = 'setting
         parsed.values.themeMode='custom';parsed.appliedKeys.push('themeMode');
       }
       lastParsed = parsed;
+      reviewed = { revision:acknowledgedRevision, text, settings:{ ...state.settings } };
       const changed = parsed.appliedKeys.filter(k => state.settings[k] !== parsed.values[k]);
       const notes = [`Valid ${parsed.scope} snapshot`, `${parsed.appliedKeys.length} setting${parsed.appliedKeys.length === 1 ? '' : 's'}`, `${changed.length} change${changed.length === 1 ? '' : 's'} vs current`];
-      if (parsed.invalidFields.length) notes.push(`skipped invalid: ${parsed.invalidFields.slice(0, 2).join(', ')}`);
+      if (parsed.appliedKeys.some(k=>parsed.values[k]!==state.settings[k] &&
+          ((k==='smartAllowDebugger' && parsed.values[k]) || String(parsed.values[k]).startsWith('debugger_')))) {
+        notes.push('Enables debugger access during capture or paste');
+      }
       if (parsed.ignoredKeys.length) notes.push(`ignored ${parsed.ignoredKeys.length} unknown`);
       statusEl.textContent = notes.join(' · ');
       statusEl.dataset.error = 'false';
       if (diffEl) {
         diffEl.hidden = false;
         diffEl.innerHTML = changed.length
-          ? changed.map(k => `<div class="wc-snap-diff-row"><span class="wc-snap-diff-key">${esc(SETTING_LABELS[k] || k)}</span><span class="wc-snap-diff-vals"><span class="wc-snap-diff-old">${renderDiffBadge(k, state.settings[k])}</span><span>→</span><span class="wc-snap-diff-new">${renderDiffBadge(k, parsed.values[k])}</span></span></div>`).join('')
+          ? changed.map(k => `<label class="wc-snap-diff-row"><input type="checkbox" data-include="${k}" aria-label="Apply ${esc(SETTING_LABELS[k] || k)}"><span class="wc-snap-diff-key">${esc(SETTING_LABELS[k] || k)}</span><span class="wc-snap-diff-vals"><span class="wc-snap-diff-old">${renderDiffBadge(k, state.settings[k])}</span><span>→</span><span class="wc-snap-diff-new">${renderDiffBadge(k, parsed.values[k])}</span></span></label>`).join('')
           : '<div class="wc-snap-diff-empty">All parsed settings already match your current configuration.</div>';
       }
-      applyBtn.disabled = promoteBtn.disabled = exportDefBtn.disabled = false;
+      for (const field of diffEl.querySelectorAll('[data-include]')) {
+        const key=field.dataset.include;
+        field.checked=!excluded.has(key);
+        field.onchange=()=>{
+          if (field.checked) excluded.delete(key);
+          else excluded.add(key);
+          updateSample();
+        };
+      }
+      updateSample();
     } catch (error) {
       lastParsed = null;
       statusEl.textContent = error.message || 'Invalid snapshot';
@@ -1792,7 +1864,7 @@ function openSnapshotDialog({ initialText = '', mode = 'paste', scope = 'setting
   const edited=()=>{ ++readEpoch; validate(); };
   textarea.addEventListener('input', edited);
 
-  const close = () => { ++readEpoch; if (dialog.open) dialog.close(); dialog.remove(); previousFocus?.focus?.({ preventScroll: true }); };
+  const close = () => { if (dialog.hasAttribute('aria-busy')) return; ++readEpoch; if (dialog.open) dialog.close(); dialog.remove(); previousFocus?.focus?.({ preventScroll: true }); };
   dialog.addEventListener('cancel', e => { e.preventDefault(); close(); });
   dialog.addEventListener('click', e => { if (e.target === dialog) close(); });
   dialog.querySelector('.history-close').onclick = close;
@@ -1805,14 +1877,28 @@ function openSnapshotDialog({ initialText = '', mode = 'paste', scope = 'setting
     textarea.value = JSON.stringify(WeavyDefaults.createSnapshot({ settings: state.settings, scope: 'settings', saveState: savingSettings || settingsJobs.length ? 'pending' : 'saved' }), null, 2);
     edited();
   };
-  async function readSnapshot(read) {
+  async function readSnapshot(read, fromClipboard=false) {
     if (dialog.hasAttribute('aria-busy')) return;
     const token=++readEpoch;
     const active=()=>dialog.isConnected && token===readEpoch;
     try {
       const text=await read();
       if (!active()) return;
-      textarea.value=text;
+      if (fromClipboard) {
+        // Only display parsed settings. An unrelated clipboard may contain private data.
+        let parsed;
+        try { parsed=WeavyDefaults.parseSnapshot(text); }
+        catch { throw Error('No valid snapshot on the clipboard. Paste JSON or open a file.'); }
+        if (parsed.invalidFields.length) throw Error('Clipboard has invalid settings. Paste JSON to edit.');
+        const incoming=JSON.parse(text);
+        if (incoming.product!=='WeavyClips' && !incoming.values && !Object.keys(incoming).every(k=>parsed.appliedKeys.includes(k))) {
+          throw Error('Use a WeavyClips snapshot or paste settings manually.');
+        }
+        // Canonical values already include any unit conversion performed on read.
+        textarea.value=JSON.stringify({
+          product:'WeavyClips',schemaVersion:1,scope:parsed.scope,values:parsed.values
+        },null,2);
+      } else textarea.value=text;
       validate();
     } catch (error) {
       if (!active()) return;
@@ -1833,53 +1919,95 @@ function openSnapshotDialog({ initialText = '', mode = 'paste', scope = 'setting
   dialog.querySelector('#wc-snap-read-clip').onclick=()=>readSnapshot(async()=>{
     try { return await navigator.clipboard.readText(); }
     catch { throw Error('Clipboard read blocked — paste manually with Ctrl+V'); }
-  });
-  dialog.querySelector('#wc-snap-copy').onclick = async () => {
+  },true);
+  copyBtn.onclick = async () => {
+    if (!lastParsed) return;
+    const values=selectedValues();
+    const clean={
+      schemaVersion:1,product:'WeavyClips',scope:lastParsed.scope,
+      units:Object.fromEntries(Object.entries(WeavyDefaults.SETTING_UNITS).filter(([k])=>Object.hasOwn(values,k))),
+      values
+    };
+    const portable=JSON.stringify(clean,null,2);
+    const epoch=++readEpoch;
     try {
-      await navigator.clipboard.writeText(textarea.value);
+      await navigator.clipboard.writeText(portable);
       notify('Snapshot JSON copied');
     } catch {
+      if (!dialog.isConnected || epoch!==readEpoch) return;
+      textarea.value=portable;edited();
       textarea.focus(); textarea.select();
       notify('Press Ctrl+C to copy selected JSON');
     }
   };
   async function commitSnapshot(promote) {
-    const parsed=lastParsed;
-    if (!parsed || dialog.hasAttribute('aria-busy')) return;
+    if (!lastParsed || dialog.hasAttribute('aria-busy')) return;
     ++readEpoch;
     dialog.setAttribute('aria-busy','true');
-    const editors=dialog.querySelectorAll('textarea,input,#wc-snap-fill-settings,#wc-snap-fill-appearance,#wc-snap-read-clip,#wc-snap-open-file');
+    const editors=[...dialog.querySelectorAll('textarea,input,button')].filter(el=>!el.disabled);
     editors.forEach(el=>el.disabled=true);
-    applyBtn.disabled=promoteBtn.disabled=true;
+    let committed=false;
     try {
-      Object.assign(state.settings,parsed.values);
-      if ('filenameTemplate' in parsed.values) {
-        document.getElementById('filename-template').value=parsed.values.filenameTemplate;
-        previewTemplate();
+      const values=selectedValues();
+      if (!await drainSettings() || settingsJobs.length) {
+        throw Error('Pending settings could not be saved. Retry before importing.');
       }
-      saveSettings();renderSettings();
-      if (!await drainSettings()) throw Error('Could not save. Try Apply again.');
-      if (promote) await promoteValuesToLocalDefaults(parsed.values);
+      if (reviewed.text!==textarea.value.trim() || reviewed.revision!==acknowledgedRevision ||
+          Object.keys(values).some(k=>reviewed.settings[k]!==state.settings[k])) {
+        validate(reviewed.text===textarea.value.trim());
+        throw Error('Settings changed. Review the refreshed preview and apply again.');
+      }
+      const patch=Object.fromEntries(Object.entries(values).filter(([k,v])=>v!==state.settings[k]));
+      if (Object.keys(patch).length) {
+        // The worker checks this revision inside its serialized storage queue.
+        const response=await chrome.runtime.sendMessage({action:'patchSettings',patch,ifRevision:reviewed.revision});
+        if (!response?.success) {
+          validate(true);
+          throw Error(response?.error || 'Could not save. Try Apply again.');
+        }
+        if (Number(response.revision)<acknowledgedRevision) {
+          validate(true);
+          throw Error('Settings changed again. Review the refreshed preview.');
+        }
+        acknowledgedRevision=Number(response.revision)||acknowledgedRevision;
+        Object.assign(state.settings,patch,{_revision:acknowledgedRevision});
+        settingsSnapshot={...state.settings};
+        if ('filenameTemplate' in patch) {
+          document.getElementById('filename-template').value=patch.filenameTemplate;
+          previewTemplate();
+        }
+        renderSettings();
+      }
+      committed=true;
+      if (promote) await promoteValuesToLocalDefaults(values);
+      dialog.removeAttribute('aria-busy');
       if (dialog.isConnected) close();
-      const count=parsed.appliedKeys.length;
-      notify(promote ? `Applied & saved ${count} local defaults` : `Applied ${count} settings`);
+      notify(promote ? `Saved ${Object.keys(values).length} local defaults` : `Applied ${Object.keys(patch).length} changes`);
     } catch (error) {
-      statusEl.textContent=error.message || 'Could not save settings';
+      if (committed) validate(true);
+      statusEl.textContent=(committed?'Changes applied. Defaults not saved. ':'')+(error.message || 'Could not save settings');
       statusEl.dataset.error='true';
-      applyBtn.disabled=promoteBtn.disabled=!lastParsed;
-    } finally { editors.forEach(el=>el.disabled=false);dialog.removeAttribute('aria-busy'); }
+    } finally {
+      editors.forEach(el=>el.disabled=false);
+      dialog.removeAttribute('aria-busy');
+      if (dialog.isConnected) {
+        if (lastParsed) updateSample();
+        else applyBtn.disabled=promoteBtn.disabled=exportDefBtn.disabled=copyBtn.disabled=true;
+      }
+    }
   }
   applyBtn.onclick=()=>commitSnapshot(false);
   promoteBtn.onclick=()=>commitSnapshot(true);
   exportDefBtn.onclick = () => {
     if (!lastParsed) return;
-    const backup = WeavyDefaults.buildDefaultBackup({ ...state.settings, ...lastParsed.values });
+    const backup = WeavyDefaults.buildDefaultBackup({ ...state.settings, ...selectedValues() });
     downloadJsonFile('default-backup.json', backup);
   };
 
   dialog.showModal();
   textarea.focus();
   if (mode === 'copy-fallback') textarea.select();
+  else if (!initialText) dialog.querySelector('#wc-snap-read-clip').click();
 }
 
 function onGlobalKeydown(e) {

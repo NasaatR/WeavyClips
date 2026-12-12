@@ -4,13 +4,13 @@
 
 Use the system font throughout. The toolbar popup is 384 px wide and fits a 320 px viewport. Keep a single flexible column for its list. Truncate long titles before they can push pin and download buttons offscreen. Each row has a text, JSON or image symbol, title and short metadata line. Search and Save stay accessible outside the scrolling results.
 
-The canvas dock and Settings preview share the same tokens, icon geometry and button rules. Use stroke SVGs for actions. Custom glyphs and previews are displayed in grayscale. Leave the source image untouched. The Library and Clips Manager use virtual rows. The palette has side-by-side results and preview, switching to a stacked layout at 600 px.
+The canvas dock and Settings preview share the same tokens, icon geometry and button rules. Use stroke SVGs for actions. Keep toolbar glyphs neutral. Display thumbnails and previews in their original colors. Use color on project, tag and type pills and status indicators. The Library and Clips Manager use virtual rows. The palette has side-by-side results and preview, switching to a stacked layout at 600 px.
 
 History reserves one stationary preview above the scrolling list. Hover and keyboard selection use the same surface. Keep separate copy, open, forget and download actions. In a lightbox, preserve the current clip ID across edits and restore focus on close. Group batch checkboxes above the optional group and pin controls. Keep the primary action distinct and let it span the narrow dialog.
 
 ## Color and feedback
 
-Every authored RGB color has equal red, green and blue components. Use black, white, gray and neutral alpha mixtures. Avoid vertical left-edge indicators. Show selected state with a full background, outline and pressed state. Use text and symbols for failure, lock, pending and retry feedback. Keep operating-system forced colors available.
+Keep surfaces, separators and controls neutral (R=G=B). Reserve chromatic accents for labels and action states. Preserve source colors in every media surface. Avoid vertical left-edge indicators. Show selected state with a full background, outline and pressed state. Use text and symbols for failure, lock, pending and retry feedback. Keep operating-system forced colors available.
 
 Light and Dark supply fixed tones. System follows the media query. Custom retains separate dock and page values. Convert parsed colors to gray with the same weighted RGB calculation in appearance.js. Theme selection travels with appearance snapshots. The toolbar behavior, clipboard policy, clips and absolute coordinates stay outside those snapshots.
 

@@ -1,11 +1,12 @@
 {
   "name": "weavy-clips",
-  "version": "2.10.0",
+  "version": "2.11.0",
   "private": true,
   "description": "Test tooling only; Chrome loads the extension without a build step.",
   "scripts": {
-    "test": "node tests/regression.cjs && node tests/dom-integration.cjs && node --test tests/appearance.cjs tests/storage.cjs tests/help.cjs tests/preferences.cjs tests/backup.cjs tests/upgrade.cjs tests/round2.cjs",
-    "test:browser": "node tests/browser-verify.cjs"
+    "test": "node tests/regression.cjs && node tests/dom-integration.cjs && node --test --test-concurrency=2 tests/appearance.cjs tests/storage.cjs tests/help.cjs tests/preferences.cjs tests/backup.cjs tests/upgrade.cjs tests/round2.cjs tests/history-r3.cjs tests/capture-r3.cjs tests/settings-r3.cjs",
+    "test:browser": "node tests/browser-verify.cjs",
+    "package": "python3 tests/package.py"
   },
   "devDependencies": {
     "linkedom": "0.18.13"

@@ -15,6 +15,107 @@
   const light=$('lightbox'),peek=$('peek');
   const mediaJobs=new Map();
 
+  // Follow Chrome's UI language. Use physical key codes in both layouts.
+  const ru=/^ru(?:-|$)/i.test(chrome.i18n?.getUILanguage?.()||navigator.language||'en');
+  const t=(en,translation)=>ru?translation:en;
+  const project=$('history-project'),typeFilter=$('history-type');
+  if(ru){
+    document.documentElement.lang='ru';
+    const labels={
+      'save-label':'Сохранить из буфера','copy-label':'Копировать','light-close':'Закрыть',
+      'clear-history':'Очистить','reset-history':'Сбросить',status:'Загрузка…'
+    };
+    for(const [id,value] of Object.entries(labels))$(id).textContent=value;
+    const descriptions={
+      theme:'Тема',manage:'Открыть настройки',prev:'Предыдущие результаты',next:'Следующие результаты',
+      list:'Клипы','light-media':'Просмотр клипа','light-prev':'Предыдущий клип','light-next':'Следующий клип',
+      'light-download':'Скачать снова (D или Ctrl+Enter)','light-copy':'Копировать оригинал (C)',
+      'light-close':'Закрыть просмотр (Esc)','history-project':'Проекты и теги (Alt+G)',
+      'history-type':'Тип клипа (Alt+T)','clear-history':'Очистить историю, сохранив клипы','reset-history':'Сбросить фильтры'
+    };
+    for(const [id,value] of Object.entries(descriptions)){
+      const node=$(id);
+      node.setAttribute('aria-label',value);
+      if(node.title)node.title=value;
+    }
+    [...theme.options].forEach((el,i)=>el.textContent=['Система','Светлая','Тёмная','Своя'][i]);
+    [...typeFilter.options].forEach((el,i)=>el.textContent=['Все типы','Фото','JSON','Текст'][i]);
+    query.placeholder='Поиск клипов, проектов и тегов';
+    query.setAttribute('aria-label',query.placeholder);
+    document.querySelector('.filters').setAttribute('aria-label','Разделы');
+    document.querySelectorAll('[data-filter]').forEach((el,i)=>{
+      el.textContent=['Все','Закрепл.','Недавние','История'][i];
+      el.title=['Все клипы (Alt+1)','Закреплённые (Alt+2)','Недавние (Alt+R)','История (Alt+H)'][i];
+    });
+  }
+
+  // Group is the existing {project} field. Read tags from names/groups only.
+  // Never parse JSON, URLs in clip contents or private clipboard text for tags.
+  const groupOf=clip=>String(clip.group||'').trim();
+  const facets=new WeakMap();
+  function tagsOf(clip){
+    const text=clip.name+' '+groupOf(clip),cached=facets.get(clip);
+    if(cached?.text===text)return cached.tags;
+    const tags=[...new Set(Array.from(text.matchAll(/(?:^|\s)(#[\p{L}\p{M}\p{N}_-]+)/gu),m=>m[1].normalize().toLowerCase()))];
+    facets.set(clip,{text,tags});
+    return tags;
+  }
+  const typeLabel=type=>type==='image'?t('Image','Фото'):type==='json'?'JSON':t('Text','Текст');
+  function pill(value,kind){
+    const esc=WeavyUI.escape(value);
+    return `<span class="pill ${kind}" title="${esc}" style="--pill:${WeavyUI.pillColor(value)}">${esc}</span>`;
+  }
+  function labels(clip,expanded=false) {
+    const group=groupOf(clip),tags=tagsOf(clip);
+    const chips=[pill(typeLabel(clip.type),'kind')];
+    if(group)chips.push(pill(group,'project'));
+    for(const tag of expanded?tags:tags.slice(0,1))chips.push(pill(tag,'tag'));
+    if(clip.locked)chips.push(`<span class="locked" title="${t('Locked','Защищён')}">${icons.lock}</span>`);
+    return chips.join('');
+  }
+  let filterOptions='';
+  function quickFilter(source) {
+    const groups=[...new Set(source.map(groupOf))].sort((a,b)=>a.localeCompare(b));
+    const tags=[...new Set(source.flatMap(tagsOf))].sort((a,b)=>a.localeCompare(b));
+    const signature=JSON.stringify([groups,tags]);
+    if(filterOptions!==signature){
+      const selected=project.value;
+      const option=(value,label)=>`<option value="${WeavyUI.escape(value)}">${WeavyUI.escape(label)}</option>`;
+      project.innerHTML=option('',t('All projects','Все проекты'))+
+        (groups.length?`<optgroup label="${t('Projects','Проекты')}">`+groups.map(g=>option('p:'+g,g||t('Ungrouped','Без группы'))).join('')+'</optgroup>':'')+
+        (tags.length?`<optgroup label="${t('Tags','Теги')}">`+tags.map(tag=>option('t:'+tag,tag)).join('')+'</optgroup>':'');
+      project.value=[...project.options].some(o=>o.value===selected)?selected:'';
+      filterOptions=signature;
+    }
+    const value=project.value,type=typeFilter.value;
+    for(const node of [project,typeFilter])node.toggleAttribute('data-filtered',!!node.value);
+    const scoped=!!(value||type||query.value);
+    $('clear-history').hidden=scoped;
+    $('reset-history').hidden=!scoped;
+    return source.filter(clip=>{
+      if(type && clip.type!==type)return false;
+      if(!value)return true;
+      return value.startsWith('p:')?groupOf(clip)===value.slice(2):tagsOf(clip).includes(value.slice(2));
+    });
+  }
+  function resetQuickFilters(){
+    project.value='';typeFilter.value='';
+  }
+  function filterChanged(){
+    selectAfterSave=null;
+    render();query.focus();
+  }
+  function cycleFilter(node){
+    const options=[...node.options];
+    const current=options.findIndex(o=>o.value===node.value);
+    if(options.length>1){
+      node.value=options[(current+1)%options.length].value;
+      filterChanged();
+    }
+  }
+  typeFilter.onchange=project.onchange=filterChanged;
+  $('reset-history').onclick=()=>{query.value='';resetQuickFilters();filterChanged();};
+
   function disposeMedia(el) {
     const img=mediaJobs.get(el);
     if(img){
@@ -42,39 +143,43 @@
       }
       text.textContent=body+(value.length>limit?'…':'');
       el.appendChild(text);
-      if (!compact && value.length>limit) $('light-meta').textContent+=' · Preview truncated';
+      if (!compact && value.length>limit) $('light-date').textContent+=t(' · Preview truncated',' · Показана часть текста');
       return;
     }
-    if(compact && clip.content.length>8*1024*1024){el.textContent='Open image';return;}
-    if(!WeavyClips.isImage(clip.content)){el.textContent='Invalid image';return;}
+    if(compact && clip.content.length>8*1024*1024){el.textContent=t('Open image','Открыть');return;}
+    if(!WeavyClips.isImage(clip.content)){
+      if(el.hasAttribute('data-thumb'))el.innerHTML=picture;else el.textContent=t('Invalid image','Ошибка формата');
+      return;
+    }
     const img=document.createElement('img');
     mediaJobs.set(el,img);
-    el.textContent='Loading…';
+    const thumb=el.hasAttribute('data-thumb');
+    if(thumb)el.innerHTML=picture;else el.textContent=t('Loading…','Загрузка…');
     img.decoding='async';
     img.onload=()=>{
       if(mediaJobs.get(el)!==img || closed)return;
       try{
         const w=img.naturalWidth,h=img.naturalHeight;
         if(!w||!h) throw Error();
-        const scale=Math.min(1,(compact?256:1024)/Math.max(w,h));
+        const scale=Math.min(1,(thumb?80:compact?256:1024)/Math.max(w,h));
         const canvas=document.createElement('canvas');
         canvas.width=Math.max(1,Math.round(w*scale));canvas.height=Math.max(1,Math.round(h*scale));
         canvas.setAttribute('role','img');canvas.setAttribute('aria-label',clip.name);
         canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height);
         el.replaceChildren(canvas);
-        if (!compact) $('light-meta').textContent+=' · '+w+' × '+h;
-      } catch {el.textContent='Preview unavailable';}
+        if (!compact) $('light-date').textContent+=' · '+w+' × '+h;
+      } catch {if(!thumb)el.textContent=t('Preview unavailable','Нет просмотра');}
       finally {mediaJobs.delete(el);img.onload=img.onerror=null;img.removeAttribute('src');}
     };
     img.onerror=()=>{
       if(mediaJobs.get(el)!==img)return;
       mediaJobs.delete(el);img.onload=img.onerror=null;
-      el.textContent='Preview unavailable';
+      if(!thumb)el.textContent=t('Preview unavailable','Нет просмотра');
     };
     img.src=clip.content;
   }
   function metadata(clip) {
-    return [clip.type.toUpperCase(),clip.group,WeavyUI.formatDate(clip.createdAt)].filter(Boolean).join(' · ');
+    return JSON.stringify([clip.type,clip.group,clip.createdAt,clip.locked,tagsOf(clip)]);
   }
   function showPeek(clip) {
     clearTimeout(hoverTimer);
@@ -84,8 +189,9 @@
     const reuse=peekId===clip.id;
     peek.hidden=false;peekId=clip.id;
     $('peek-name').textContent=clip.name;
-    $('peek-meta').textContent=metadata(clip);
-    peek.setAttribute('aria-label','Open '+clip.name);
+    $('peek-meta').innerHTML=labels(clip);
+    $('peek-date').textContent=WeavyUI.formatDate(clip.createdAt);
+    peek.setAttribute('aria-label',t('Open ','Открыть ')+clip.name);
     if (!reuse) showMedia($('peek-media'),clip,true);
     else $('peek-media').querySelector('canvas')?.setAttribute('aria-label',clip.name);
   }
@@ -103,8 +209,11 @@
   function paintLightbox(clip) {
     openedId=clip.id;light._content=clip.content;light._kind=clip.type;light._meta=metadata(clip);
     $('light-name').textContent=clip.name;
-    $('light-meta').textContent=metadata(clip);
+    $('light-pills').innerHTML=labels(clip,true);
+    $('light-pills').scrollTop=0;
+    $('light-date').textContent=WeavyUI.formatDate(clip.createdAt);
     $('light-status').textContent='';
+    $('light-index').textContent=(index+1)+'/'+results.length;
     $('light-prev').disabled=index<=0;
     $('light-next').disabled=index>=results.length-1;
     showMedia($('light-media'),clip,false);
@@ -132,7 +241,13 @@
   $('light-download').onclick=()=>act('download');
   light.addEventListener('cancel',e=>{e.preventDefault();closeLightbox();});
   light.addEventListener('keydown',e=>{
-    if(e.isComposing||e.defaultPrevented||e.metaKey||e.altKey||e.shiftKey)return;
+    if(e.isComposing||e.defaultPrevented||e.metaKey||e.shiftKey)return;
+    if(!e.ctrlKey && (!e.altKey || WeavyUI.alt(e)) && ['KeyC','KeyD'].includes(e.code)){
+      e.preventDefault();
+      if(!e.repeat)act(e.code==='KeyC'?'copy':'download');
+      return;
+    }
+    if(e.altKey)return;
     if(e.code==='Escape'){e.preventDefault();closeLightbox();}
     else if(e.ctrlKey&&e.code==='Enter'){e.preventDefault();if(!e.repeat)act('download');}
     else if(!e.ctrlKey && ['ArrowLeft','ArrowRight'].includes(e.code)){
@@ -162,8 +277,11 @@
   function report(message='',kind='ok') {
     if (closed) return;
     clearTimeout(timer);
-    if (openedId) $('light-status').textContent=message;
-    status.textContent=message||'↑ ↓ Select    ·    Enter Copy    ·    Ctrl Enter Download';
+    if(openedId) {
+      $('light-status').textContent=message;
+      $('light-status').dataset.kind=kind;
+    }
+    status.textContent=message||t('↑ ↓ Select  ·  Enter Copy  ·  Ctrl Enter Download','↑ ↓ Выбор  ·  Enter Копия  ·  Ctrl Enter Скачать');
     if(message){
       status.dataset.kind=kind;
       timer=setTimeout(()=>report(),kind==='error'?5000:2700);
@@ -182,7 +300,7 @@
     }
     const current=results[index];
     showPeek(current);
-    if(current)query.setAttribute('aria-description',current.name+' · Enter to copy');
+    if(current)query.setAttribute('aria-description',current.name+t(' · Enter to copy',' · Enter — копировать'));
     else query.removeAttribute('aria-description');
   }
   function render(keep=false){
@@ -193,12 +311,10 @@
     let source=filter==='pinned'?clips.filter(c=>c.pinned):filter==='recent'?clips.filter(c=>c.lastUsedAt>0):clips;
     if (history) {
       const byId=new Map(clips.map(c=>[c.id,c]));
-      source=captures.items.map(row=>byId.get(row.id)).filter(Boolean);
+      source=quickFilter(captures.items.map(row=>byId.get(row.id)).filter(Boolean));
     }
     $('history-tools').hidden=!history;
     $('clear-history').disabled=!captures.items.length;
-    $('clear-history').hidden=!!query.value;
-    $('history-tools').querySelector('.history-head span').textContent=query.value?'Matching captures':'Last '+WeavyClips.historyLimit+' captures';
     list.classList.toggle('history-list',history);
     if (peekId) {
       const was=results.find(c=>c.id===peekId), now=source.find(c=>c.id===peekId);
@@ -219,6 +335,7 @@
       else {
         $('light-name').textContent=results[index].name;
         $('light-media').querySelector('canvas')?.setAttribute('aria-label',results[index].name);
+        $('light-index').textContent=(index+1)+'/'+results.length;
         $('light-prev').disabled=index<=0;
         $('light-next').disabled=index>=results.length-1;
       }
@@ -226,36 +343,64 @@
     if(active)(list.querySelector(`[data-current] [data-act="${active}"]`)||query).focus({preventScroll:true});
     highlight(true);
   }
+  // Disconnect before list replacement to prevent late decodes on stale rows.
+  const thumbnailObserver=typeof IntersectionObserver==='function'?
+    new IntersectionObserver(entries=>{
+      for(const {target,isIntersecting} of entries) {
+        if(closed||!target.isConnected)continue;
+        if(!isIntersecting) {
+          disposeMedia(target);target.innerHTML=picture;
+          continue;
+        }
+        const clip=results[Number(target.closest('.row').dataset.index)];
+        if(clip?.type==='image')showMedia(target,clip,true);
+      }
+    },{root:list}):null;
+  function releaseThumbnails(){
+    thumbnailObserver?.disconnect();
+    for(const node of list.querySelectorAll('[data-thumb]'))disposeMedia(node);
+  }
   function drawPage(){
     offset=Math.floor(index/pageSize)*pageSize;
-    $('count').textContent=results.length+' '+(results.length===1?'clip':'clips');
+    $('count').textContent=String(results.length);
+    $('count').title=t('Clips found','Клипов найдено')+' · '+results.length;
     $('pages').hidden=results.length<=pageSize;
-    $('page').textContent=`${offset+1}–${Math.min(offset+pageSize,results.length)} of ${results.length}`;
+    $('page').textContent=`${offset+1}–${Math.min(offset+pageSize,results.length)}${t(' of ',' из ')}${results.length}`;
     $('prev').disabled=offset===0;
     $('next').disabled=offset+pageSize>=results.length;
     const esc=WeavyUI.escape;
+    // Keep originals out of the DOM. Only decode still thumbnails in view.
+    releaseThumbnails();
     list.innerHTML=results.slice(offset,offset+pageSize).map((clip,i)=>{
-      const name=esc(clip.name);
-      const type=clip.type==='image'?'Image':clip.type==='json'?'JSON':'Text';
-      const meta=[type,clip.group,clip.locked?'Locked':''].filter(Boolean).join(' · ');
-      const history=filter==='history';
+      const name=esc(clip.name),history=filter==='history';
+      const copy=t('Copy','Копировать')+' '+name;
+      const download=history?t('Download again','Скачать снова'):t('Download','Скачать');
+      const pin=clip.pinned?t('Unpin','Открепить'):t('Pin to dock','Закрепить на доке');
+      const thumb=clip.type==='image' && clip.content.length<=8*1024*1024;
       return `<div class="row" data-index="${i+offset}">
-        <button class="clip" data-act="copy" aria-label="Copy ${name}" title="Copy ${name}">
-          <span class="type" aria-hidden="true">${type==='Text'?'T':type==='JSON'?'{}':picture}</span>
-          <span class="label"><strong>${name}</strong><small>${esc(meta)}</small></span>
+        <button class="clip" data-act="copy" aria-label="${copy}" title="${copy} (Alt+C)">
+          <span class="type" ${thumb?'data-thumb':''} aria-hidden="true">${clip.type==='text'?'T':clip.type==='json'?'{}':picture}</span>
+          <span class="label"><strong>${name}</strong><small>${labels(clip)}</small></span>
         </button>
-        <button class="square" data-act="open" aria-haspopup="dialog" aria-label="Open ${name}" title="Open preview (Alt+I)">${icons.search}</button>
-        ${history?`<button class="square" data-act="forget" aria-label="Remove ${name} from history" title="Remove from history only">${icons.trash}</button>`
-          :`<button class="square" data-act="pin" aria-pressed="${!!clip.pinned}" aria-label="Pin ${name}" title="${clip.pinned?'Unpin':'Pin to dock'} (Alt+P)">${star}</button>`}
-        <button class="square" data-act="download" title="Download" aria-label="Download ${name}">${icons.download}</button>
+        <button class="square" data-act="open" aria-haspopup="dialog" aria-label="${t('Open','Открыть')} ${name}" title="${t('Open preview','Просмотр')} (Alt+I)">${icons.search}</button>
+        ${history?`<button class="square" data-act="forget" aria-label="${t('Remove from history','Убрать из истории')} · ${name}" title="${t('Remove from history only','Убрать только из истории')}">${icons.trash}</button>`
+          :`<button class="square" data-act="pin" aria-pressed="${!!clip.pinned}" aria-label="${pin} · ${name}" title="${pin} (Alt+P)">${star}</button>`}
+        <button class="square" data-act="download" title="${download} (Ctrl+Enter)" aria-label="${download} · ${name}">${icons.download}</button>
       </div>`;
     }).join('');
+    for(const node of list.querySelectorAll('[data-thumb]'))thumbnailObserver?.observe(node);
     if(!results.length){
       const empty=!clips.length;
       list.classList.remove('history-list');
-      const title=empty?'Your first clip':query.value?'No matches':filter==='history'?'History is empty':filter==='recent'?'No recent clips':'No pinned clips';
-      const description=empty?'Copy a prompt, node or image, then save it here.':query.value?'Try a different name or group.':filter==='history'?'New captures will appear here. Your library is unchanged.':filter==='recent'?'Clips you copy or paste appear here.':'Use the star to add a clip to the dock.';
-      list.innerHTML=`<div class="empty">${empty?icons.save:icons.search}<strong>${title}</strong><span>${description}</span>${empty?'':'<button data-reset>Show all clips</button>'}</div>`;
+      const scoped=query.value||(filter==='history'&&(project.value||typeFilter.value));
+      const title=empty?t('Your first clip','Первый клип'):scoped?t('No matches','Ничего не найдено'):
+        filter==='history'?t('History is empty','История пуста'):filter==='recent'?t('No recent clips','Нет недавних клипов'):t('No pinned clips','Нет закреплённых клипов');
+      const description=empty?t('Copy a prompt, node or image, then save it here.','Скопируйте текст, узел или картинку и сохраните здесь.'):
+        scoped?t('Try a different query or filter.','Измените запрос или фильтр.'):
+        filter==='history'?t('New captures will appear here. Your library is unchanged.','Здесь появятся новые клипы. Библиотека сохранена.'):
+        filter==='recent'?t('Clips you copy or paste appear here.','Здесь появятся скопированные и вставленные клипы.'):
+        t('Use the star to add a clip to the dock.','Нажмите звезду для закрепления клипа.');
+      list.innerHTML=`<div class="empty">${empty?icons.save:icons.search}<strong>${title}</strong><span>${description}</span>${empty?'':'<button data-reset>'+t('Show all clips','Все клипы')+'</button>'}</div>`;
     }
     highlight();
   }
@@ -274,20 +419,21 @@
     const clip=results[index];
     if(!clip&&action!=='save'&&action!=='clear')return;
     if(action==='open'){openLightbox();return;}
+    if(action==='clear' && (filter!=='history'||query.value||project.value||typeFilter.value))return;
     if(action==='save' && document.activeElement===$('save'))query.focus();
     busy=true;
     $('save').disabled=true;
     try {
-      if(action==='download') report('Downloading '+await WeavyTransfer.downloadConfigured(clip,settings));
+      if(action==='download') report(t('Downloading ','Скачивание · ')+await WeavyTransfer.downloadConfigured(clip,settings));
       if(action==='copy'){
         await WeavyTransfer.write(clip);
         void WeavyClips.used(clip);
-        report('Copied · '+clip.name);
+        report(t('Copied · ','Скопировано · ')+clip.name);
       }
       if(action==='pin'){
         const pinned=!clip.pinned;
         await send('patchClips',{operations:[{kind:'edit',id:clip.id,changes:{pinned}}]});
-        report(pinned?'Pinned to dock':'Unpinned');
+        report(pinned?t('Pinned to dock','Закреплено'):t('Unpinned','Откреплено'));
       }
       if(action==='clear'||action==='forget'){
         const one=action==='forget';
@@ -297,22 +443,22 @@
           captures=WeavyClips.historyFor(clips,ack.captureHistory);render(true);
         }
         if(!one||!results.length)query.focus();
-        report(one?'Removed from history · Clip kept':'History cleared · All clips kept');
+        report(one?t('Removed from history · Clip kept','Убрано из истории · Клип сохранён'):t('History cleared · All clips kept','История очищена · Клипы сохранены'));
       }
       if(action==='save'){
         const data=await WeavyTransfer.read();
         if(closed)return;
-        if(!data?.content)throw Error('Copy some text, JSON or an image first.');
+        if(!data?.content)throw Error(t('Copy some text, JSON or an image first.','Сначала скопируйте текст, JSON или изображение.'));
         const type=data.type==='image'?'Image':data.type==='json'?'JSON':'Text';
         const item={...data,id:crypto.randomUUID(),name:type+' · '+new Date().toTimeString().slice(0,5)};
         const {skipped}=await WeavyClips.capture([item]);
         if(closed)return;
         const duplicate=skipped.length>0;
         if(!duplicate||settings.duplicateBehavior==='focus_existing'){
-          query.value='';setFilter(filter==='history'&&!duplicate?'history':'all');
+          query.value='';resetQuickFilters();setFilter(filter==='history'&&!duplicate?'history':'all');
           selectAfterSave=duplicate?skipped[0]:item.id;render(true);
         }
-        report(duplicate?'Already saved · '+(clips.find(c=>c.id===skipped[0])?.name||'Library'):'Saved and pinned · '+item.name);
+        report(duplicate?t('Already saved · ','Уже в библиотеке · ')+(clips.find(c=>c.id===skipped[0])?.name||t('Library','Клип')):t('Saved and pinned · ','Сохранено и закреплено · ')+item.name,duplicate?'info':'ok');
       }
     } catch (error) {report(error.message||'Action failed. Try again.','error');}
     finally {busy=false;if(!closed)$('save').disabled=false;}
@@ -324,12 +470,18 @@
     if(Object.hasOwn(steps,e.code) && !e.ctrlKey){e.preventDefault();navigate(steps[e.code]);}
     else if(e.code==='Enter'){e.preventDefault();if(!e.repeat)act(e.ctrlKey?'download':'copy');}
     else if(e.code==='Escape'&&query.value){e.preventDefault();query.value='';render();}
+    else if(e.code==='Escape'&&filter==='history'&&(project.value||typeFilter.value)){e.preventDefault();resetQuickFilters();filterChanged();}
   };
   document.addEventListener('keydown',e=>{
     if(!WeavyUI.alt(e) || openedId || !ready)return;
     const shortcut={KeyS:()=>act('save'),KeyP:()=>act('pin'),KeyK:()=>{query.focus();query.select();},
       Digit1:()=>setFilter('all'),Digit2:()=>setFilter('pinned'),KeyR:()=>setFilter('recent'),
+      KeyC:()=>act('copy'),KeyD:()=>act('download'),
       KeyH:()=>setFilter('history'),KeyI:()=>openLightbox()};
+    if(filter==='history'){
+      shortcut.KeyG=()=>cycleFilter(project);
+      shortcut.KeyT=()=>cycleFilter(typeFilter);
+    }
     if(Object.hasOwn(shortcut,e.code)){e.preventDefault();shortcut[e.code]();}
   });
   document.querySelectorAll('[data-filter]').forEach(b=>b.onclick=()=>setFilter(b.dataset.filter));
@@ -358,7 +510,7 @@
         await chrome.sidePanel.open({windowId});
       else await chrome.runtime.openOptionsPage();
       window.close();
-    } catch {report('Could not open Settings. Retry from the Weavy dock.','error');}
+    } catch {report(t('Could not open Settings. Retry from the Weavy dock.','Откройте настройки через док Weavy.'),'error');}
   };
   function changed(changes,area){
     if(closed||area!=='local')return;
@@ -380,7 +532,7 @@
   chrome.storage.onChanged.addListener(changed);
   window.addEventListener('pagehide',()=>{
     closed=true;stop();clearTimeout(timer);chrome.storage.onChanged.removeListener?.(changed);
-    clearTimeout(hoverTimer);closeLightbox(false);disposeMedia($('peek-media'));
+    clearTimeout(hoverTimer);closeLightbox(false);disposeMedia($('peek-media'));releaseThumbnails();
     clips=[];results=[];captures={revision:0,items:[]};list.replaceChildren();
   },{once:true});
   async function init(){
@@ -399,5 +551,5 @@
     paint();render();report();ready=true;$('save').disabled=false;query.focus();
     if(chrome.windows?.getCurrent)windowId=(await chrome.windows.getCurrent().catch(()=>null))?.id;
   }
-  init().catch(()=>report('Could not load clips. Reopen the popup.','error'));
+  init().catch(()=>report(t('Could not load clips. Reopen the popup.','Не удалось загрузить клипы. Откройте окно заново.'),'error'));
 })();

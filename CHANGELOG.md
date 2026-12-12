@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.11.0 — 2026-12-12
+
+- Recognize equivalent batch re-grabs, guard delayed clipboard reads and preserve a retryable draft.
+- Filter History by project, hashtag and type. Restore natural image colors and add layout-independent copy and download shortcuts.
+- Group Settings, preview the dock and filename template, and apply reviewed snapshot fields with a revision check.
+- Keep existing permissions and local storage identity.
+
 ## 2.10.0 — 2026-12-12
 
 - Preview and save safe filename templates across all clip download actions. Share the template through settings snapshots.

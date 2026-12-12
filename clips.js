@@ -126,40 +126,141 @@
     // Clear only what this client could see. A capture from a racing tab wins.
     return {revision:prev.revision+1,items:prev.items.filter(row=>row.rev>through||(id!=null&&row.id!==id))};
   }
+  // Decimal identity, including negative zero. Never merge seeds or split a
+  // graph if a number would round during JSON.parse -> JSON.stringify.
+  function decimalKey(token) {
+    const [digits,exponent='0']=token.replace(/^-/,'').split(/[eE]/);
+    const [integer,fraction='']=digits.split('.');
+    const significant=(integer+fraction).replace(/^0+/,'');
+    if (!significant) return token.startsWith('-')?'-0':'0';
+    const mantissa=significant.replace(/0+$/,'');
+    const scale=Number(exponent)-fraction.length+significant.length-mantissa.length;
+    return (token.startsWith('-')?'-':'')+mantissa+'e'+scale;
+  }
+  const graphLimit=4*1024*1024;
+  function checkedJSON(source,sortKeys=false) {
+    if (source.length>graphLimit) throw Error('Large selection');
+    const parsed=JSON.parse(source);
+    // JSON.parse collapses repeated keys. Count member separators outside
+    // strings and compare against the keys that survived. Check every
+    // original numeric literal even on Chrome without reviver context.
+    let members=0;
+    const tokens=/[":\d-]/g, number=/[-+\d.eE]+/y;
+    const stringEnd=/[\\"]/g;
+    let token;
+    while ((token=tokens.exec(source))) {
+      if (token[0]==='"') {
+        stringEnd.lastIndex=tokens.lastIndex;
+        while (stringEnd.exec(source)[0]!=='"') ++stringEnd.lastIndex;
+        tokens.lastIndex=stringEnd.lastIndex;
+      } else if (token[0]===':') ++members;
+      else {
+        number.lastIndex=token.index;
+        const raw=number.exec(source)[0], value=Number(raw);
+        if (raw.length>128||!Number.isFinite(value)||Math.abs(value)>Number.MAX_SAFE_INTEGER||
+            (raw!==String(value)&&decimalKey(raw)!==decimalKey(String(value)))) throw Error('Unsafe number');
+        tokens.lastIndex=number.lastIndex;
+      }
+    }
+    let count=0;
+    function inspect(value,depth) {
+      if (++count>150000 || depth>80) throw Error('Complex selection');
+      if (!value || typeof value!=='object') return value;
+      if (Array.isArray(value)) {
+        for (let i=0;i<value.length;i++) value[i]=inspect(value[i],depth+1);
+        return value;
+      }
+      const keys=Object.keys(value);
+      members-=keys.length;
+      const target=sortKeys ? Object.create(null) : value;
+      if (sortKeys) keys.sort();
+      for (const key of keys) target[key]=inspect(value[key],depth+1);
+      return target;
+    }
+    const result=inspect(parsed,0);
+    if (members) throw Error('Repeated JSON keys');
+    return result;
+  }
+
+  // This is a comparison key only. Never replace the clipboard payload or
+  // store fingerprints. Array order, type, prompts, node IDs and links matter.
+  function comparisonKey(type,content) {
+    if (type==='json') {
+      try { return JSON.stringify(checkedJSON(content,true)); }
+      catch { return null; } // Ambiguous or oversized JSON: exact matches only.
+    }
+    if (type==='image' && isImage(content)) {
+      const comma=content.indexOf(',');
+      return content.slice(0,comma).toLowerCase().replace('/jpg;','/jpeg;')+','+
+        content.slice(comma+1).replace(/[\r\n]/g,'').replace(/=+$/,'');
+    }
+    return null;
+  }
+
+  function duplicateMatches(before,items,allow=false) {
+    if (allow || (!before.length && items.length===1)) return items.map(()=>null);
+    const exact=new Map(), normalized=new Map();
+    const bucket=(index,type)=>{
+      if (!index.has(type)) index.set(type,new Map());
+      return index.get(type);
+    };
+    for (const item of items) bucket(exact,item.type).set(item.content,null);
+    // Exact re-grabs are the common case. Skip graph parsing entirely if
+    // everything is already present, and never inspect unrelated media.
+    for (const clip of before) {
+      const wanted=exact.get(clip.type);
+      if (wanted?.get(clip.content)===null) wanted.set(clip.content,clip.id);
+    }
+    const keys=items.map(item=>{
+      if (exact.get(item.type).get(item.content)) return null;
+      const key=comparisonKey(item.type,item.content);
+      if (key!==null) bucket(normalized,item.type).set(key,null);
+      return key;
+    });
+    let missing=0;
+    for (const map of normalized.values()) missing+=map.size;
+    // Keep comparison work bounded for huge profiles. Byte-identical matches
+    // above are unconditional. Prefer the most recent structural matches.
+    let remaining=16*1024*1024;
+    for (let i=before.length-1;i>=0 && missing && remaining>0;i--) {
+      const clip=before[i], wanted=normalized.get(clip.type);
+      if (!wanted || typeof clip.content!=='string' || clip.content.length>remaining) continue;
+      remaining-=clip.content.length;
+      const key=comparisonKey(clip.type,clip.content);
+      if (wanted.get(key)===null) { wanted.set(key,clip.id); --missing; }
+    }
+    return items.map(({id,type,content},i)=>{
+      const key=keys[i], raw=exact.get(type), canonical=normalized.get(type);
+      const match=raw.get(content) ?? canonical?.get(key);
+      if (match!=null) return match;
+      raw.set(content,id);
+      if (key!==null) canonical.set(key,id);
+      return null;
+    });
+  }
+
   function planCapture(stored,items,now=Date.now()) {
     if (!Array.isArray(items) || !items.length || items.length>100) throw Error('Select 1–100 clips');
     const before=stored.clips||[], ids=new Map(before.map(c=>[c.id,c]));
     const allow=stored.settings?.duplicateBehavior==='allow';
     const seen=new Set(), added=[], skipped=[];
-    // Index just the requested representations. Do not retain or hash the
-    // image library on each multi-node capture.
-    const wanted=new Map();
-    if (!allow && items.length>1) {
-      for (const item of items) {
-        if (typeof item?.content!=='string') continue;
-        if (!wanted.has(item.type)) wanted.set(item.type,new Map());
-        wanted.get(item.type).set(item.content,null);
-      }
-      for (const clip of before) {
-        const bucket=wanted.get(clip.type);
-        if (bucket?.get(clip.content)===null) bucket.set(clip.content,clip);
-      }
-    }
-    let order=before.reduce((n,c)=>Math.max(n,Number(c.sortOrder)||0),-1);
-    let counters=stored.iconCounters||{};
     for (const item of items) {
       if (!safeId(item?.id) || seen.has(item.id) || typeof item.content!=='string' || !item.content ||
-          typeof item.name!=='string' || (item.group!=null&&typeof item.group!=='string') ||
-          (item.pinned!=null&&typeof item.pinned!=='boolean')) throw Error('Invalid capture');
+          typeof item.name!=='string' || (item.group!==undefined&&typeof item.group!=='string') ||
+          (item.pinned!==undefined&&typeof item.pinned!=='boolean')) throw Error('Invalid capture');
       seen.add(item.id);
-      const {id,name,type,content,group='',pinned=true}=item;
+      const {id,type,content}=item;
       if (!['text','image','json'].includes(type) || (type==='image'&&!isImage(content))) throw Error('Invalid capture format');
       const existing=ids.get(id);
       if (existing && (existing.content!==content || existing.type!==type)) throw Error('Clip ID conflict');
-      const bucket=wanted.get(type);
-      const duplicate=existing||(!allow&&(bucket?bucket.get(content):before.find(c=>c.type===type&&c.content===content)));
-      if (duplicate) { skipped.push(duplicate.id); continue; }
-      bucket?.set(content,item);
+    }
+    const matches=duplicateMatches(before,items,allow);
+    let order=before.reduce((n,c)=>Math.max(n,Number(c.sortOrder)||0),-1);
+    let counters=stored.iconCounters||{};
+    for (const [i,item] of items.entries()) {
+      const {id,name,type,content,group='',pinned=true}=item;
+      const duplicate=ids.has(id)?id:matches[i];
+      if (duplicate) { skipped.push(duplicate); continue; }
       const {icon,nextIdx}=getRotatingIcon(type,counters);
       counters=nextIdx;
       added.push({id,name:name.trim().slice(0,300)||'Untitled clip',type,content,icon,pinned,group:group.trim().slice(0,300),
@@ -179,15 +280,10 @@
     const whole={...data,name:'Selection',id:crypto.randomUUID()};
     const intact=hint=>({whole,parts:[],hint});
     if (data.type!=='json') return intact('One clipboard item. Copy a multi-node graph to split it.');
-    if (data.content.length>4*1024*1024) return intact('Large selection. Keep the original graph together.');
+    if (data.content.length>graphLimit) return intact('Large selection. Keep the original graph together.');
     let root;
-    try {
-      root=JSON.parse(data.content,(_,value)=>{
-        if (typeof value==='number' && (!Number.isFinite(value) || Math.abs(value)>Number.MAX_SAFE_INTEGER))
-          throw Error('Cannot safely re-encode a large number');
-        return value;
-      });
-    } catch { return intact('Keep the original clipboard format and numeric precision.'); }
+    try { root=checkedJSON(data.content); }
+    catch { return intact('Keep the original clipboard format, keys and numeric precision.'); }
     const paths=['data','graph','clipboard'].filter(k=>Array.isArray(root?.[k]?.nodes));
     if (paths.length>1 || (paths.length && Array.isArray(root?.nodes)))
       return intact('Multiple graphs. Save together to keep them all.');
@@ -209,13 +305,28 @@
         [graph.groups,root?.groups].some(g=>g!=null&&(!Array.isArray(g)||g.length)) ||
         (path && edgeKeys.some(key=>key in root)))
       return intact('Unrecognized connections. Save together to keep them.');
+    // Index self-links once. Unknown endpoints can represent a partially
+    // copied graph and cannot safely be discarded during splitting.
+    const nodeIds=new Set(nodes.map(n=>String(n.id))), loops=new Map();
+    for (const key of collections) {
+      const byNode=new Map();
+      for (const edge of graph[key]) {
+        const source=String(edge.source),target=String(edge.target);
+        if (!nodeIds.has(source) || !nodeIds.has(target))
+          return intact('Links outside the selection. Save together to keep them.');
+        if (source!==target) continue;
+        if (!byNode.has(source)) byNode.set(source,[]);
+        byNode.get(source).push(edge);
+      }
+      loops.set(key,byNode);
+    }
     const parts=[];
     let size=0;
     try {
       for (const [i,node] of nodes.entries()) {
         const part=array?[node]:{...graph,nodes:[node]};
         for (const key of collections)
-          part[key]=graph[key].filter(e=>String(e.source)===String(node.id)&&String(e.target)===String(node.id));
+          part[key]=loops.get(key).get(String(node.id))||[];
         const content=JSON.stringify(path?{...root,[path]:part}:part);
         size+=content.length;
         if(size>8*1024*1024) return intact('Splitting would repeat too much data. Save the original selection.');
@@ -302,5 +413,5 @@
       return !!result?.success;
     } catch { return false; }
   }
-  globalThis.WeavyClips={Client,diff,apply,validateBackup,isImage,used,historyLimit,historyFor,recordHistory,clearHistory,planCapture,batchPlan,capture};
+  globalThis.WeavyClips={Client,diff,apply,validateBackup,isImage,used,historyLimit,historyFor,recordHistory,clearHistory,planCapture,batchPlan,duplicateMatches,capture};
 })();

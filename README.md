@@ -3,7 +3,7 @@
 **English** · [Русский](README-RU.md)
 
 [![Check extension](https://github.com/NasaatR/WeavyClips/actions/workflows/check.yml/badge.svg)](https://github.com/NasaatR/WeavyClips/actions/workflows/check.yml)
-![Version 2.10.0](https://img.shields.io/badge/version-2.10.0-161616?style=flat)
+![Version 2.11.0](https://img.shields.io/badge/version-2.11.0-161616?style=flat)
 ![Chrome MV3 116+](https://img.shields.io/badge/Chrome-MV3%20(116%2B)-2b2b2b?style=flat)
 ![Local-Only Storage](https://img.shields.io/badge/storage-100%25%20local-2b2b2b?style=flat)
 ![Zero Runtime Dependencies](https://img.shields.io/badge/dependencies-0-2b2b2b?style=flat)
@@ -16,6 +16,12 @@ Weavy Clips stores prompts, JSON subgraphs and images in your Chrome profile. Th
 2. Click a pinned clip to paste. **Shift-click** to copy it instead. Right-click for Download, Rename, Update and Version history.
 3. If the canvas does not acknowledge the paste, check it first. **Copy instead** puts the clip on the clipboard so you can paste manually. The extension sends only one paste event.
 4. Open **Library** for filters, reordering and locks. Use the sliders button to open Settings in the configured tab or side panel. **Clips Manager** can edit text and JSON, duplicate clips, assign groups, inspect history and sort by usage or recency.
+
+## Changes in 2.11.0
+
+- **History** uses clip groups as projects and recognizes hashtags in names and groups. Cycle projects and tags with Alt+G, types with Alt+T. Alt+C copies and Alt+D downloads. Use C and D inside the lightbox. Shortcuts use physical keys on both RU and EN layouts.
+- **Batch** marks saved nodes and lets you select only new ones. Unchanged clipboard data stops automatic capture. Shift-click Batch to review the current clipboard directly.
+- **Settings** previews the dock and sample filenames. Copy a snapshot, review differences and select fields before applying. Review again if another window changes the settings. Transfer clips with the separate backup workflow.
 
 ## Toolbar popup
 
@@ -119,7 +125,7 @@ Keyboard shortcuts use physical key positions (`KeyboardEvent.code`) on RU and E
 
 For a fresh installation, extract the full project into a permanent folder. For a patch, merge its contents into the original folder beside `manifest.json`. Open `chrome://extensions`, enable Developer mode and choose **Load unpacked**. Chrome 116 or later can run the extension without a build.
 
-For an existing installation, export a full backup first. Copy the updated files into **the same folder Chrome already uses**. Keep the extension installed. Select **Reload** in `chrome://extensions`, refresh your Weavy tabs and reopen Settings. See [the v2.10.0 patch notes](ASTRA_CHANGES_R2.md) for verification details.
+For an existing installation, export a full backup first. Copy the updated files into **the same folder Chrome already uses**. Keep the extension installed. Select **Reload** in `chrome://extensions`, refresh your Weavy tabs and reopen Settings. See [the v2.11.0 patch notes](ASTRA_CHANGES_R2.md) for verification details.
 
 ## Data and permissions
 

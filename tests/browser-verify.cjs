@@ -239,6 +239,9 @@ function buildChromePreloadScript(initialClips, initialSettings) {
     const manifest = JSON.parse(${JSON.stringify(fs.readFileSync(path.join(ROOT, 'manifest.json'), 'utf8'))});
 
     globalThis.chrome = {
+      i18n: {
+        getUILanguage: () => 'en'
+      },
       storage: {
         local: {
           get(keys, cb) {
@@ -364,6 +367,7 @@ function startStaticServer() {
 async function launchChrome(browserPath, userDataDir) {
   const args = [
     '--headless=new',
+    '--lang=en-US',
     '--disable-gpu',
     '--no-first-run',
     '--no-default-browser-check',
@@ -375,7 +379,7 @@ async function launchChrome(browserPath, userDataDir) {
   const proc = spawn(browserPath, args, { stdio: ['ignore', 'pipe', 'pipe'] });
   const wsUrl = await new Promise((resolve, reject) => {
     let buffer = '';
-    const timer = setTimeout(() => reject(new Error('Timed out waiting for Chrome DevTools WS URL:\n' + buffer)), 15000);
+    const timer = setTimeout(() => reject(new Error('Timed out waiting for Chrome DevTools WS URL:\n' + buffer)), 60000);
     const onData = chunk => {
       buffer += chunk.toString();
       const match = buffer.match(/DevTools listening on (ws:\/\/[^\s]+)/);
@@ -402,6 +406,10 @@ class CDP {
     this.nextId = 1;
     this.pending = new Map();
     this.events = new Map();
+    ws.addEventListener('close', () => {
+      for (const entry of this.pending.values()) entry.reject(new Error('CDP disconnected'));
+      this.pending.clear();
+    });
     ws.addEventListener('message', ev => {
       const msg = JSON.parse(typeof ev.data === 'string' ? ev.data : ev.data.toString());
       if (msg.id) {
@@ -433,7 +441,14 @@ class CDP {
     const payload = { id, method, params };
     if (sessionId) payload.sessionId = sessionId;
     return new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve, reject });
+      const timer=setTimeout(()=>{
+        this.pending.delete(id);
+        reject(new Error('CDP timeout: '+method+' #'+id));
+      },90000);
+      this.pending.set(id, {
+        resolve:value=>{clearTimeout(timer);resolve(value);},
+        reject:error=>{clearTimeout(timer);reject(error);}
+      });
       this.ws.send(JSON.stringify(payload));
     });
   }
@@ -445,8 +460,7 @@ class CDP {
 async function run() {
   const browserPath = findBrowser();
   if (!browserPath) {
-    console.log('SKIP: Chrome/Edge binary not found.');
-    return;
+    throw new Error('Chrome/Edge binary missing. Set CHROME_PATH.');
   }
 
   const server = await startStaticServer();

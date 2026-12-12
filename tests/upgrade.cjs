@@ -20,7 +20,7 @@ function fixture(parts={}){
 function gray(hex){assert.match(hex,/^#[a-f0-9]{6}$/i);assert.equal(new Set(hex.slice(1).match(/../g)).size,1,hex);}
 test('manifest, options, popup and module order agree with the release',()=>{
   const m=JSON.parse(read('manifest.json'));
-  assert.equal(m.version,'2.10.0');
+  assert.equal(m.version,'2.11.0');
   assert.equal(m.manifest_version,3);
   assert.deepEqual(m.host_permissions,['*://app.weavy.ai/*']);
   assert.deepEqual(m.content_scripts[0].matches,m.host_permissions);
@@ -37,9 +37,16 @@ test('manifest, options, popup and module order agree with the release',()=>{
     assert.ok(files.indexOf('transfer.js')>files.indexOf('clips.js') && files.indexOf('transfer.js')<files.length-1);
   }
 });
-test('all shipped surface colors are neutral with no left edge strips',()=>{
+test('neutral chrome, isolated functional statuses and no left edge strips',()=>{
   for(const file of fs.readdirSync(root).filter(n=>n.endsWith('.css'))){
-    const css=read(file);
+    let css=read(file).replace(/\/\*[\s\S]*?\*\//g,'');
+    assert.doesNotMatch(css,/[^{}]*(?:thumbnail|lightbox|#peek|preview-img|inspector-image|\bimg\b)[^{}]*\{[^}]*filter\s*:[^}]*grayscale/i);
+    if(['content.css','popup.css','options.css'].includes(file)){
+      css=css.replace(/([^{}]+)\{([^{}]*)\}/g,(rule,selector,body)=>{
+        if(!/data-wc-status|\.status\b|\.toast\b|#status\b/.test(selector))return rule;
+        return selector+'{'+body.replace(/--wc-status\s*:\s*#(?:4cb4ff|22c786|e8ab35|f05b61)\b/gi,'--wc-status:currentColor')+'}';
+      });
+    }
     for(const [,hex] of css.matchAll(/#([\da-f]{8}|[\da-f]{6}|[\da-f]{4}|[\da-f]{3})(?![\w-])/gi)){
       gray('#'+(hex.length<=4?hex.slice(0,3).replace(/./g,x=>x+x):hex.slice(0,6)));
     }
@@ -203,4 +210,13 @@ test('BOM-prefixed backup files validate before dispatch and canceled imports ne
   const file={size:16,text:async()=>'\uFEFF{"clips":[]}'};
   assert.equal(await B.importFile(file,{before:async()=>false}),false);assert.equal(sends,0);
   assert.equal(await B.importFile(file),true);assert.equal(sends,1);
+});
+
+test('project pills use stable accents independent of locale and cannot inject CSS',()=>{
+  const {pillColor}=fixture().WeavyUI;
+  assert.equal(pillColor('#СБЕР'),pillColor('sber'));
+  assert.equal(pillColor('ВТБ'),pillColor('vtb'));
+  assert.notEqual(pillColor('мтс'),pillColor('втб'));
+  assert.equal(pillColor('  Помощь '),pillColor('помощь'));
+  assert.match(pillColor('"><svg style=bad>'),/^hsl\(\d{1,3} 82% 55%\)$/);
 });

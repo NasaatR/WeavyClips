@@ -43,7 +43,7 @@ function worker(store=fresh()) {
 
 test('release metadata, zero runtime dependencies and exact 2.9 permission boundary',()=>{
   const [m,p,l]=['manifest.json','package.json','package-lock.json'].map(f=>JSON.parse(read(f)));
-  for(const entry of [m,p,l,l.packages['']])assert.equal(entry.version,'2.10.0');
+  for(const entry of [m,p,l,l.packages['']])assert.equal(entry.version,'2.11.0');
   assert.equal(m.minimum_chrome_version,'116');
   assert.deepEqual(m.permissions,['clipboardRead','clipboardWrite','storage','unlimitedStorage','tabs','debugger','sidePanel']);
   assert.deepEqual(m.host_permissions,['*://app.weavy.ai/*']);

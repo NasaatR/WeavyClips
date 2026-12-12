@@ -13,7 +13,7 @@
 }
 *{box-sizing:border-box}
 [hidden]{display:none!important}
-body{margin:0;width:384px;max-width:100vw;padding:15px;display:grid;grid-template-columns:minmax(0,1fr);gap:14px}
+body{margin:0;width:384px;max-width:100vw;padding:15px;display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
 h1{font-size:15px;font-weight:650;letter-spacing:-.3px;flex:1;margin:0}
 header,.filters,.row,.search,.clip,#pages,#save {display:flex;align-items:center;gap:8px}
 button,input,select{font:inherit;color:inherit;background:transparent;border:0;min-width:0}
@@ -32,12 +32,12 @@ option{background:var(--bg);color:var(--fg)}
 .search:focus-within{border-color:var(--quiet)}
 input[type=search]{flex:1;outline:none;padding:0;color:var(--fg);height:100%;caret-color:currentColor}
 input::placeholder{color:var(--quiet)}
-input::-webkit-search-cancel-button{filter:grayscale(1)}
+input::-webkit-search-cancel-button{color:inherit}
 kbd{font:11px/1.25 system-ui;border:1px solid color-mix(in srgb,currentColor 30%,transparent);padding:2px 5px;border-radius:5px}
-.filters{gap:4px;padding-block:12px 9px;color:var(--quiet)}
-.filters button{font-size:12px;font-weight:550;min-height:29px;padding-inline:11px}
+.filters{gap:4px;padding-block:9px 7px;color:var(--quiet)}
+.filters button{font-size:12px;font-weight:550;min-height:29px;padding-inline:8px;white-space:nowrap}
 .filters button[aria-pressed=true]{background:var(--accent);color:var(--ink)}
-#count{margin-left:auto;font-size:12px;font-variant-numeric:tabular-nums}
+#count{margin-left:auto;font-size:12px;flex:none;font-variant-numeric:tabular-nums}
 #list{height:268px;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
 .row{border:1px solid transparent;gap:1px;padding:0 5px 0 0;border-radius:10px;min-height:52px;margin-bottom:2px}
 .row:hover,.row:focus-within{background:var(--hover)}
@@ -48,8 +48,8 @@ kbd{font:11px/1.25 system-ui;border:1px solid color-mix(in srgb,currentColor 30%
 .clip{flex:1;text-align:left;gap:10px;padding:6px 8px;overflow:hidden}
 .clip:hover:not(:disabled){background:transparent}
 .type{width:32px;height:32px;border-radius:8px;background:var(--bg);border:1px solid var(--line);font:600 14px/1 ui-monospace,monospace}
-.label{min-width:0;filter:grayscale(1)}
-.label strong,.label small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.label{min-width:0;flex:1}
+.label strong{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .label strong{font-weight:550}
 .label small{font-size:11px;color:var(--quiet);margin-top:1px}
 .empty{height:100%;display:flex;align-items:center;flex-direction:column;justify-content:center;text-align:center;padding:18px;gap:7px;color:var(--quiet)}
@@ -59,7 +59,7 @@ kbd{font:11px/1.25 system-ui;border:1px solid color-mix(in srgb,currentColor 30%
 .empty button{border:1px solid var(--line);color:var(--fg)}
 #pages{justify-content:center;margin-top:3px;color:var(--quiet);font-size:12px}
 #pages button{font-size:16px;line-height:1}
-#status{color:var(--quiet);font-size:12px;padding:0 0 11px;text-align:center;overflow-wrap:anywhere;filter:grayscale(1)}
+#status{color:var(--quiet);font-size:12px;padding:0 0 11px;text-align:center;overflow-wrap:anywhere;}
 #status[data-kind=error]{color:var(--fg);font-weight:600}
 #save{width:100%;height:39px;background:var(--accent);color:var(--ink);font-weight:600;justify-content:center;border-radius:10px}
 #save:hover:not(:disabled){background:color-mix(in srgb,var(--accent) 90%,var(--ink));color:var(--ink)}
@@ -74,12 +74,17 @@ kbd{font:11px/1.25 system-ui;border:1px solid color-mix(in srgb,currentColor 30%
 }
 @media(max-width:340px){body{padding:10px}.search kbd{display:none}.filters button{padding-inline:7px}}
 @media(forced-colors:active){button,select,.search,.row[data-current]{border:1px solid ButtonText}button[aria-pressed=true],.row[data-current]{outline:2px solid Highlight;outline-offset:-2px}}
-#query{filter:grayscale(1)}
+
 
 /* Fixed preview space keeps the list under the pointer as captures change. */
-.filters button{padding-inline:9px}
+
 .history-head,#peek,.light-head,.light-foot,#light-copy {display:flex;align-items:center;gap:8px}
-.history-head {justify-content:space-between;font-size:12px;color:var(--quiet);padding-inline-start:6px;min-height:32px}
+.history-head {font-size:12px;gap:6px;margin-bottom:6px}
+.history-head select {flex:1;border:1px solid var(--line);font-size:12px;padding:4px 5px;text-overflow:ellipsis}
+#history-project {flex:1.55}
+.history-head select[data-filtered] {border-color:var(--quiet);background:var(--active);font-weight:550}
+.history-head button {flex:none;color:var(--quiet);padding-inline:6px}
+#reset-history {color:var(--fg);font-weight:550}
 .history-head button {font-size:12px;min-height:30px}
 #peek {height:72px;width:100%;margin:2px 0 8px;padding:7px;gap:10px;border:1px solid var(--line);border-radius:10px;background:var(--hover);text-align:left}
 #peek:hover {background:var(--active)}
@@ -90,22 +95,40 @@ kbd{font:11px/1.25 system-ui;border:1px solid color-mix(in srgb,currentColor 30%
 .peek-label {min-width:0;flex:1}
 .peek-label>* {display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .peek-label small,#light-meta,#light-status {color:var(--quiet);font-size:12px}
+#peek-date,#light-date {font-size:11px;line-height:16px}
+.label small,#peek-meta,#light-pills {display:flex;align-items:center;gap:4px;margin:2px 0 0}
+.pill {display:block;min-width:0;padding:1px 6px;border-radius:20px;overflow:hidden;text-overflow:ellipsis;
+  font-size:11px;line-height:15px;white-space:nowrap;font-weight:600;
+  color:color-mix(in srgb,var(--pill) 35%,var(--fg));
+  background:color-mix(in srgb,var(--pill) 17%,var(--bg))}
+.kind,.locked {flex:none}
+.locked svg {width:13px;height:13px}
+#light-pills {flex-wrap:wrap;max-height:62px;overflow:auto;margin:0 0 3px}
+#light-pills .pill {max-width:100%;overflow-wrap:anywhere;white-space:normal}
+.type {overflow:hidden}
+.type canvas {width:100%;height:100%;object-fit:contain;min-width:0;min-height:0}
+#light-index {font-size:11px;font-variant-numeric:tabular-nums;color:var(--quiet)}
+.status[data-kind=ok] {--wc-status:#22c786}
+.status[data-kind=info] {--wc-status:#e8ab35}
+.status[data-kind=error] {--wc-status:#f05b61}
+#status[data-kind],#light-status[data-kind] {color:color-mix(in srgb,var(--fg) 45%,var(--wc-status))}
 #list.history-list {height:184px}
 main:has(#pages:not([hidden])) #list.history-list {height:149px}
 #list.history-list .row {min-height:44px}
 #list.history-list .clip {padding-block:3px}
-#peek,#lightbox {filter:grayscale(1)}
+
 #lightbox {
   width:calc(100% - 24px);max-width:440px;max-height:calc(100dvh - 24px);
   padding:15px;overflow:auto;margin:auto;border:1px solid var(--line);
   border-radius:14px;color:var(--fg);background:var(--bg);box-shadow:0 12px 40px #0005
 }
-#lightbox[open] {display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+#lightbox[open] {display:flex;flex-direction:column;gap:10px}
+#lightbox>*:not(#light-media) {flex-shrink:0}
 #lightbox::backdrop {background:#0007}
 .light-head {justify-content:space-between}
 #light-name {font-size:15px;overflow-wrap:anywhere;max-height:66px;overflow:auto}
 #light-close {flex:none;background:var(--hover)}
-#light-meta,#light-status {overflow-wrap:anywhere;max-height:50px;overflow:auto}
+#light-status {overflow-wrap:anywhere;max-height:42px;overflow:auto}
 #light-status:empty {display:none}
 #light-media {
   display:flex;min-width:0;min-height:110px;height:min(54dvh,310px);
@@ -118,9 +141,24 @@ main:has(#pages:not([hidden])) #list.history-list {height:149px}
 #light-copy {background:var(--accent);color:var(--ink);font-weight:600;justify-content:center;min-width:92px}
 #status {max-height:45px;overflow:auto}
 @media (max-width:360px) {
-  .filters button {padding-inline:7px}
+  .filters button {padding-inline:6px}
+  .light-foot {gap:5px}
+  #lightbox {padding:12px}
+  #status {font-size:11px}
   .clip {gap:6px;padding-inline:5px}
   #count {font-size:11px}
+}
+@media (max-width:340px) {
+  .filters {gap:2px}
+  .filters button {padding-inline:5px}
+  .history-head {gap:4px}
+  .history-head button {padding-inline:3px}
+}
+@media (max-height:545px) {
+  body {gap:8px;padding-block:8px}
+  #list {height:clamp(110px,100dvh - 270px,268px)}
+  #list.history-list {height:clamp(80px,100dvh - 345px,184px)}
+  main:has(#pages:not([hidden])) #list.history-list {height:clamp(80px,100dvh - 380px,149px)}
 }
 @media (max-width:302px) {
   .filters {flex-wrap:wrap}

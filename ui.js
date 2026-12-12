@@ -5,6 +5,22 @@
     !e.repeat && !e.isComposing && !e.defaultPrevented && !e.getModifierState?.('AltGraph');
   const ESCAPE_MAP = {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'};
   const escape = value => String(value??'').replace(/[&<>"']/g,c=>ESCAPE_MAP[c]);
+  // Keep the same hue for a project across the library, palette and history.
+  // Never interpolate a user label into a style.
+  function pillColor(text){
+    const key=String(text??'').normalize('NFKC').trim().toLowerCase();
+    const brand=key.replace(/^#/,'').split(/[\s._/-]+/,1)[0];
+    if(['сбер','сбербанк','sber','sberbank'].includes(brand))return '#16b969';
+    if(['втб','vtb'].includes(brand))return '#3275ff';
+    if(['мтс','mts'].includes(brand))return '#f53545';
+    let hash=2166136261;
+    for(const c of key)hash=Math.imul(hash^c.codePointAt(0),16777619);
+    return 'hsl('+((hash>>>0)%360)+' 82% 55%)';
+  }
+  function projectTag(group){
+    const name=String(group||'').trim();
+    return name?`<span class="wc-project" style="--project:${pillColor(name)}" title="${escape(name)}">${escape(name)}</span> · `:'';
+  }
   const searchCache=new WeakMap();
   const dateFormatter=new Intl.DateTimeFormat(undefined,{dateStyle:'short',timeStyle:'short'});
   function formatDate(timestamp){const n=Number(timestamp),date=new Date(n);return n>0&&Number.isFinite(date.getTime())?dateFormatter.format(date):'—';}
@@ -147,7 +163,7 @@
       if(!previewEl)return;
       const item=matches[selected];
       if(!item){previewEl.innerHTML='<div class="wc-palette-preview-empty">No clip selected.</div>';return;}
-      const meta=[typeLabel(item.type),item.group||'',item.pinned?'Pinned':'',item.locked?'Locked':''].filter(Boolean).join(' · ');
+      const meta=[typeLabel(item.type),item.pinned?'Pinned':'',item.locked?'Locked':''].filter(Boolean).join(' · ');
       const stamp=formatDate(item.updatedAt||item.createdAt);
       const usage=`Used ${Number(item.usageCount)||0}×`;
       let bodyHtml='';
@@ -167,7 +183,7 @@
       if(onInspect)actions.push('<button type="button" class="wc-palette-act" data-preview-action="inspect">Inspect…</button>');
       if(onDownload)actions.push('<button type="button" class="wc-palette-act" data-preview-action="download" title="Download (Ctrl+Enter)" aria-keyshortcuts="Control+Enter">Download</button>');
       if(onDelete)actions.push(`<button type="button" class="wc-palette-act wc-palette-act-danger" data-preview-action="delete" ${item.locked?'disabled title="Unlock clip before deleting"':''}>Delete</button>`);
-      previewEl.innerHTML=`<div class="wc-palette-preview-head"><div class="wc-palette-preview-title"><span class="wc-glyph" aria-hidden="true">${escape(item.icon||'📦')}</span><strong>${escape(item.name)}</strong></div><div class="wc-palette-preview-meta">${escape(meta)} · ${escape(stamp)} · ${escape(usage)}</div></div><div class="wc-palette-preview-body">${bodyHtml}</div><div class="wc-palette-preview-actions">${actions.join('')}</div>`;
+      previewEl.innerHTML=`<div class="wc-palette-preview-head"><div class="wc-palette-preview-title"><span class="wc-glyph" aria-hidden="true">${escape(item.icon||'📦')}</span><strong>${escape(item.name)}</strong></div><div class="wc-palette-preview-meta">${projectTag(item.group)}${escape(meta)} · ${escape(stamp)} · ${escape(usage)}</div></div><div class="wc-palette-preview-body">${bodyHtml}</div><div class="wc-palette-preview-actions">${actions.join('')}</div>`;
       const image=previewEl.querySelector('img');
       if(image) image.src=item.content;
     }
@@ -209,7 +225,7 @@
       const emptyMarkup=hasFilters&&allClips.length
         ?'<div class="wc-palette-empty"><span>No matching clips.</span><button type="button" class="wc-palette-act wc-palette-empty-reset" data-palette-reset>Reset filters</button></div>'
         :'<p class="wc-palette-empty">No matching clips.</p>';
-      results.innerHTML=matches.map((c,i)=>{const meta=c.group?`${c.group} · ${typeLabel(c.type)}`:typeLabel(c.type);return `<button type="button" tabindex="-1" id="wc-command-option-${i}" role="option" aria-selected="${i===selected}" data-index="${i}"><span class="wc-glyph" aria-hidden="true">${escape(c.icon||'📦')}</span><span>${escape(c.name)}<small>${escape(meta)}</small></span></button>`;}).join('')||emptyMarkup;
+      results.innerHTML=matches.map((c,i)=>{const meta=typeLabel(c.type);return `<button type="button" tabindex="-1" id="wc-command-option-${i}" role="option" aria-selected="${i===selected}" data-index="${i}"><span class="wc-glyph" aria-hidden="true">${escape(c.icon||'📦')}</span><span>${escape(c.name)}<small>${projectTag(c.group)}${escape(meta)}</small></span></button>`;}).join('')||emptyMarkup;
       select();
     }
     function navigate(step) {
@@ -296,5 +312,5 @@
     dialog.addEventListener('cancel',e=>{e.preventDefault();close()});dialog.querySelector('.wc-palette-head button').onclick=close;
     dialog.addEventListener('click',e=>{if(e.target===dialog)close()});dialog.showModal();render();input.focus();return dialog;
   }
-  globalThis.WeavyUI={alt,VirtualList,virtualRange,lazyImages,positions,animatePositions,palette,trapModalFocus,escape,searchClips,formatDate};
+  globalThis.WeavyUI={pillColor,alt,VirtualList,virtualRange,lazyImages,positions,animatePositions,palette,trapModalFocus,escape,searchClips,formatDate};
 })();
