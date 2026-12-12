@@ -34,25 +34,6 @@ const state = {
   suppressClipClickUntil: 0
 };
 
-// Rotating icon sets per clip type
-const JSON_ICONS  = ['📦','🔷','⚡','🎯','💠','🔵','🟣','🟡','🔶','🌀','✨','🎬'];
-const TEXT_ICONS  = ['📝','💬','📄','🗒️','📋','✍️','💡','🔤'];
-const IMAGE_ICONS = ['🖼','📷','🖼️','🎨','📸','🏞️'];
-
-function getRotatingIcon(type, counters) {
-  if (type === 'json') {
-    const idx = (counters.jsonIdx || 0) % JSON_ICONS.length;
-    return { icon: JSON_ICONS[idx], nextIdx: { ...counters, jsonIdx: (counters.jsonIdx || 0) + 1 } };
-  }
-  if (type === 'image') {
-    const idx = (counters.imageIdx || 0) % IMAGE_ICONS.length;
-    return { icon: IMAGE_ICONS[idx], nextIdx: { ...counters, imageIdx: (counters.imageIdx || 0) + 1 } };
-  }
-  // text type (including fallback)
-  const idx = (counters.textIdx || 0) % TEXT_ICONS.length;
-  return { icon: TEXT_ICONS[idx], nextIdx: { ...counters, textIdx: (counters.textIdx || 0) + 1 } };
-}
-
 async function init() {
   try {
     await chrome.runtime.sendMessage({action:'initializeDefaults'});
@@ -68,9 +49,12 @@ async function init() {
     if(pageHidden)return;
     const result = rawResult || {};
     currentProject=getProjectKey();
-    state.clips = result.clips || [];
-    clipStore.reset(state.clips,result.clipsRevision);
-    state.settings = normalizeSettings(result.settings || {});
+    if ((result.clipsRevision||0)>=clipStore.revision) {
+      state.clips = result.clips || [];
+      clipStore.reset(state.clips,result.clipsRevision);
+    }
+    if ((result.settings?._revision||0)>=(state.settings._revision||0))
+      state.settings = normalizeSettings(result.settings || {});
     storedPosition = Object.fromEntries(POSITION_KEYS.map(k => [k,state.settings[k]]));
     if (state.settings.perProjectPosition) applyProjectPosition(result.dockPositions);
     if (normalizeClipOrder()) saveClips(true);
@@ -90,6 +74,7 @@ function watchOverlay(){
     if (pageHidden) return;
     for (const record of records) for(const node of record.removedNodes){
       if (node.isConnected) continue;
+      if (node===batchDialog) closeBatch();
       if (node===state.libraryModal) closeLibraryModal();
       if (node.id==='wc-icon-picker') closeLibraryIconPicker(false,node);
       if (activeTooltipTrigger && node.contains?.(activeTooltipTrigger)) hideTooltip();
@@ -152,6 +137,7 @@ function onWindowBlur(){if(state.isDragging)onDragEnd();}
 window.addEventListener('blur',onWindowBlur);
 window.addEventListener('pagehide', event => {
   pageHidden=true;
+  ++canvasEpoch;closeBatch();
   state.draggedClipId=null;clearClipDropHints();
   overlayObserver?.disconnect();overlayObserver=null;
   lastCanvas=null;
@@ -229,11 +215,6 @@ function normalizeClipOrder() {
   });
   state.clips = ordered;
   return changed;
-}
-
-function getNextClipOrder() {
-  if (!state.clips.length) return 0;
-  return Math.max(...state.clips.map(clip => Number.isFinite(clip.sortOrder) ? clip.sortOrder : -1)) + 1;
 }
 
 let activeDropHint = null;
@@ -356,7 +337,7 @@ function attachClipReorderListeners(items) {
 }
 
 const readClipboard = () => WeavyTransfer.read();
-const extensionUI = '#wc-dock,#wc-library-panel,#wc-command-palette,#wc-icon-picker,#wc-toast,.wc-context-menu,.wc-history-overlay';
+const extensionUI = '#wc-dock,#wc-batch,#wc-library-panel,#wc-command-palette,#wc-icon-picker,#wc-toast,.wc-context-menu,.wc-history-overlay';
 const canvasSelector = '.react-flow__pane,[data-weavy-canvas],[data-testid="canvas"],canvas,.react-flow,[role="application"],[class*="canvas" i]';
 let lastCanvas = null;
 const usable = el => el?.isConnected && !el.closest?.(extensionUI+', [hidden], [inert], [aria-hidden=true]') &&
@@ -492,11 +473,11 @@ async function captureClipboardData(clipboardOnly=false) {
       : [configured];
     // Do not write a marker over rich clipboard data. Compare the actual
     // payload and fail closed if we cannot establish a baseline.
-    const origin=getProjectKey();
+    const origin=getProjectKey(), epoch=canvasEpoch;
     const original=settings.verifySelectionCopy ? await readClipboard() : null;
     let lastError;
     for (const method of methods) {
-      if (pageHidden || origin!==getProjectKey()) throw Error('Canvas changed during capture');
+      if (pageHidden || epoch!==canvasEpoch || origin!==getProjectKey()) throw Error('Canvas changed during capture');
       if (document.activeElement?.closest?.(extensionUI) || document.activeElement===document.body) focusCanvas();
       let copyEventSeen=false, nativeTypes=[];
       const onCopy=event=>{
@@ -508,9 +489,9 @@ async function captureClipboardData(clipboardOnly=false) {
         const signal=await tryCaptureMethod(method);
         for (const delay of [70,150,240]) {
           await new Promise(resolve=>setTimeout(resolve,delay));
-          if (pageHidden || origin!==getProjectKey()) throw Error('Canvas changed during capture');
+          if (pageHidden || epoch!==canvasEpoch || origin!==getProjectKey()) throw Error('Canvas changed during capture');
           const after=await readClipboard();
-          if (pageHidden || origin!==getProjectKey()) throw Error('Canvas changed during capture');
+          if (pageHidden || epoch!==canvasEpoch || origin!==getProjectKey()) throw Error('Canvas changed during capture');
           if (!after?.content) { lastError=Error('Clipboard is empty after copy');continue; }
           const changed=!original || after.type!==original.type || after.content!==original.content;
           if (!settings.verifySelectionCopy || changed) {
@@ -553,9 +534,9 @@ function pushVersionSnapshot(clip) {
 
 async function updateClipContent(clip) {
   if (clip.locked) throw new Error('Clip is locked');
-  const previous = clip.content;
+  const previous = clip.content, epoch=canvasEpoch, project=getProjectKey();
   const clipboardData = await captureClipboardData();
-  if (!state.clips.includes(clip) || clip.locked || clip.content!==previous) throw Error('Clip changed. Retry the update.');
+  if (pageHidden || epoch!==canvasEpoch || project!==getProjectKey() || !state.clips.includes(clip) || clip.locked || clip.content!==previous) throw Error('Clip changed. Retry the update.');
   if (!clipboardData || !clipboardData.content) throw new Error('Clipboard is empty');
   if (clip.type===clipboardData.type && clip.content===clipboardData.content) return false;
   pushVersionSnapshot(clip);
@@ -578,50 +559,150 @@ function restoreClipVersion(clip, version) {
   return true;
 }
 
-let savingClipboard=false;
-async function saveCurrentClipboard(clipboardOnly=false) {
-  if (savingClipboard || pageHidden) return;
-  savingClipboard=true;
-  const project=getProjectKey();
-  try {
-    const clipboardData = await captureClipboardData(clipboardOnly);
-    if (!clipboardData || !clipboardData.content) { showToast('⚠️ Clipboard is empty'); return; }
+let savingClipboard=false, batchDialog=null, canvasEpoch=0;
+function closeBatch(restore=false) {
+  const panel=batchDialog;
+  if (!panel) return;
+  batchDialog=null;
+  const trigger=panel._trigger;
+  panel._trigger=null;
+  if (panel.open) panel.close();
+  panel.remove();
+  if (restore && !pageHidden) (trigger?.isConnected ? trigger : document.getElementById('wc-batch-btn'))?.focus?.({preventScroll:true});
+}
 
-    const type = clipboardData.type;
-    const content = clipboardData.content;
-    const duplicate = state.clips.find(c => c.type===type && c.content===content);
-    if (duplicate && state.settings.duplicateBehavior !== 'allow') {
-      if (state.settings.duplicateBehavior === 'focus_existing') {
-        state.librarySearch = ''; state.libraryGroupFilter='all'; state.libraryFilter='all';
-        openLibraryModal(duplicate.id);
-        showToast(`Already saved: ${duplicate.name}`);
-      } else {
-        showToast(`⚠️ Already saved: ${duplicate.name}`);
+function showBatch(data,epoch,project) {
+  const {whole,parts,hint}=WeavyClips.batchPlan(data);
+  const panel=document.createElement('dialog');
+  panel._trigger=document.activeElement;
+  batchDialog=panel;
+  panel.id='wc-batch';
+  panel.setAttribute('aria-labelledby','wc-batch-title');
+  panel.innerHTML=`
+    <div class="wc-batch-head">
+      <strong id="wc-batch-title">Batch capture</strong>
+      <span>${parts.length?parts.length+' nodes':'1 selection'}</span>
+    </div>
+    <p id="wc-batch-hint">${escapeHtml(hint)}</p>
+    <div class="wc-batch-tools" ${parts.length?'':'hidden'}>
+      <button type="button" data-pick="all">Select all</button>
+      <button type="button" data-pick="none">None</button>
+      <span>Shift-click for a range</span>
+    </div>
+    <div class="wc-batch-list" role="group" aria-label="Nodes" ${parts.length?'':'hidden'}>
+      ${parts.map((p,i)=>`<label><input type="checkbox" checked data-part="${i}"><span>${escapeHtml(p.name)}</span></label>`).join('')}
+    </div>
+    <div class="wc-batch-options">
+      <label>Group<input type="text" id="wc-batch-group" maxlength="100" placeholder="Optional" autocomplete="off"></label>
+      <label><input type="checkbox" id="wc-batch-pin" ${parts.length?'':'checked'}> Pin to dock</label>
+    </div>
+    <p role="status" id="wc-batch-status"></p>
+    <div class="wc-batch-actions">
+      <button type="button" id="wc-batch-cancel">Cancel</button>
+      <button type="button" id="wc-batch-whole" title="Save the full original selection, including all connections">Save together</button>
+      <button type="button" id="wc-batch-save" ${parts.length?'':'hidden'}></button>
+    </div>`;
+  const get=selector=>panel.querySelector(selector);
+  const boxes=[...panel.querySelectorAll('[data-part]')];
+  const save=get('#wc-batch-save'),together=get('#wc-batch-whole'),status=get('#wc-batch-status');
+  const pin=get('#wc-batch-pin'), group=get('#wc-batch-group');
+  let anchor=null,pending=false;
+  function refresh() {
+    const count=boxes.filter(b=>b.checked).length;
+    save.textContent='Save '+count+' of '+parts.length;
+    save.disabled=pending||!count;
+    together.textContent=parts.length?'Save all as one':'Save selection';
+    (parts.length?save:together).classList.add('wc-batch-primary');
+  }
+  boxes.forEach((box,i)=>{
+    box.checked=true;
+    box.addEventListener('click',event=>{
+      if (event.shiftKey && anchor!=null) {
+        for(let j=Math.min(i,anchor);j<=Math.max(i,anchor);j++) boxes[j].checked=box.checked;
       }
+      anchor=i;refresh();
+    });
+    box.addEventListener('change',refresh);
+  });
+  for (const button of panel.querySelectorAll('[data-pick]')) button.onclick=()=>{
+    boxes.forEach(box=>box.checked=button.dataset.pick==='all');
+    anchor=null;refresh();
+  };
+  const valid=()=>!pageHidden && batchDialog===panel && panel.isConnected &&
+    epoch===canvasEpoch && project===getProjectKey();
+  function cancel(){ if(!pending) closeBatch(true); }
+  async function commit(intact) {
+    if (pending || !valid()) return;
+    const picked=intact?[whole]:parts.filter((_,i)=>boxes[i].checked);
+    if (!picked.length) return;
+    const items=picked.map(item=>({...item,group:group.value.trim(),pinned:!!pin.checked}));
+    pending=true;
+    panel.setAttribute('aria-busy','true');
+    const controls=panel.querySelectorAll('button,input');
+    controls.forEach(el=>el.disabled=true);
+    status.textContent='Saving…';
+    try {
+      if (!await clipStore.flush()) throw Error('Resolve the pending clip edit and retry.');
+      if (!valid()) return;
+      const {saved,skipped}=await WeavyClips.capture(items);
+      if (!valid()) return;
+      closeBatch(true);
+      showToast(saved.length+' saved'+(skipped.length?' · '+skipped.length+' already in Library':''));
+    } catch(error) {
+      if (!valid()) return;
+      pending=false;
+      panel.removeAttribute('aria-busy');
+      controls.forEach(el=>el.disabled=false);
+      refresh();
+      status.textContent=error.message||'Save failed. Retry.';
+      (intact?together:save).focus();
+    }
+  }
+  get('#wc-batch-cancel').onclick=cancel;
+  save.onclick=()=>commit(false);
+  together.onclick=()=>commit(true);
+  panel.addEventListener('cancel',e=>{e.preventDefault();cancel();});
+  panel.addEventListener('keydown',e=>{
+    e.stopPropagation();
+    if(e.isComposing || e.repeat || e.defaultPrevented || e.altKey || e.metaKey || e.shiftKey) return;
+    if(e.code==='Escape'){e.preventDefault();cancel();}
+    if(e.code==='Enter'&&e.ctrlKey){e.preventDefault();commit(!parts.length);}
+  });
+  document.body.appendChild(panel);
+  refresh();
+  panel.showModal();
+  (boxes[0]||group).focus({preventScroll:true});
+}
+
+async function saveCurrentClipboard(clipboardOnly=false,batch=false) {
+  if (savingClipboard || pageHidden || batchDialog) return;
+  savingClipboard=true;
+  const project=getProjectKey(), epoch=canvasEpoch;
+  const valid=()=>!pageHidden && epoch===canvasEpoch && project===getProjectKey();
+  try {
+    const data=await captureClipboardData(clipboardOnly);
+    if (!valid()) return;
+    if (!data?.content) { showToast('Clipboard is empty'); return; }
+    if (batch) {showBatch(data,epoch,project);return;}
+    if (!await clipStore.flush() || !valid()) return;
+    const clip={...data,id:crypto.randomUUID(),name:generateClipName()};
+    const {skipped}=await WeavyClips.capture([clip]);
+    if (!valid()) return;
+    if (skipped.length) {
+      const duplicate=state.clips.find(c=>c.id===skipped[0]);
+      if (duplicate && state.settings.duplicateBehavior==='focus_existing') {
+        state.librarySearch='';state.libraryGroupFilter='all';state.libraryFilter='all';
+        openLibraryModal(duplicate.id);
+      }
+      showToast('Already saved · '+(duplicate?.name||'Library'));
       return;
     }
-
-    const countersRes = await new Promise(resolve => chrome.storage.local.get(['iconCounters'], r => resolve(chrome.runtime?.lastError ? {} : (r || {}))));
-    if (pageHidden || project!==getProjectKey()) return;
-    const counters = countersRes.iconCounters || { jsonIdx: 0, textIdx: 0, imageIdx: 0 };
-    const { icon, nextIdx } = getRotatingIcon(type, counters);
-    chrome.storage.local.set({ iconCounters: nextIdx }).catch(()=>{});
-
-    const now = Date.now();
-    const clip = {
-      id: crypto.randomUUID(), name: generateClipName(), type, content, icon,
-      pinned: true, locked: false, group: '',
-      createdAt: now, updatedAt: now, usageCount: 0, versions: [], sortOrder: getNextClipOrder()
-    };
-
-    state.clips.push(clip);
-    renderDock();
-    if (!await saveClips(true)) return;
-    showToast(!clipboardOnly && state.settings.captureSelectionBeforeSave ? '💾 Selection saved: ' + clip.name : '💾 Saved: ' + clip.name);
+    showToast((!clipboardOnly && state.settings.captureSelectionBeforeSave?'Selection saved · ':'Saved · ')+clip.name);
   } catch (err) {
-    if (!pageHidden) showToast(err.message || 'Failed to save clipboard');
+    if (valid()) showToast(err.message||'Failed to save clipboard');
   } finally { savingClipboard=false; }
 }
+
 
 function numberSetting(value, fallback = 0) {
   const parsed = Number(value);
@@ -681,7 +762,7 @@ function renderDock() {
     lastGroup=group;
     return `${divider}<button type="button" class="wc-clip-btn ${clip.locked?'wc-locked':''}" draggable="true" data-clip-id="${escapeHtml(clip.id)}" aria-label="${escapeHtml(clip.name)}${clip.locked?' (locked)':''}" title="${escapeHtml(clip.name)}${group?` · ${escapeHtml(group)}`:''}"><span class="wc-glyph" aria-hidden="true">${escapeHtml(clip.icon||'📦')}</span></button>`;
   }).join('');
-  dock.innerHTML=`<div id="wc-drag-handle" aria-hidden="true">⠿</div><button type="button" id="wc-save-btn" data-wc-role="save" title="Save · Alt+S / Shift-click for clipboard only" aria-label="Save clipboard" aria-keyshortcuts="Alt+S">${WeavyAppearance.icons.save}</button><button type="button" id="wc-settings-btn" title="Settings" aria-label="Settings">${WeavyAppearance.icons.settings}</button><button type="button" id="wc-library-btn" title="Library" aria-label="Library">${WeavyAppearance.icons.library}</button><div id="wc-clips-row" role="group" aria-label="Pinned clips">${clipHtml}</div>`;
+  dock.innerHTML=`<div id="wc-drag-handle" aria-hidden="true">⠿</div><button type="button" id="wc-save-btn" data-wc-role="save" title="Save · Alt+S / Shift-click for clipboard only" aria-label="Save clipboard" aria-keyshortcuts="Alt+S">${WeavyAppearance.icons.save}</button><button type="button" id="wc-batch-btn" title="Batch capture · Alt+B / Shift-click for clipboard" aria-label="Batch capture" aria-keyshortcuts="Alt+B">${WeavyAppearance.icons.copy}</button><button type="button" id="wc-settings-btn" title="Settings" aria-label="Settings">${WeavyAppearance.icons.settings}</button><button type="button" id="wc-library-btn" title="Library" aria-label="Library">${WeavyAppearance.icons.library}</button><div id="wc-clips-row" role="group" aria-label="Pinned clips">${clipHtml}</div>`;
   applyStyles(dock);WeavyAppearance.centerGlyphs(dock);positionDock(dock);attachDockListeners(dock);
   dock.querySelector('#wc-clips-row').scrollLeft=scrollLeft;
   if(focused) {
@@ -729,6 +810,7 @@ function onRoute(force=false) {
   const key=getProjectKey();
   if (pageHidden || (force!==true && currentProject===key)) return;
   currentProject=key;
+  ++canvasEpoch;closeBatch();
   lastCanvas=null;
   releaseFocus?.();
   hideTooltip();
@@ -803,6 +885,10 @@ function attachDockListeners(dock = document.getElementById('wc-dock')) {
       saveCurrentClipboard(!!event.shiftKey);
     });
   }
+
+  const batchBtn=document.getElementById('wc-batch-btn');
+  batchBtn.addEventListener('mousedown',e=>e.preventDefault());
+  batchBtn.addEventListener('click',e=>saveCurrentClipboard(!!e.shiftKey,true));
 
   if (libraryBtn) {
     libraryBtn.addEventListener('mousedown', (e) => e.preventDefault());
@@ -983,8 +1069,8 @@ async function writeClipToClipboard(clip) {
   await withClipboard(()=>WeavyTransfer.write(clip));
   void WeavyClips.used(clip);
 }
-function downloadClip(clip) {
-  try { showToast('Downloading '+WeavyTransfer.download(clip)); }
+async function downloadClip(clip) {
+  try { showToast('Downloading '+await WeavyTransfer.downloadConfigured(clip,state.settings)); }
   catch (error) { showToast(error.message || 'Download failed'); }
 }
 
@@ -1333,14 +1419,14 @@ async function pasteClip(clip, method=state.settings.pasteMethod) {
         await WeavyTransfer.write(payload);
         showToast('Copied · '+payload.name);
       } else if (method==='debugger_ctrlv') {
-        const origin=getProjectKey();
+        const origin=getProjectKey(), epoch=canvasEpoch;
         const restore=state.settings.restoreClipboardAfterDebuggerPaste;
         const previous=restore ? await WeavyTransfer.snapshot().catch(()=>null) : null;
-        if (pageHidden || origin!==getProjectKey()) throw Error('Canvas changed. Try again.');
+        if (pageHidden || epoch!==canvasEpoch || origin!==getProjectKey()) throw Error('Canvas changed. Try again.');
         const ours=await WeavyTransfer.write(payload);
         let restored=false;
         try {
-          if (pageHidden || origin!==getProjectKey()) throw Error('Canvas changed. Try again.');
+          if (pageHidden || epoch!==canvasEpoch || origin!==getProjectKey()) throw Error('Canvas changed. Try again.');
           focusCanvas();
           await requestDebuggerPaste();
           if(previous) await new Promise(resolve=>setTimeout(resolve,160));
@@ -1551,7 +1637,7 @@ window.addEventListener('resize', scheduleClampDock, { passive: true });
 
 
 function onGlobalKeydown(event) {
-  if (pageHidden || event.defaultPrevented || event.isComposing || event.repeat || state.historyModal) return;
+  if (pageHidden || event.defaultPrevented || event.isComposing || event.repeat || state.historyModal || batchDialog) return;
   if (event.key === 'Escape' && activeTooltipTrigger && !state.contextMenu && !state.historyModal && !document.getElementById('wc-command-palette')) {
     hideTooltip();
   }
@@ -1573,6 +1659,7 @@ function onGlobalKeydown(event) {
   if (!WeavyUI.alt(event) || state.libraryModal || state.contextMenu || document.getElementById('wc-icon-picker')) return;
   const target = event.composedPath?.()[0] || event.target;
   if (target?.isContentEditable || target?.closest?.('input,textarea,select,[role="textbox"],[contenteditable]:not([contenteditable=false])')) return;
+  if(event.code==='KeyB'){event.preventDefault();event.stopPropagation();saveCurrentClipboard(false,true);return;}
   if(event.code==='KeyS'){event.preventDefault();event.stopPropagation();saveCurrentClipboard();return;}
   if(!state.settings.quickPasteEnabled)return;
   const n = Number(/^Digit([1-9])$/.exec(event.code || '')?.[1]);

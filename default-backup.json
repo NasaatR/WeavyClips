@@ -4,6 +4,7 @@
   "settings": {
     "themeMode": "custom",
     "toolbarPopup": true,
+    "filenameTemplate": "{name}",
     "accentColor": "#ffffff",
     "bgColor": "#1e1e1e",
     "borderRadius": 11,

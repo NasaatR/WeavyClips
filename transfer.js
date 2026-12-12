@@ -69,11 +69,12 @@
   async function png(blob) {
     if (blob.type==='image/png') return blob;
     const image = await createImageBitmap(blob);
+    let canvas;
     try {
-      const canvas = new OffscreenCanvas(image.width,image.height);
+      canvas = new OffscreenCanvas(image.width,image.height);
       canvas.getContext('2d').drawImage(image,0,0);
       return await canvas.convertToBlob({type:'image/png'});
-    } finally { image.close(); }
+    } finally { image.close(); if (canvas) canvas.width=canvas.height=0; }
   }
   async function write(clip) {
     if (clip.type!=='image') {
@@ -149,6 +150,8 @@
     if(!current)return false;
     if (type==='text/plain') {
       if (await current.text() !== ours.content) return false;
+      const latest=await onlyFlavor(type);
+      if (!latest || await latest.text() !== ours.content) return false;
     } else {
       // Chrome may re-encode PNGs. Fall back to an exact decoded comparison,
       // then check again in case another copy occurred during image decoding.
@@ -171,20 +174,88 @@
     }
     return dt;
   }
-  function fileName(name,ext) {
-    let stem=String(name||'').normalize('NFC')
-      .replace(/[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069<>:"/\\|?*]+/g,'_')
-      .trim().replace(/^[. ]+|[. ]+$/g,'').replace(/\.(?:png|jpe?g|webp|gif|bmp|avif|txt|json)$/i,'');
-    stem=Array.from(stem).slice(0,60).join('').replace(/[. ]+$/g,'') || 'clip';
-    if (/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(stem)) stem='_'+stem;
+  function cleanStem(name) {
+    return String(name||'').normalize('NFC')
+      .replace(/[\x00-\x1f\x7f-\x9f\u061c\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff\ud800-\udfff<>:"/\\|?*]+/gu,'_')
+      .replace(/^[.\s]+|[.\s]+$/gu,'')
+      .replace(/(?:\.(?:png|jpe?g|webp|gif|bmp|avif|txt|json))+$/i,'')
+      .replace(/[.\s]+$/gu,'');
+  }
+  function fileName(name,ext,sequence='') {
+    if (!/^(?:png|jpg|jpeg|webp|gif|bmp|avif|txt|json)$/.test(ext)) throw Error('Unsupported file format');
+    const chars=Array.from(cleanStem(name));
+    // 60 Unicode scalars leave space for the suffix even on 255-byte filesystems.
+    // Preserve the tail of long custom exports, including their sequence number.
+    let stem=chars.slice(0,60).join('');
+    if (chars.length>60 && sequence) {
+      stem=chars.slice(0,34).join('')+'_'+chars.slice(-25).join('');
+      if (!stem.endsWith(sequence) && !stem.startsWith(sequence)) stem=Array.from(stem).slice(0,59-sequence.length).join('')+'_'+sequence;
+    }
+    stem=stem.replace(/[.\s]+$/gu,'') || 'clip';
+    if (/^(?:con|prn|aux|nul|conin\$|conout\$|com[0-9¹²³]|lpt[0-9¹²³])\s*(?:\.|$)/i.test(stem)) stem='_'+stem;
     return stem+'.'+ext;
   }
-  function download(clip) {
+  function nextNumber(last) {
+    if (last == null) return 1;
+    if (!Number.isSafeInteger(last) || last<0 || last===Number.MAX_SAFE_INTEGER)
+      throw Error('Invalid download counter. Choose a template without {n}.');
+    return last+1;
+  }
+  function formatName(clip,ext,template='{name}',number=1,date=new Date()) {
+    const checked=WeavyDefaults.templateEntry(template);
+    if (!checked.valid) throw Error(checked.reason);
+    const pad=n=>String(n).padStart(2,'0');
+    const name=cleanStem(clip.name)||'clip', group=cleanStem(clip.group);
+    const values={
+      name,shot:name,project:group||'Weavy',group:group||'Ungrouped',type:clip.type,
+      date:[date.getFullYear(),pad(date.getMonth()+1),pad(date.getDate())].join('-'),
+      time:[date.getHours(),date.getMinutes(),date.getSeconds()].map(pad).join('-'),
+      n:String(number).padStart(3,'0')
+    };
+    const expand=()=>checked.value.replace(/\{([a-z]+)\}/g,(_,key)=>values[key]);
+    let result=expand();
+    // Share space between long group and shot names before cropping the
+    // full stem. A long group must not hide a short shot or the date.
+    if (Array.from(result).length>60 && checked.value.includes('{n}')) {
+      const variable=/\{(project|group|shot|name)\}/g;
+      const keys=Array.from(checked.value.matchAll(variable),m=>m[1]);
+      let room=60-Array.from(result).length+keys.reduce((sum,key)=>sum+Array.from(values[key]).length,0);
+      const fields=[...new Set(keys)].sort((a,b)=>Array.from(values[a]).length-Array.from(values[b]).length);
+      let slots=keys.length;
+      for (const key of fields) {
+        const count=keys.filter(k=>k===key).length;
+        const chars=Array.from(values[key]).slice(0,Math.max(1,Math.floor(room/slots)));
+        values[key]=chars.join('');
+        room-=chars.length*count;
+        slots-=count;
+      }
+      result=expand();
+    }
+    return fileName(result,ext,checked.value.includes('{n}')?values.n:'');
+  }
+  function download(clip,template='{name}',number=1) {
     const image = clip.type==='image', json = clip.type==='json';
     const blob=image ? decode(clip.content) : new Blob([clipText(clip)],{type:json?'application/json':'text/plain;charset=utf-8'});
-    const name=fileName(clip.name,image ? extension(blob.type) : json?'json':'txt');
+    const name=formatName(clip,image ? extension(blob.type) : json?'json':'txt',template,number);
     WeavyBackup.downloadBlob(blob,name);
     return name;
   }
-  globalThis.WeavyTransfer=Object.freeze({read,write,snapshot,restore,transfer,decode,download,fileName});
+  async function downloadConfigured(clip,settings) {
+    // Bind to the click, even if another window edits the clip while the
+    // service worker reserves the next number. Never send media to the allocator.
+    const source={type:clip.type,name:clip.name,content:clip.content,group:clip.group};
+    const template=settings.filenameTemplate ?? WeavyDefaults.settings.filenameTemplate;
+    const valid=WeavyDefaults.templateEntry(template);
+    if (!valid.valid) throw Error(valid.reason);
+    let number=1;
+    if (template.includes('{n}')) {
+      const ack=await chrome.runtime.sendMessage({action:'reserveDownloadNumber'});
+      if (!ack?.success || !Number.isSafeInteger(ack.number) || ack.number<1)
+        throw Error(ack?.error||'Could not reserve a download number');
+      number=ack.number;
+    }
+    return download(source,template,number);
+  }
+  globalThis.WeavyTransfer=Object.freeze({read,write,snapshot,restore,transfer,decode,download,fileName,
+    downloadConfigured,formatName,nextNumber});
 })();

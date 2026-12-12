@@ -34,7 +34,19 @@
       <button data-filter="all" aria-pressed="true" title="All clips (Alt+1)">All</button>
       <button data-filter="pinned" aria-pressed="false" title="Pinned clips (Alt+2)">Pinned</button>
       <button data-filter="recent" aria-pressed="false" title="Recently used clips (Alt+R)">Recent</button>
+      <button data-filter="history" aria-pressed="false" aria-keyshortcuts="Alt+H" title="Capture history (Alt+H)">History</button>
       <span id="count"></span>
+    </div>
+    <div id="history-tools" hidden>
+      <div class="history-head">
+        <span>Last 40 captures</span>
+        <button id="clear-history" title="Clear all history without deleting clips">Clear history</button>
+      </div>
+      <button id="peek" aria-label="Open capture preview" hidden>
+        <span id="peek-media"></span>
+        <span class="peek-label"><strong id="peek-name"></strong><small id="peek-meta"></small></span>
+        <span data-icon="search"></span>
+      </button>
     </div>
     <div id="list" role="group" aria-label="Clips"></div>
     <div id="pages" hidden>
@@ -49,5 +61,17 @@
       <span data-icon="save"></span>Save clipboard<kbd>Alt S</kbd>
     </button>
   </footer>
+  <dialog id="lightbox" aria-labelledby="light-name">
+    <div class="light-head"><strong id="light-name"></strong><button id="light-close" aria-label="Close preview">Close</button></div>
+    <div id="light-meta"></div>
+    <div id="light-media" tabindex="0" role="region" aria-label="Clip preview"></div>
+    <div id="light-status" role="status"></div>
+    <div class="light-foot">
+      <button id="light-prev" aria-label="Previous clip" title="Previous clip">←</button>
+      <button id="light-next" aria-label="Next clip" title="Next clip">→</button>
+      <button id="light-download" class="square" aria-label="Download" title="Download" data-icon="download"></button>
+      <button id="light-copy"><span data-icon="copy"></span>Copy</button>
+    </div>
+  </dialog>
 </body>
 </html>

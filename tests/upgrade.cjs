@@ -20,7 +20,7 @@ function fixture(parts={}){
 function gray(hex){assert.match(hex,/^#[a-f0-9]{6}$/i);assert.equal(new Set(hex.slice(1).match(/../g)).size,1,hex);}
 test('manifest, options, popup and module order agree with the release',()=>{
   const m=JSON.parse(read('manifest.json'));
-  assert.equal(m.version,'2.9.0');
+  assert.equal(m.version,'2.10.0');
   assert.equal(m.manifest_version,3);
   assert.deepEqual(m.host_permissions,['*://app.weavy.ai/*']);
   assert.deepEqual(m.content_scripts[0].matches,m.host_permissions);

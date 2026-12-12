@@ -73,6 +73,165 @@
     if(data.settings!=null&&(typeof data.settings!=='object'||Array.isArray(data.settings)))throw Error('Invalid settings');
     return {...data,clips};
   }
+  // Rotating icon sets per clip type
+  const JSON_ICONS  = ['📦','🔷','⚡','🎯','💠','🔵','🟣','🟡','🔶','🌀','✨','🎬'];
+  const TEXT_ICONS  = ['📝','💬','📄','🗒️','📋','✍️','💡','🔤'];
+  const IMAGE_ICONS = ['🖼','📷','🖼️','🎨','📸','🏞️'];
+
+  function getRotatingIcon(type, counters) {
+    if (type === 'json') {
+      const idx = (counters.jsonIdx || 0) % JSON_ICONS.length;
+      return { icon: JSON_ICONS[idx], nextIdx: { ...counters, jsonIdx: (counters.jsonIdx || 0) + 1 } };
+    }
+    if (type === 'image') {
+      const idx = (counters.imageIdx || 0) % IMAGE_ICONS.length;
+      return { icon: IMAGE_ICONS[idx], nextIdx: { ...counters, imageIdx: (counters.imageIdx || 0) + 1 } };
+    }
+    // text type (including fallback)
+    const idx = (counters.textIdx || 0) % TEXT_ICONS.length;
+    return { icon: TEXT_ICONS[idx], nextIdx: { ...counters, textIdx: (counters.textIdx || 0) + 1 } };
+  }
+
+  // No payloads or names in history. A cleared array is different from a
+  // profile upgraded from 2.9, which has no history key yet.
+  const historyLimit=40;
+  function historyFor(clips,raw) {
+    if (!raw) {
+      const items=clips.filter(c=>c.createdAt>0).reverse().sort((a,b)=>b.createdAt-a.createdAt)
+        .slice(0,historyLimit).map(c=>({id:c.id,rev:0}));
+      return {revision:0,items};
+    }
+    const revision=Number.isSafeInteger(raw.revision)&&raw.revision>=0 ? raw.revision : 0;
+    const items=[], seen=new Set();
+    for (const row of Array.isArray(raw.items)?raw.items:[]) {
+      if (!safeId(row?.id) || seen.has(row.id) || !Number.isSafeInteger(row.rev) || row.rev<0 || row.rev>revision) continue;
+      seen.add(row.id);
+      items.push({id:row.id,rev:row.rev});
+      if (items.length===historyLimit) break;
+    }
+    return {revision,items};
+  }
+  function recordHistory(stored,clips,added) {
+    const prev=historyFor(stored.clips||[],stored.captureHistory);
+    const live=new Set(clips.map(c=>c.id)), incoming=new Set(added);
+    const revision=prev.revision+1;
+    const fresh=[...incoming].filter(id=>live.has(id)).map(id=>({id,rev:revision}));
+    const keep=prev.items.filter(row=>live.has(row.id)&&!incoming.has(row.id));
+    return {revision,items:[...fresh,...keep].slice(0,historyLimit)};
+  }
+  function clearHistory(stored,{id,through}) {
+    const prev=historyFor(stored.clips||[],stored.captureHistory);
+    if ((id!=null&&!safeId(id)) || !Number.isSafeInteger(through) || through<0 || through>prev.revision)
+      throw Error('History changed. Reopen History.');
+    // Clear only what this client could see. A capture from a racing tab wins.
+    return {revision:prev.revision+1,items:prev.items.filter(row=>row.rev>through||(id!=null&&row.id!==id))};
+  }
+  function planCapture(stored,items,now=Date.now()) {
+    if (!Array.isArray(items) || !items.length || items.length>100) throw Error('Select 1–100 clips');
+    const before=stored.clips||[], ids=new Map(before.map(c=>[c.id,c]));
+    const allow=stored.settings?.duplicateBehavior==='allow';
+    const seen=new Set(), added=[], skipped=[];
+    // Index just the requested representations. Do not retain or hash the
+    // image library on each multi-node capture.
+    const wanted=new Map();
+    if (!allow && items.length>1) {
+      for (const item of items) {
+        if (typeof item?.content!=='string') continue;
+        if (!wanted.has(item.type)) wanted.set(item.type,new Map());
+        wanted.get(item.type).set(item.content,null);
+      }
+      for (const clip of before) {
+        const bucket=wanted.get(clip.type);
+        if (bucket?.get(clip.content)===null) bucket.set(clip.content,clip);
+      }
+    }
+    let order=before.reduce((n,c)=>Math.max(n,Number(c.sortOrder)||0),-1);
+    let counters=stored.iconCounters||{};
+    for (const item of items) {
+      if (!safeId(item?.id) || seen.has(item.id) || typeof item.content!=='string' || !item.content ||
+          typeof item.name!=='string' || (item.group!=null&&typeof item.group!=='string') ||
+          (item.pinned!=null&&typeof item.pinned!=='boolean')) throw Error('Invalid capture');
+      seen.add(item.id);
+      const {id,name,type,content,group='',pinned=true}=item;
+      if (!['text','image','json'].includes(type) || (type==='image'&&!isImage(content))) throw Error('Invalid capture format');
+      const existing=ids.get(id);
+      if (existing && (existing.content!==content || existing.type!==type)) throw Error('Clip ID conflict');
+      const bucket=wanted.get(type);
+      const duplicate=existing||(!allow&&(bucket?bucket.get(content):before.find(c=>c.type===type&&c.content===content)));
+      if (duplicate) { skipped.push(duplicate.id); continue; }
+      bucket?.set(content,item);
+      const {icon,nextIdx}=getRotatingIcon(type,counters);
+      counters=nextIdx;
+      added.push({id,name:name.trim().slice(0,300)||'Untitled clip',type,content,icon,pinned,group:group.trim().slice(0,300),
+        locked:false,versions:[],usageCount:0,lastUsedAt:0,sortOrder:++order,createdAt:now,updatedAt:now});
+    }
+    if (added.length && before.length+added.length>50000) throw Error('The library is full. Export and free up space.');
+    const clips=[...before,...added], saved=added.map(c=>c.id);
+    const revision=(Number(stored.clipsRevision)||0)+(saved.length?1:0);
+    const values=saved.length?{clips,clipsRevision:revision,iconCounters:counters,
+      captureHistory:recordHistory(stored,clips,saved)}:null;
+    return {values,reply:{saved,skipped,revision}};
+  }
+
+  // Split only a recognized graph envelope on explicit request. Preserve
+  // exact bytes for the intact option, including unfamiliar clipboard formats.
+  function batchPlan(data) {
+    const whole={...data,name:'Selection',id:crypto.randomUUID()};
+    const intact=hint=>({whole,parts:[],hint});
+    if (data.type!=='json') return intact('One clipboard item. Copy a multi-node graph to split it.');
+    if (data.content.length>4*1024*1024) return intact('Large selection. Keep the original graph together.');
+    let root;
+    try {
+      root=JSON.parse(data.content,(_,value)=>{
+        if (typeof value==='number' && (!Number.isFinite(value) || Math.abs(value)>Number.MAX_SAFE_INTEGER))
+          throw Error('Cannot safely re-encode a large number');
+        return value;
+      });
+    } catch { return intact('Keep the original clipboard format and numeric precision.'); }
+    const paths=['data','graph','clipboard'].filter(k=>Array.isArray(root?.[k]?.nodes));
+    if (paths.length>1 || (paths.length && Array.isArray(root?.nodes)))
+      return intact('Multiple graphs. Save together to keep them all.');
+    const path=paths[0];
+    const graph=path?root[path]:root;
+    const array=Array.isArray(graph);
+    const nodes=array?graph:graph?.nodes;
+    if (!Array.isArray(nodes)||nodes.length<2) return intact('No separate nodes found. Save the original selection.');
+    whole.name='Selection · '+nodes.length+' nodes';
+    if (nodes.length>100) return intact('Select up to 100 nodes to split the graph.');
+    const scalar=x=>(typeof x==='string'&&x.trim()!=='')||Number.isSafeInteger(x);
+    if (nodes.some(n=>!scalar(n?.id)||n.parentId!=null||n.parentNode!=null||n.groupId!=null||Array.isArray(n.nodes)||Array.isArray(n.children)) ||
+        new Set(nodes.map(n=>String(n.id))).size!==nodes.length)
+      return intact('Nested or ambiguous nodes. Save together to preserve the group.');
+    const edgeKeys=['edges','links','connections'];
+    const collections=edgeKeys.filter(key=>Object.hasOwn(graph,key));
+    const validEdges=key=>Array.isArray(graph[key]) && graph[key].every(e=>scalar(e?.source)&&scalar(e?.target));
+    if (collections.some(key=>!validEdges(key)) || 'nodesById' in graph || 'nodesById' in root ||
+        [graph.groups,root?.groups].some(g=>g!=null&&(!Array.isArray(g)||g.length)) ||
+        (path && edgeKeys.some(key=>key in root)))
+      return intact('Unrecognized connections. Save together to keep them.');
+    const parts=[];
+    let size=0;
+    try {
+      for (const [i,node] of nodes.entries()) {
+        const part=array?[node]:{...graph,nodes:[node]};
+        for (const key of collections)
+          part[key]=graph[key].filter(e=>String(e.source)===String(node.id)&&String(e.target)===String(node.id));
+        const content=JSON.stringify(path?{...root,[path]:part}:part);
+        size+=content.length;
+        if(size>8*1024*1024) return intact('Splitting would repeat too much data. Save the original selection.');
+        const label=[node.data?.label,node.data?.name,node.label,node.name,node.type]
+          .find(v=>typeof v==='string'&&v.trim())||'Node';
+        parts.push({type:'json',content,id:crypto.randomUUID(),name:label.trim().slice(0,96)+' · '+String(i+1).padStart(2,'0')});
+      }
+    } catch { return intact('Complex graph. Save together to keep its structure.'); }
+    return {whole,parts,hint:collections.some(key=>graph[key].length)?'Separate clips omit links between nodes. Save together to keep all links.':'One clip per selected node, in clipboard order.'};
+  }
+  async function capture(items) {
+    const reply=await chrome.runtime.sendMessage({action:'captureClips',items});
+    if (!reply?.success) throw Error(reply?.error||'Could not save this selection');
+    return reply;
+  }
+
   class Client {
     constructor({get,set,send=msg=>chrome.runtime.sendMessage(msg),status=()=>{}}){Object.assign(this,{get,set,send,status,base:[],server:[],serverRevision:0,pending:[],revision:0,timer:null,active:null});}
     reset(clips,revision=0){this.base=snapshot(clips);this.server=snapshot(clips);this.serverRevision=this.revision=Number(revision)||0;}
@@ -143,5 +302,5 @@
       return !!result?.success;
     } catch { return false; }
   }
-  globalThis.WeavyClips={Client,diff,apply,validateBackup,isImage,used};
+  globalThis.WeavyClips={Client,diff,apply,validateBackup,isImage,used,historyLimit,historyFor,recordHistory,clearHistory,planCapture,batchPlan,capture};
 })();

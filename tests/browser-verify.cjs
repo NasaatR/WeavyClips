@@ -63,6 +63,35 @@ function buildWeavyHostHtml() {
 </html>`;
 }
 
+// Load the exact MV3 entry point in a native web service worker with
+// deterministic stand-ins for extension-only storage and messaging APIs.
+function workerFixture() {
+  let receive;
+  const db={clips:[],clipsRevision:5,settings:{settingsSchemaVersion:8},factorySeedVersion:1};
+  const chromeApi={
+    runtime:{id:'local',onMessage:{addListener:fn=>{receive=fn;}},onInstalled:{addListener(){}}},
+    storage:{local:{
+      getKeys:async()=>Object.keys(db),
+      get:async keys=>structuredClone(Object.fromEntries([].concat(keys)
+        .filter(key=>Object.hasOwn(db,key)).map(key=>[key,db[key]]))),
+      set:async changes=>{Object.assign(db,structuredClone(changes));}
+    }}
+  };
+  Object.defineProperty(self,'chrome',{value:chromeApi,configurable:true});
+  importScripts('background.js');
+  const send=message=>new Promise(resolve=>{
+    if(!receive(message,{id:'local',frameId:0,url:'chrome-extension://local/popup.html'},resolve))
+      resolve({success:false});
+  });
+  self.addEventListener('message',e=>e.waitUntil((async()=>{
+    try {
+      const responses=await Promise.all(e.data.map(send));
+      e.ports[0].postMessage({responses,db,noDocument:typeof document==='undefined'});
+    } catch (error) {e.ports[0].postMessage({error:error.message});}
+  })()));
+}
+
+
 function buildChromePreloadScript(initialClips, initialSettings) {
   return `(() => {
     const INIT_CLIPS = ${JSON.stringify(initialClips)};
@@ -123,6 +152,21 @@ function buildChromePreloadScript(initialClips, initialSettings) {
         saveStore(store);
         emitChanges({ settings: { oldValue: prev, newValue: store.settings } });
         return { success: true, revision: rev };
+      }
+      if (msg.action === 'captureClips') {
+        const {values,reply}=WeavyClips.planCapture(store,msg.items);
+        if(values) await chrome.storage.local.set(values);
+        return {success:true,...reply};
+      }
+      if (msg.action === 'clearCaptureHistory') {
+        const captureHistory=WeavyClips.clearHistory(store,msg);
+        await chrome.storage.local.set({captureHistory});
+        return {success:true,captureHistory};
+      }
+      if (msg.action === 'reserveDownloadNumber') {
+        const number=WeavyTransfer.nextNumber(store.downloadCounter);
+        await chrome.storage.local.set({downloadCounter:number});
+        return {success:true,number};
       }
       if (msg.action === 'patchClips') {
         const prev = JSON.parse(JSON.stringify(store.clips || []));
@@ -292,6 +336,11 @@ function startStaticServer() {
     if (pathname === '/favicon.ico') {
       res.writeHead(204);
       res.end();
+      return;
+    }
+    if (pathname === '/worker-fixture.js') {
+      res.writeHead(200, { 'Content-Type': MIME['.js'] });
+      res.end('('+workerFixture.toString()+')();');
       return;
     }
     if (pathname === '/weavy.html') {
@@ -1195,6 +1244,232 @@ async function run() {
       assert.deepEqual(real,['Пример с Ё и 🌑',true,true,[5,2],true,'Пример с Ё и 🌑',false,'new-copy']);
       pass('Isolated Chromium Async Clipboard API round-trips text, JPEG-to-PNG and guarded restoration');
     }
+
+    // Round 2 — use the same local-only API fixtures and actual browser DOM, files and keys.
+    async function until(expression) {
+      for(let i=0;i<80;i++){if(await evalJs(expression))return;await waitMs(35);}
+      throw Error('Timed out waiting for '+expression);
+    }
+    async function shot(name) {
+      if (!process.env.WEAVY_TEST_SCREENSHOTS) return;
+      const dir=path.resolve(process.env.WEAVY_TEST_SCREENSHOTS);
+      fs.mkdirSync(dir,{recursive:true});
+      await waitMs(180);
+      const {data}=await cdp.send('Page.captureScreenshot',{format:'png'},sessionId);
+      fs.writeFileSync(path.join(dir,name+'.png'),Buffer.from(data,'base64'));
+    }
+    await evalJs(`chrome.storage.local.set({
+      clips:${JSON.stringify(sampleClips)},clipsRevision:800,captureHistory:{revision:30,items:[{id:'c3',rev:30},{id:'c2',rev:29},{id:'c1',rev:28}]},
+      settings:{...${JSON.stringify(defaultSettings)},_revision:800,themeMode:'dark',toolbarPopup:true},downloadCounter:0
+    })`);
+    await navigate('/options.html',390,844);
+    await evalJs(`document.querySelector('#template-example').click();document.querySelector('#download-names').scrollIntoView({block:'center'})`);
+    const date=await evalJs(`WeavyTransfer.formatName({name:'x'},'txt','{date}').slice(0,-4)`);
+    const pattern='{project}_{shot}_{date}_{n}';
+    assert.deepEqual(await evalJs(`[...document.querySelectorAll('#template-preview code')].map(e=>e.textContent)`),
+      ['Studio_Shot 04_'+date+'_001.json','Studio_Shot 04_'+date+'_001.png']);
+    assert.equal(await evalJs(`(async()=>(await chrome.storage.local.get('downloadCounter')).downloadCounter)()`),0);
+    await shot('template');
+    pass('Live JSON and still filename previews do not consume a sequence number');
+    await evalJs(`(()=>{const t=document.querySelector('#filename-template');t.value='../{bad}';t.dispatchEvent(new Event('input'))})()`);
+    assert.equal(await evalJs(`document.querySelector('#filename-template').getAttribute('aria-invalid')`),'true');
+    assert.equal(await evalJs(`(async()=>(await chrome.storage.local.get('settings')).settings.filenameTemplate)()`),pattern);
+    await dispatchKey('Escape','Escape',0,27);
+    assert.equal(await evalJs(`document.querySelector('#filename-template').value`),pattern);
+    pass('Rejected path template stays local and Escape restores the last valid pattern');
+    await evalJs(`document.querySelector('#copy-settings-btn').click()`);
+    const copied=JSON.parse(await evalJs('navigator.clipboard.readText()'));
+    assert.equal(copied.values.filenameTemplate,pattern);
+    assert.doesNotMatch(JSON.stringify(copied),/captureHistory|iconCounters|downloadCounter|Flux Upscale/);
+    await evalJs(`document.querySelector('#template-reset').click();document.querySelector('#paste-settings-btn').click();document.querySelector('#wc-snap-read-clip').click()`);
+    await until(`!document.querySelector('#wc-snap-apply').disabled`);
+    assert.match(await evalJs(`document.querySelector('#wc-snap-diff').textContent`),/Download filename/);
+    await evalJs(`document.querySelector('#wc-snap-apply').click()`);
+    await until(`document.querySelector('#filename-template').value===${JSON.stringify(pattern)}`);
+    pass('Settings snapshot copies only the template and restores it through the diff');
+    await evalJs(`openClipInspector(state.clips.find(c=>c.id==='c3'));document.querySelector('#wc-insp-download').click()`);
+    assert.deepEqual(await readDownload('Refs_Color Palette Reference Frame_'+date+'_001.png'),Buffer.from(PNG_1X1.split(',')[1],'base64'));
+    assert.match(await evalJs(`document.querySelector('#filename-still').textContent`),/_002.png$/);
+    pass('Inspector exports original PNG bytes and advances the settings preview');
+
+    await navigate('/popup.html',384,580);
+    await dispatchKey('р','KeyH',1,72);
+    await until(`!!document.querySelector('#peek canvas')`);
+    assert.equal(await evalJs(`document.querySelector('#peek-name').textContent`),sampleClips[2].name);
+    assert.equal(await evalJs('document.querySelectorAll("#list .row").length'),3);
+    const hoverRow=async i=>{
+      const xy=await evalJs(`(()=>{const rect=document.querySelectorAll('#list .clip')[${i}].getBoundingClientRect();return {x:Math.round(rect.left+25),y:Math.round(rect.top+12)}})()`);
+      await cdp.send('Input.dispatchMouseEvent',{type:'mouseMoved',...xy},sessionId);
+    };
+    await hoverRow(1);
+    await until(`document.querySelector('#peek-name').textContent.includes('Flux')`);
+    assert.match(await evalJs(`document.querySelector('#peek-media').textContent`),/nodes/);
+    await shot('history');
+    pass('Physical Alt+H opens capture history and a real pointer changes the hover preview');
+    await evalJs(`document.querySelector('#peek').click()`);
+    assert.equal(await evalJs(`document.querySelector('#lightbox').open`),true);
+    assert.equal(await evalJs(`document.querySelector('#light-name').textContent`),sampleClips[1].name);
+    await evalJs(`document.querySelector('#light-copy').click()`);
+    await until(`document.querySelector('#light-status').textContent.includes('Copied')`);
+    assert.equal(await evalJs('navigator.clipboard.readText()'),sampleClips[1].content);
+    await shot('lightbox');
+    await dispatchKey('Enter','Enter',2,13);
+    assert.equal((await readDownload('Subgraphs_Flux Upscale Subgraph v4_'+date+'_002.json')).toString(),sampleClips[1].content);
+    pass('Open, re-copy and Ctrl+Enter use the previewed JSON, preserving original bytes');
+    await dispatchKey('ArrowLeft','ArrowLeft',0,37);
+    await until(`!!document.querySelector('#light-media canvas')`);
+    assert.equal(await evalJs(`getComputedStyle(document.querySelector('#lightbox')).animationName`),'none');
+    await dispatchKey('Escape','Escape',0,27);
+    assert.ok(await evalJs(`!document.querySelector('#lightbox').open && !document.querySelector('#light-media canvas') && document.activeElement!==document.body`));
+    await setViewport(320,568);
+    assert.ok(await popupFits());
+    assert.ok(await evalJs(`document.querySelector('#save').getBoundingClientRect().bottom<=innerHeight`));
+    await shot('history-narrow');
+    pass('Lightbox navigation frees image surfaces, returns focus and fits a 320 px reduced-motion popup');
+    await evalJs(`document.querySelector('[data-act=forget]').click()`);
+    await until(`document.querySelectorAll('#list .row').length===2`);
+    await evalJs(`document.querySelector('#clear-history').click()`);
+    await until(`!!document.querySelector('#list .empty')`);
+    await navigate('/popup.html',384,580);
+    await dispatchKey('h','KeyH',1,72);
+    assert.ok(await evalJs(`document.querySelector('#list .empty').textContent.includes('History is empty')`));
+    const kept=await evalJs(`(async()=>(await chrome.storage.local.get('clips')).clips)()`);
+    assert.equal(kept.length,5);assert.equal(kept[1].locked,true);assert.equal(kept[1].usageCount,9);
+    assert.equal(kept[0].versions.length,1);
+    pass('Individual and full history clears survive reopening without deleting clips, locks, usage or versions');
+
+    await navigate('/weavy.html',900,610);
+    const graph={version:3,nodes:[{id:'a',data:{label:'Plate'}},{id:'b',data:{label:'Свет'}},{id:'c',data:{label:'Composite'}}],
+      edges:[{source:'a',target:'b'},{source:'c',target:'c'}]};
+    const rawGraph=JSON.stringify(graph,null,1);
+    await evalJs(`(()=>{
+      const pane=document.createElement('div');pane.className='react-flow__pane';pane.tabIndex=0;
+      pane.style.cssText='width:80vw;height:60vh';document.querySelector('main').appendChild(pane);
+      window.copyRequests=0;
+      pane.addEventListener('keydown',e=>{if(e.code==='KeyC'&&e.ctrlKey){
+        window.copyRequests++;e.preventDefault();navigator.clipboard.writeText(${JSON.stringify(rawGraph)});
+      }});pane.focus();
+    })()`);
+    await dispatchKey('и','KeyB',1,66);
+    await until(`!!document.querySelector('#wc-batch[open]')`);
+    assert.equal(await evalJs('window.copyRequests'),1);
+    assert.equal(await evalJs(`document.querySelectorAll('#wc-batch [data-part]:checked').length`),3);
+    assert.match(await evalJs(`document.querySelector('#wc-batch-hint').textContent`),/links/);
+    await evalJs(`document.querySelector('#wc-batch [data-pick=none]').click()`);
+    assert.ok(await evalJs(`document.querySelector('#wc-batch-save').disabled`));
+    await evalJs(`document.querySelector('[data-part="1"]').click();document.querySelector('[data-part="2"]').dispatchEvent(new MouseEvent('click',{bubbles:true,shiftKey:true}));document.querySelector('#wc-batch-group').value='Winter'`);
+    assert.equal(await evalJs(`document.querySelectorAll('#wc-batch [data-part]:checked').length`),2);
+    await shot('batch');
+    pass('Russian-layout Alt+B copies a graph once, discloses lost links and supports Shift ranges');
+    await setViewport(320,568);
+    assert.ok(await evalJs(`(()=>{const d=document.querySelector('#wc-batch');return d.scrollWidth<=d.clientWidth && d.getBoundingClientRect().right<=innerWidth && getComputedStyle(d).animationName==='none'})()`));
+    await shot('batch-narrow');
+    await dispatchKey('Enter','Enter',2,13);
+    await until(`!document.querySelector('#wc-batch')`);
+    const captured=await evalJs(`(async()=>chrome.storage.local.get(['clips','captureHistory','clipsRevision']))()`);
+    assert.equal(captured.clips.length,7);
+    assert.equal(captured.clipsRevision,802);
+    const [b,c]=captured.clips.slice(-2);
+    assert.ok([b,c].every(x=>!x.pinned&&x.group==='Winter'));
+    assert.deepEqual(JSON.parse(b.content),{version:3,nodes:[graph.nodes[1]],edges:[]});
+    assert.deepEqual(JSON.parse(c.content),{version:3,nodes:[graph.nodes[2]],edges:[graph.edges[1]]});
+    assert.deepEqual(captured.captureHistory.items.map(row=>row.id),[b.id,c.id]);
+    pass('Ctrl+Enter commits two selected nodes in one revision with one group, valid self-links and no extra pins');
+    const openFromClipboard=async()=>{
+      await evalJs(`document.querySelector('#wc-batch-btn').dispatchEvent(new MouseEvent('click',{bubbles:true,shiftKey:true}))`);
+      await until(`!!document.querySelector('#wc-batch[open]')`);
+    };
+    await openFromClipboard();
+    await evalJs(`document.querySelector('#wc-batch-whole').click()`);
+    await until(`!document.querySelector('#wc-batch')`);
+    assert.equal(await evalJs(`(async()=>(await chrome.storage.local.get('clips')).clips.at(-1).content)()`),rawGraph);
+    assert.equal(await evalJs('window.copyRequests'),1);
+    pass('Shift-click Batch skips the copy shortcut and Save all as one keeps the original graph byte for byte');
+    await openFromClipboard();
+    await dispatchKey('Escape','Escape',0,27);
+    assert.ok(await evalJs(`!document.querySelector('#wc-batch')`));
+    await openFromClipboard();
+    await evalJs(`history.pushState({},'','/another/project');window.dispatchEvent(new PopStateEvent('popstate'))`);
+    assert.ok(await evalJs(`!document.querySelector('#wc-batch')`));
+    assert.equal(await evalJs(`(async()=>(await chrome.storage.local.get('clips')).clips.length)()`),8);
+    pass('Escape and project navigation cancel batch previews without a write');
+    await setViewport(900,620);
+    await evalJs(`document.querySelector('#wc-clips-row [data-clip-id=c1]').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}));document.querySelector('.wc-context-menu [data-action=download]').click()`);
+    const canvasName=await evalJs(`WeavyTransfer.formatName(state.clips.find(c=>c.id==='c1'),'txt',state.settings.filenameTemplate,3)`);
+    assert.equal((await readDownload(canvasName)).toString(),sampleClips[0].content);
+    pass('The dock context menu uses the same numbered template as the popup and inspector');
+
+    // A real service worker context exercises importScripts, event lifetimes and writes.
+    const sw=await evalJs(`(async()=>{
+      const reg=await navigator.serviceWorker.register('/worker-fixture.js',{scope:'/worker-only/'});
+      try {
+        const worker=reg.active||reg.waiting||reg.installing;
+        if(worker.state!=='activated') await new Promise((resolve,reject)=>{
+          const timeout=setTimeout(()=>reject(Error('worker activation timed out')),5000);
+          worker.addEventListener('statechange',()=>{
+            if(worker.state==='activated'){clearTimeout(timeout);resolve();}
+            if(worker.state==='redundant'){clearTimeout(timeout);reject(Error('fixture worker failed'));}
+          });
+        });
+        const channel=new MessageChannel();
+        const response=new Promise((resolve,reject)=>{
+          const timeout=setTimeout(()=>reject(Error('worker reply timed out')),5000);
+          channel.port1.onmessage=e=>{clearTimeout(timeout);channel.port1.close();resolve(e.data);};
+        });
+        const capture=id=>({action:'captureClips',items:[{id,type:'text',name:'Shot 1',content:'Frame'}]});
+        worker.postMessage([{action:'initializeDefaults'},capture('first'),capture('second'),
+          {action:'reserveDownloadNumber'},{action:'clearCaptureHistory',through:0},{action:'reserveDownloadNumber'}],[channel.port2]);
+        return await response;
+      } finally {await reg.unregister();}
+    })()`);
+    assert.ok(sw.noDocument && sw.responses.every(r=>r.success),JSON.stringify(sw));
+    assert.deepEqual(sw.responses[2].skipped,['first']);
+    assert.equal(sw.db.clipsRevision,6);assert.equal(sw.db.clips.length,1);
+    assert.deepEqual(sw.db.captureHistory.items,[{id:'first',rev:1}]);
+    assert.deepEqual([sw.responses[3].number,sw.responses[5].number,sw.db.downloadCounter],[1,2,2]);
+    pass('Native web service worker loads the MV3 scripts and serializes captures, clears and numbers over mocked extension APIs');
+
+    await cdp.send('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'no-preference'}]},sessionId);
+    await openFromClipboard();
+    await waitMs(200);
+    const batchStyle=await evalJs(`(()=>{
+      const d=document.querySelector('#wc-batch'),b=d.querySelector('.wc-batch-primary');
+      const style=getComputedStyle(b);
+      return [getComputedStyle(d).animationName,style.color,style.backgroundColor,style.transitionDuration];
+    })()`);
+    assert.equal(batchStyle[0],'wc-batch-enter');
+    assert.notEqual(batchStyle[1],batchStyle[2]);assert.match(batchStyle[3],/0.14s/);
+    await dispatchKey('Escape','Escape',0,27);
+    pass('Batch motion is enabled only with motion allowed and the primary action has contrasting tones');
+    await evalJs(`(()=>{
+      const clips=Array.from({length:44},(_,i)=>({id:'h'+i,name:'Сцена '+i,group:'Series',type:'text',
+        content:'Shot '+i,createdAt:Date.now()-i,pinned:false,sortOrder:i}));
+      return chrome.storage.local.set({clips,clipsRevision:999,captureHistory:{revision:100,
+        items:clips.slice(0,40).map(c=>({id:c.id,rev:100}))}});
+    })()`);
+    await navigate('/popup.html',320,568);
+    await dispatchKey('h','KeyH',1,72);
+    assert.ok(await popupFits());
+    assert.ok(await evalJs(`document.querySelector('#save').getBoundingClientRect().bottom<=innerHeight`));
+    await shot('history-full');
+    await evalJs(`document.querySelector('#next').click()`);
+    assert.equal(await evalJs(`document.querySelector('#list .clip strong').textContent`),'Сцена 30');
+    await dispatchKey('ш','KeyI',1,73);
+    assert.equal(await evalJs(`document.querySelector('#light-media pre').textContent`),'Shot 30');
+    await dispatchKey('ArrowLeft','ArrowLeft',0,37);
+    assert.equal(await evalJs(`document.querySelector('#light-media pre').textContent`),'Shot 29');
+    await dispatchKey('ArrowRight','ArrowRight',0,39);
+    await evalJs(`document.querySelector('#light-copy').click()`);
+    await until(`document.querySelector('#light-status').textContent.includes('Copied')`);
+    assert.equal(await evalJs('navigator.clipboard.readText()'),'Shot 30');
+    pass('A full 40-entry History fits at 320 px and lightbox navigation crosses a page boundary in both directions');
+    await evalJs(`chrome.runtime.sendMessage({action:'patchClips',operations:[{kind:'edit',id:'h30',changes:{name:'Updated',group:'Final'}}]})`);
+    assert.ok(await evalJs(`document.querySelector('#light-name').textContent==='Updated'&&document.querySelector('#peek-name').textContent==='Updated'&&document.querySelector('#light-meta').textContent.includes('Final')`));
+    await evalJs(`chrome.runtime.sendMessage({action:'patchClips',operations:[{kind:'delete',id:'h30'}]})`);
+    assert.equal(await evalJs(`document.querySelector('#lightbox').open`),false);
+    assert.equal(await evalJs(`document.querySelector('#light-media').childElementCount`),0);
+    pass('A live metadata edit updates both previews and deletion closes the preview before another copy');
+
 
     assert.equal(consoleErrors.length, 0, 'Console errors found: ' + consoleErrors.join('; '));
     assert.equal(consoleWarnings.length, 0, 'Console warnings found: ' + consoleWarnings.join('; '));

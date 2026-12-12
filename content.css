@@ -665,3 +665,62 @@
 #wc-command-palette #wc-toast{position:static!important;transform:none!important;align-self:center;flex:none;margin-top:8px;max-width:100%;width:fit-content}
 #wc-toast[hidden]{display:none!important}
 :is(#wc-library-panel,#wc-icon-picker,.wc-context-menu,#wc-command-palette) input{filter:grayscale(1)}
+
+/* Batch selection is a top-layer dialog, independent of host zoom and clipping. */
+#wc-dock[aria-busy=true] #wc-batch-btn {cursor:progress;opacity:.65}
+#wc-batch {
+  color-scheme:var(--wc-scheme,dark);
+  --line:color-mix(in srgb,currentColor 18%,transparent);
+  --quiet:color-mix(in srgb,var(--wc-on-bg) 72%,var(--wc-bg));
+  --tile:color-mix(in srgb,var(--wc-on-bg) 8%,var(--wc-bg));
+  width:min(438px,calc(100vw - 24px));max-width:100%;max-height:min(600px,calc(100dvh - 24px));
+  margin:auto;inset:0;padding:16px;border:1px solid var(--line);border-radius:14px;
+  background:var(--wc-bg,#1e1e1e);color:var(--wc-on-bg,#fff);
+  font:13px/1.45 system-ui,sans-serif;box-shadow:0 12px 52px #0006;overflow:auto;
+  overscroll-behavior:contain;filter:grayscale(1);
+}
+#wc-batch[open] {display:flex;flex-direction:column;gap:12px}
+#wc-batch,#wc-batch * {box-sizing:border-box}
+#wc-batch [hidden],#wc-batch p:empty {display:none!important}
+#wc-batch::backdrop {background:#0007}
+#wc-batch p {font:inherit;margin:0;color:var(--quiet);overflow-wrap:anywhere}
+#wc-batch .wc-batch-head,#wc-batch .wc-batch-actions,#wc-batch .wc-batch-tools,#wc-batch .wc-batch-options {
+  display:flex;align-items:center;gap:6px;flex-wrap:wrap
+}
+#wc-batch strong {font-size:16px;font-weight:630;letter-spacing:-.3px}
+#wc-batch :is(.wc-batch-head,.wc-batch-tools)>span {margin-inline-start:auto;color:var(--quiet);font-size:12px}
+#wc-batch :is(button,input[type=text]) {
+  border-radius:8px;min-height:34px;font:inherit;letter-spacing:normal;color:inherit;
+  background:var(--tile);border:1px solid var(--line);padding:5px 10px;box-shadow:none
+}
+#wc-batch button {cursor:pointer;font-weight:530;white-space:nowrap}
+#wc-batch button:not(:disabled):hover {border-color:currentColor}
+#wc-batch button:disabled {opacity:.55;cursor:default}
+#wc-batch :focus-visible {outline:2px solid currentColor;outline-offset:1px}
+#wc-batch .wc-batch-list {max-height:264px;min-height:75px;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;border:1px solid var(--line);border-radius:9px}
+#wc-batch label {display:flex;align-items:center;gap:9px;min-height:36px;font:inherit;color:inherit;cursor:pointer;margin:0;user-select:none}
+#wc-batch .wc-batch-list label {padding:5px 12px;overflow-wrap:anywhere}
+#wc-batch .wc-batch-list label:has(:checked) {background:var(--tile)}
+#wc-batch .wc-batch-list label:is(:hover,:focus-within) {background:color-mix(in srgb,var(--wc-on-bg) 15%,var(--wc-bg))}
+#wc-batch input[type=checkbox] {appearance:auto;position:static;opacity:1;cursor:pointer;accent-color:var(--wc-on-bg);width:16px;height:16px;margin:0;flex:none}
+#wc-batch .wc-batch-options {gap:12px}
+#wc-batch .wc-batch-options label:first-child {flex:1;min-width:145px}
+#wc-batch input[type=text] {width:100%;min-width:0;cursor:text}
+#wc-batch input::placeholder {color:var(--quiet)}
+#wc-batch .wc-batch-actions {justify-content:flex-end}
+#wc-batch #wc-batch-cancel {margin-inline-end:auto;background:transparent}
+#wc-batch button.wc-batch-primary {background:var(--wc-on-bg);color:var(--wc-bg);font-weight:620}
+#wc-batch button.wc-batch-primary:focus-visible {outline-color:var(--wc-on-bg)}
+@media (max-width:380px) {
+  #wc-batch .wc-batch-actions .wc-batch-primary {flex:1 0 100%}
+}
+#wc-batch ::selection {background:var(--wc-on-bg);color:var(--wc-bg)}
+@media(prefers-reduced-motion:no-preference) {
+  #wc-batch[open] {animation:wc-batch-enter .16s cubic-bezier(.2,0,0,1)}
+  #wc-batch button,#wc-batch label {transition:background-color .14s ease,border-color .14s ease,transform .14s ease}
+  #wc-batch button:active:not(:disabled) {transform:scale(.97)}
+  @keyframes wc-batch-enter {from{opacity:0;translate:0 5px}}
+}
+@media(prefers-reduced-motion:reduce) {
+  #wc-batch,#wc-batch *,#wc-batch::backdrop {transition:none!important;animation:none!important}
+}

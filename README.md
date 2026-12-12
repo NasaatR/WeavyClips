@@ -3,7 +3,7 @@
 **English** · [Русский](README-RU.md)
 
 [![Check extension](https://github.com/NasaatR/WeavyClips/actions/workflows/check.yml/badge.svg)](https://github.com/NasaatR/WeavyClips/actions/workflows/check.yml)
-![Version 2.9.0](https://img.shields.io/badge/version-2.9.0-161616?style=flat)
+![Version 2.10.0](https://img.shields.io/badge/version-2.10.0-161616?style=flat)
 ![Chrome MV3 116+](https://img.shields.io/badge/Chrome-MV3%20(116%2B)-2b2b2b?style=flat)
 ![Local-Only Storage](https://img.shields.io/badge/storage-100%25%20local-2b2b2b?style=flat)
 ![Zero Runtime Dependencies](https://img.shields.io/badge/dependencies-0-2b2b2b?style=flat)
@@ -19,16 +19,40 @@ Weavy Clips stores prompts, JSON subgraphs and images in your Chrome profile. Th
 
 ## Toolbar popup
 
-A new profile opens the popup on toolbar clicks. **Upgrading keeps direct toolbar access to your tab or side panel.** Enable **Settings → Backup → Quick popup on toolbar click** to use the popup. The tab or side-panel preference still controls the Settings button.
+A new profile opens the popup on toolbar clicks. **Upgrading keeps your previous toolbar action.** Enable **Settings → Backup → Quick popup on toolbar click** to use the popup. The tab or side-panel preference still controls the Settings button.
 
-Search by name, group, type or indexed text. Use **All**, **Pinned** or **Recent**, then copy, star or download an item. Recent includes clips used since the upgrade. The popup reads the clipboard only when you request a save. Saving pins the clip and respects the duplicate preference. Popup results are paged in groups of 30. The canvas and Settings search show 60 at a time. Both let you reach the last result.
+Search by name, group, type or indexed text. Use **All**, **Pinned** or **Recent**, then copy, star or download an item. Recent sorts clips by their last copy or paste. The popup reads the clipboard only when you request a save. Saving pins the clip and respects the duplicate preference. Popup results are paged in groups of 30. The canvas and Settings search show 60 at a time. Both let you reach the last result.
+
+**History** (Alt+H) lists up to 40 recent captures. Hover or focus a row to preview it. Click its name to copy, the magnifier to open a larger preview or the trash icon to forget that entry. **Clear history** keeps the saved clips, versions, locks and usage. Remove the search query to see this action. After an upgrade, timestamps from existing clips populate the list once.
+
+## Batch capture
+
+1. Select nodes in Weavy and press **Alt+B** or click the two-sheet button. **Shift-click Batch** uses the current clipboard directly.
+2. Choose nodes with checkboxes, **Select all**, **None** or Shift-click for a range. Set the group and optionally pin the results.
+3. **Ctrl+Enter** saves the checked nodes as separate clips in clipboard order. Links between different nodes are omitted. Use **Save all as one** to keep the full selection and its connections, including unchecked nodes. **Alt+S** still saves the whole selection directly.
+
+The split view recognizes flat JSON graphs of 2–100 nodes with unique IDs. Unknown or nested layouts, unusually large data and ambiguous connections retain the original selection. Review the preview before saving. Press Escape to cancel.
+
+## Download names
+
+Go to **Settings → Clipboard & Paste → Download filename**. Choose **Project + shot** for `{project}_{shot}_{date}_{n}` or insert tokens at the caret. Preview a graph and still without consuming a number. The default `{name}` preserves name-based downloads. Escape reverts an invalid entry.
+
+| Token | Meaning |
+| --- | --- |
+| `{project}` / `{group}` | Clip group, with fallback Weavy / Ungrouped |
+| `{shot}` / `{name}` | Clip name |
+| `{date}` / `{time}` | Local download date YYYY-MM-DD / time HH-MM-SS |
+| `{n}` | Profile-wide counter starting at 001. A canceled download can leave a gap. |
+| `{type}` | text, json or image |
+
+The extension chooses the suffix from the saved format, sanitizes unsafe characters and shortens long names. The template travels with **Copy settings** and **Import settings…**. The download counter and capture list stay in the current profile.
 
 ## Appearance and backups
 
 - Choose **System**, **Light**, **Dark** or **Custom**. System follows the OS. Custom preserves separate dock and Settings tones. Color values from older presets, the eyedropper or HEX/RGB/HSL fields become grayscale. Image previews are grayscale. Downloaded images retain their original bytes and colors.
 - Double-click a slider to restore a saved local default or the factory value. Numeric fields can extend the slider scale. Finite values are required, with meaningful minima for dimensions. Visual opacity saturates at 100%. Version limit 0 means unlimited.
 - **Copy settings** copies portable settings JSON. **Import settings…** accepts a clipboard read, manual paste or JSON file. Review changes before applying. **Apply & set as defaults** also updates future resets. The appearance section has a narrower snapshot for styling only.
-- **Export JSON** includes actual clips, history, settings, presets and local defaults. Store the file privately. **Import JSON** adds missing IDs and applies included settings. Imports accept files up to 64 MiB. A failed save can be retried from the open page.
+- **Export JSON** includes actual clips, version history, settings, presets and local defaults. Store the file privately. **Import JSON** adds missing IDs and applies included settings. Imports accept files up to 64 MiB. A failed save can be retried from the open page.
 - Locks protect content, history and deletion. **Clear unlocked clips** preserves locked entries.
 
 <details>
@@ -69,7 +93,11 @@ Keyboard shortcuts use physical key positions (`KeyboardEvent.code`) on RU and E
 | Shortcut | Scope | Action |
 | --- | --- | --- |
 | `Alt+S` | Weavy / popup | Capture selection as configured / save clipboard |
-| `Ctrl+Enter` | Search / popup | Download selected file |
+| `Alt+B` | Weavy | Review multi-selection |
+| `Ctrl+Enter` / `Esc` | Batch capture | Save checked nodes or intact fallback / cancel |
+| `Alt+H` / `Alt+I` | Popup | Show captures / open highlighted clip |
+| `←` / `→` / `Esc` | Lightbox | Previous / next / close |
+| `Ctrl+Enter` | Search / popup / lightbox | Download selected file |
 | `Alt+R` | Search / popup | Toggle recent-first sorting / show recently used clips |
 | `Alt+K` / `Alt+P` | Popup | Focus search / toggle pin |
 | `Alt+1` / `Alt+2` | Popup | Show All / Pinned |
@@ -91,7 +119,7 @@ Keyboard shortcuts use physical key positions (`KeyboardEvent.code`) on RU and E
 
 For a fresh installation, extract the full project into a permanent folder. For a patch, merge its contents into the original folder beside `manifest.json`. Open `chrome://extensions`, enable Developer mode and choose **Load unpacked**. Chrome 116 or later can run the extension without a build.
 
-For an existing installation, export a full backup first. Copy the updated files into **the same folder Chrome already uses**. Keep the extension installed. Select **Reload** in `chrome://extensions`, refresh your Weavy tabs and reopen Settings. See [the v2.9.0 patch notes](ASTRA_CHANGES.md) for verification details.
+For an existing installation, export a full backup first. Copy the updated files into **the same folder Chrome already uses**. Keep the extension installed. Select **Reload** in `chrome://extensions`, refresh your Weavy tabs and reopen Settings. See [the v2.10.0 patch notes](ASTRA_CHANGES_R2.md) for verification details.
 
 ## Data and permissions
 

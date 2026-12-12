@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.10.0 — 2026-12-12
+
+- Preview and save safe filename templates across all clip download actions. Share the template through settings snapshots.
+- Browse 40 local captures with hover and focus previews, an accessible lightbox, direct copy and independent history clearing.
+- Select nodes in one canvas capture, choose a group and pin state, or keep the complete graph. Add physical Alt+B, Alt+H and Alt+I shortcuts.
+- Serialize duplicate checks, history changes and sequence reservations in the worker. Guard navigation and late clipboard reads. Release preview resources on close.
+- Keep the 2.9 permission boundary and runtime dependency count. See [Round 2 changes and verification](ASTRA_CHANGES_R2.md).
+
 ## 2.9.0 — 2026-12-12
 
 - Add a searchable toolbar popup with pinning, Recent, clipboard capture and direct downloads. Preserve legacy tab and side-panel behavior on upgrade.

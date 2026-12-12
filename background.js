@@ -3,6 +3,7 @@ console.log('[WeavyClips] Background service worker started');
 importScripts('appearance.js');
 importScripts('factory.js');
 importScripts('clips.js');
+importScripts('transfer.js');
 function sendDebuggerCommand(tabId, method, params = {}) {
   return new Promise((resolve, reject) => {
     chrome.debugger.sendCommand({ tabId }, method, params, (result) => {
@@ -173,15 +174,48 @@ async function applyDefaultDockToOpenWeavyTabs() {
 function patchClips(operations) {
   const write=storageWriteQueue.then(async()=>{
     if(!Array.isArray(operations)||operations.length>100000)throw new Error('Invalid clip operations');
-    const stored=await chrome.storage.local.get(['clips','clipsRevision']);
+    const structural=operations.some(op=>op.kind==='add'||op.kind==='delete');
+    const stored=await chrome.storage.local.get(structural?['clips','clipsRevision','captureHistory']:['clips','clipsRevision']);
     const clips=WeavyClips.apply(stored.clips||[],operations,{validate:true});
     const revision=(Number(stored.clipsRevision)||0)+1;
-    await chrome.storage.local.set({clips,clipsRevision:revision});
+    const values={clips,clipsRevision:revision};
+    if (structural) {
+      const known=new Set((stored.clips||[]).map(c=>c.id));
+      const added=clips.filter(c=>!known.has(c.id)).map(c=>c.id);
+      values.captureHistory=WeavyClips.recordHistory(stored,clips,added);
+    }
+    await chrome.storage.local.set(values);
     return revision;
   });
   storageWriteQueue=write.catch(()=>{});
   return write;
 }
+// Keep reservations, clears and captures on the same writer as clip edits.
+// The queue is ephemeral. All cross-wake state is committed before replying.
+function captureTransaction(message) {
+  const write=storageWriteQueue.then(async()=>{
+    if (message.action==='reserveDownloadNumber') {
+      const {downloadCounter}=await chrome.storage.local.get('downloadCounter');
+      const number=WeavyTransfer.nextNumber(downloadCounter);
+      await chrome.storage.local.set({downloadCounter:number});
+      return {number};
+    }
+    if (message.action==='clearCaptureHistory') {
+      const stored=await chrome.storage.local.get('captureHistory');
+      if (!stored.captureHistory) Object.assign(stored,await chrome.storage.local.get('clips'));
+      const captureHistory=WeavyClips.clearHistory(stored,message);
+      await chrome.storage.local.set({captureHistory});
+      return {captureHistory};
+    }
+    const stored=await chrome.storage.local.get(['clips','clipsRevision','captureHistory','settings','iconCounters']);
+    const {values,reply}=WeavyClips.planCapture(stored,message.items);
+    if (values) await chrome.storage.local.set(values);
+    return reply;
+  });
+  storageWriteQueue=write.catch(()=>{});
+  return write;
+}
+
 const coordinates=['dockLeft','dockTop','dockRight','dockBottom'];
 function validPosition(value) {
   return typeof value==='string' && /^(?:auto|-?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?px|calc\(50% [+-] -?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?px\))$/i.test(value);
@@ -279,13 +313,17 @@ async function configureOptions(settings={}){
 function ensureDefaults(){
   if(defaultsReady)return defaultsReady;
   const write=storageWriteQueue.then(async()=>{
-    const stored=await chrome.storage.local.get(['clips','settings','factorySeedVersion']);
+    // On modern Chrome, avoid deserializing every image on a cold worker start.
+    const keys=await chrome.storage.local.getKeys?.();
+    const stored=await chrome.storage.local.get(keys?.includes('clips')
+      ? ['settings','factorySeedVersion'] : ['clips','settings','factorySeedVersion']);
+    const hasClips=keys?.includes('clips') || Object.hasOwn(stored,'clips');
     const values={};
-    if(!Object.hasOwn(stored,'clips')||!stored.settings){
+    if(!hasClips||!stored.settings){
       const response=await fetch(chrome.runtime.getURL('default-backup.json'));
       if(!response.ok)throw new Error('Could not load bundled defaults');
       const seed=WeavyClips.validateBackup(await response.json());
-      if(!Object.hasOwn(stored,'clips')){values.clips=seed.clips;values.clipsRevision=1;}
+      if(!hasClips){values.clips=seed.clips;values.clipsRevision=1;}
       if(!stored.settings)values.settings=cleanSettings(seed.settings||{},WeavyDefaults.settings);
     }
     if(!stored.factorySeedVersion)values.factorySeedVersion=1;
@@ -306,7 +344,7 @@ function importBackup(data){
   const write=storageWriteQueue.then(async()=>{
     if(data==null){const response=await fetch(chrome.runtime.getURL('default-backup.json'));if(!response.ok)throw new Error('Could not load bundled defaults');data=await response.json();}
     const backup=WeavyClips.validateBackup(data);
-    const stored=await chrome.storage.local.get(['clips','clipsRevision','settings','appearancePresets','customDefaults']);
+    const stored=await chrome.storage.local.get(['clips','clipsRevision','settings','appearancePresets','customDefaults','captureHistory']);
     const clips=stored.clips||[],ids=new Set(clips.map(c=>c.id)),incoming=backup.clips.filter(c=>!ids.has(c.id));
     const maxOrder=clips.reduce((n,c)=>Math.max(n,Number(c.sortOrder)||0),-1);
     incoming.forEach((c,i)=>c.sortOrder=maxOrder+i+1);
@@ -315,6 +353,7 @@ function importBackup(data){
     const presets=WeavyAppearance.sanitizePresets(stored.appearancePresets),presetIds=new Set(presets.map(p=>p.id));
     presets.push(...WeavyAppearance.sanitizePresets(backup.appearancePresets).filter(p=>!presetIds.has(p.id)));
     const nextStore={clips:[...clips,...incoming],clipsRevision:(Number(stored.clipsRevision)||0)+1,appearancePresets:presets};
+    if (!stored.captureHistory) nextStore.captureHistory=WeavyClips.historyFor(clips);
     if(settings)nextStore.settings=settings;
     if(backup.customDefaults&&typeof backup.customDefaults==='object'&&!Array.isArray(backup.customDefaults)){
       try{nextStore.customDefaults={...(stored.customDefaults||{}),...WeavyDefaults.parseSnapshot({values:backup.customDefaults}).values};}catch{}
@@ -328,6 +367,14 @@ function importBackup(data){
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!msg || typeof msg !== 'object' || sender?.id !== chrome.runtime.id) return false;
+  if (['captureClips','clearCaptureHistory','reserveDownloadNumber'].includes(msg.action)) {
+    if (sender.frameId>0 || (sender.url && !sender.url.startsWith('chrome-extension://'+chrome.runtime.id+'/') && !isWeavyTabUrl(sender.url))) {
+      sendResponse({success:false,error:'Invalid capture source'});return true;
+    }
+    captureTransaction(msg).then(result=>sendResponse({success:true,...result}))
+      .catch(error=>sendResponse({success:false,error:error.message}));
+    return true;
+  }
   if (msg.action === 'saveProjectPosition') {
     saveProjectPosition(sender,msg.position).then(()=>sendResponse({success:true}))
       .catch(error=>sendResponse({success:false,error:error.message}));

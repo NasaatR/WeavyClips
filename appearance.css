@@ -7,7 +7,7 @@
   border: var(--wc-border-width, 1px) solid var(--wc-border-color, rgba(255,255,255,.14));
   border-radius: var(--wc-radius, 9px);
   opacity: 1;
-  --wc-visible-size:min(var(--wc-btn-size,36px),max(24px,calc((100vw - 106px) / 4)),max(24px,calc(100vh - 42px)));
+  --wc-visible-size:min(var(--wc-btn-size,36px),max(24px,calc((100vw - 110px) / 5)),max(24px,calc(100vh - 42px)));
 
   backdrop-filter: var(--wc-blur, none);
   -webkit-backdrop-filter: var(--wc-blur, none);

@@ -99,6 +99,7 @@
         <div id="dock-preview-box" class="dock-preview-box">
           <span aria-hidden="true">⠿</span>
           <button type="button" data-wc-role="save" aria-label="Preview save"><span data-preview-icon="save"></span></button>
+          <button type="button" aria-label="Preview batch capture"><span data-preview-icon="copy"></span></button>
           <button type="button" aria-label="Preview settings"><span data-preview-icon="settings"></span></button>
           <button type="button" aria-label="Preview library"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M5 6h14M5 12h14M5 18h14" /></svg></button>
           <button type="button" aria-label="Preview clip"><span class="wc-glyph">📦</span></button>
@@ -536,6 +537,7 @@
       <div class="setting-row">
         <label class="toggle-label"><input type="checkbox" role="switch" id="capture-selection-before-save"><span class="toggle-slider"></span><span>Copy current Weavy selection before dock Save / Library Update<small>Alt+S saves. Shift-click Save to skip selection copy.</small></span></label>
       </div>
+      <p class="section-help">Use Batch (Alt+B) to choose individual nodes or save the complete graph. Shift-click Batch to use the current clipboard.</p>
       <div id="capture-method-setting" class="nested-block control-group">
         <div class="setting-subtitle" id="capture-method-label">Current Save Method</div>
         <div class="radio-group" role="radiogroup" aria-labelledby="capture-method-label">
@@ -550,6 +552,31 @@
         </div>
       </div>
 
+      <div class="divider"></div>
+      <div id="download-names" class="field">
+        <div class="field-label-row">
+          <label for="filename-template" class="setting-subtitle">Download filename</label>
+          <button type="button" class="btn-ghost" id="template-reset">Reset</button>
+        </div>
+        <input id="filename-template" class="search-input" maxlength="120" spellcheck="false" autocomplete="off" dir="ltr" aria-describedby="template-help template-message">
+        <div id="template-tools" role="group" aria-label="Filename tokens">
+          <button type="button" id="template-example">Project + shot</button>
+          <button type="button" data-token="name">{name}</button>
+          <button type="button" data-token="project">{project}</button>
+          <button type="button" data-token="shot">{shot}</button>
+          <button type="button" data-token="date">{date}</button>
+          <button type="button" data-token="n">{n}</button>
+          <button type="button" data-token="time">{time}</button>
+          <button type="button" data-token="type">{type}</button>
+          <button type="button" data-token="group">{group}</button>
+        </div>
+        <small id="template-help">Project uses the clip group or Weavy. Shot uses the clip name. Date and time are local. Each numbered download advances {n}. The file extension is automatic.</small>
+        <div id="template-preview" aria-live="polite">
+          <span>Graph</span><code id="filename-graph"></code>
+          <span>Still</span><code id="filename-still"></code>
+        </div>
+        <small id="template-message" role="status" hidden></small>
+      </div>
       <div class="divider"></div>
       <div class="setting-subtitle" id="paste-method-label">Paste Method</div>
       <div class="radio-group" role="radiogroup" aria-labelledby="paste-method-label">

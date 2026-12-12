@@ -433,8 +433,8 @@ async function copyClipPayload(c) {
   await WeavyTransfer.write(c);
   void WeavyClips.used(c);
 }
-function downloadClip(c) {
-  try { notify('Downloading '+WeavyTransfer.download(c)); }
+async function downloadClip(c) {
+  try { notify('Downloading '+await WeavyTransfer.downloadConfigured(c,state.settings)); }
   catch(error) { notify(error.message || 'Download failed'); }
 }
 
@@ -1283,6 +1283,60 @@ function updateCustomDefaultsUI() {
   if (restoreBtn) restoreBtn.hidden = !active;
 }
 
+let downloadCounter=0;
+function previewTemplate() {
+  const input=document.getElementById('filename-template');
+  const message=document.getElementById('template-message');
+  const preview=document.getElementById('template-preview');
+  const check=WeavyDefaults.templateEntry(input.value);
+  let error=check.reason;
+  if (check.valid) {
+    try {
+      const n=check.value.includes('{n}')?WeavyTransfer.nextNumber(downloadCounter):1;
+      const date=new Date();
+      const sample={name:'Shot 04',group:'Studio'};
+      const format=(type,ext)=>WeavyTransfer.formatName({...sample,type},ext,check.value,n,date);
+      document.getElementById('filename-graph').textContent=format('json','json');
+      document.getElementById('filename-still').textContent=format('image','png');
+    } catch (e) { error=e.message; }
+  }
+  input.setAttribute('aria-invalid',String(!!error));
+  message.hidden=!error;
+  message.textContent=error ? error+'. Draft only. Press Esc to revert.' : '';
+  preview.hidden=!!error;
+  return error ? null : check.value;
+}
+function bindTemplate() {
+  const input=document.getElementById('filename-template');
+  function edit() {
+    const value=previewTemplate();
+    if (!value || value===state.settings.filenameTemplate) return;
+    state.settings.filenameTemplate=value;
+    saveSettings();
+  }
+  input.addEventListener('input',e=>{ if (!e.isComposing) edit(); });
+  input.addEventListener('compositionend',edit);
+  input.addEventListener('keydown',e=>{
+    if (e.isComposing||e.repeat||e.defaultPrevented) return;
+    if (e.code==='Escape') {
+      e.preventDefault();e.stopPropagation();
+      input.value=state.settings.filenameTemplate;previewTemplate();
+    } else if (e.code==='Enter') {e.preventDefault();edit();}
+  });
+  input.addEventListener('blur',()=>{if(previewTemplate())input.value=state.settings.filenameTemplate;});
+  document.querySelectorAll('#template-tools [data-token]').forEach(button=>button.onclick=()=>{
+    const token=button.textContent;
+    if (input.value.length-input.selectionEnd+input.selectionStart+token.length>120) {
+      notify('Use at most 120 characters');return;
+    }
+    input.setRangeText(token,input.selectionStart,input.selectionEnd,'end');
+    input.focus();edit();
+  });
+  function replace(value){input.value=value;edit();input.focus();input.select();}
+  document.getElementById('template-example').onclick=()=>replace('{project}_{shot}_{date}_{n}');
+  document.getElementById('template-reset').onclick=()=>replace(getEffectiveDefault('filenameTemplate'));
+}
+
 function renderSettings(force = false) {
   const s = state.settings;
   const set = (id, v) => { const e = document.getElementById(id); if (e && (force || document.activeElement !== e)) e.value = v; };
@@ -1292,6 +1346,9 @@ function renderSettings(force = false) {
   Object.keys(COLOR_CONFIG).forEach(k => syncColorControl(k, force));
   for (const [key, cfg] of Object.entries(SEGMENTED_CONFIG)) renderSegmented(cfg.name, s[key]);
 
+  const template=document.getElementById('filename-template');
+  if (template.getAttribute?.('aria-invalid')!=='true') set('filename-template',s.filenameTemplate);
+  previewTemplate();
   check('toolbar-popup',s.toolbarPopup);
   set('dock-size-num',s.dockButtonSize);
   set('max-versions-num',s.maxVersions);
@@ -1627,6 +1684,7 @@ const SETTING_LABELS = {
   captureSelectionMethod: 'Save method', verifySelectionCopy: 'Verify selection copy',
   smartAllowDebugger: 'Smart Debugger fallback', duplicateBehavior: 'Duplicate behavior',
   maxVersions: 'Keep versions', restoreClipboardAfterDebuggerPaste: 'Restore clipboard',
+  filenameTemplate:'Download filename', toolbarPopup:'Quick popup',
   quickPasteEnabled: 'Quick Paste Alt+1…9'
 };
 function formatSnapshotVal(key, val) {
@@ -1730,42 +1788,52 @@ function openSnapshotDialog({ initialText = '', mode = 'paste', scope = 'setting
     }
   };
   validate();
-  textarea.addEventListener('input', validate);
+  let readEpoch=0;
+  const edited=()=>{ ++readEpoch; validate(); };
+  textarea.addEventListener('input', edited);
 
-  const close = () => { if (dialog.open) dialog.close(); dialog.remove(); previousFocus?.focus?.({ preventScroll: true }); };
+  const close = () => { ++readEpoch; if (dialog.open) dialog.close(); dialog.remove(); previousFocus?.focus?.({ preventScroll: true }); };
   dialog.addEventListener('cancel', e => { e.preventDefault(); close(); });
   dialog.addEventListener('click', e => { if (e.target === dialog) close(); });
   dialog.querySelector('.history-close').onclick = close;
 
   dialog.querySelector('#wc-snap-fill-appearance').onclick = () => {
     textarea.value = JSON.stringify(WeavyDefaults.createSnapshot({ settings: state.settings, scope: 'appearance', saveState: savingSettings || settingsJobs.length ? 'pending' : 'saved' }), null, 2);
-    validate();
+    edited();
   };
   dialog.querySelector('#wc-snap-fill-settings').onclick = () => {
     textarea.value = JSON.stringify(WeavyDefaults.createSnapshot({ settings: state.settings, scope: 'settings', saveState: savingSettings || settingsJobs.length ? 'pending' : 'saved' }), null, 2);
-    validate();
+    edited();
   };
+  async function readSnapshot(read) {
+    if (dialog.hasAttribute('aria-busy')) return;
+    const token=++readEpoch;
+    const active=()=>dialog.isConnected && token===readEpoch;
+    try {
+      const text=await read();
+      if (!active()) return;
+      textarea.value=text;
+      validate();
+    } catch (error) {
+      if (!active()) return;
+      statusEl.textContent=error.message||'Unable to read snapshot. Paste JSON manually.';
+      statusEl.dataset.error='true';
+    }
+  }
   const fileInput=dialog.querySelector('#wc-snap-file');
   dialog.querySelector('#wc-snap-open-file').onclick=()=>fileInput.click();
-  fileInput.onchange=async()=>{
+  fileInput.onchange=()=>{
     const file=fileInput.files[0];fileInput.value='';
     if(!file)return;
-    try {
+    return readSnapshot(()=>{
       if(file.size>256*1024)throw Error('Use Import backup for large files');
-      textarea.value=await file.text();validate();
-    } catch (error) {
-      textarea.value='';validate();statusEl.textContent=error.message;statusEl.dataset.error='true';
-    }
+      return file.text();
+    });
   };
-  dialog.querySelector('#wc-snap-read-clip').onclick = async () => {
-    try {
-      textarea.value = await navigator.clipboard.readText();
-      validate();
-    } catch {
-      statusEl.textContent = 'Clipboard read blocked — paste manually with Ctrl+V';
-      statusEl.dataset.error = 'true';
-    }
-  };
+  dialog.querySelector('#wc-snap-read-clip').onclick=()=>readSnapshot(async()=>{
+    try { return await navigator.clipboard.readText(); }
+    catch { throw Error('Clipboard read blocked — paste manually with Ctrl+V'); }
+  });
   dialog.querySelector('#wc-snap-copy').onclick = async () => {
     try {
       await navigator.clipboard.writeText(textarea.value);
@@ -1778,10 +1846,17 @@ function openSnapshotDialog({ initialText = '', mode = 'paste', scope = 'setting
   async function commitSnapshot(promote) {
     const parsed=lastParsed;
     if (!parsed || dialog.hasAttribute('aria-busy')) return;
+    ++readEpoch;
     dialog.setAttribute('aria-busy','true');
+    const editors=dialog.querySelectorAll('textarea,input,#wc-snap-fill-settings,#wc-snap-fill-appearance,#wc-snap-read-clip,#wc-snap-open-file');
+    editors.forEach(el=>el.disabled=true);
     applyBtn.disabled=promoteBtn.disabled=true;
     try {
       Object.assign(state.settings,parsed.values);
+      if ('filenameTemplate' in parsed.values) {
+        document.getElementById('filename-template').value=parsed.values.filenameTemplate;
+        previewTemplate();
+      }
       saveSettings();renderSettings();
       if (!await drainSettings()) throw Error('Could not save. Try Apply again.');
       if (promote) await promoteValuesToLocalDefaults(parsed.values);
@@ -1792,7 +1867,7 @@ function openSnapshotDialog({ initialText = '', mode = 'paste', scope = 'setting
       statusEl.textContent=error.message || 'Could not save settings';
       statusEl.dataset.error='true';
       applyBtn.disabled=promoteBtn.disabled=!lastParsed;
-    } finally { dialog.removeAttribute('aria-busy'); }
+    } finally { editors.forEach(el=>el.disabled=false);dialog.removeAttribute('aria-busy'); }
   }
   applyBtn.onclick=()=>commitSnapshot(false);
   promoteBtn.onclick=()=>commitSnapshot(true);
@@ -1818,6 +1893,7 @@ function onGlobalKeydown(e) {
 }
 
 function attachListeners() {
+  bindTemplate();
   Object.keys(SLIDER_CONFIG).forEach(bindSliderControl);
   Object.keys(COLOR_CONFIG).forEach(bindColorControl);
 
@@ -2133,17 +2209,21 @@ async function init() {
   } catch (error) {
     console.warn('[WeavyClips] initializeDefaults failed in options:', error);
   }
-  chrome.storage.local.get(['clips', 'clipsRevision', 'settings', 'appearancePresets', 'customDefaults'], raw => {
+  chrome.storage.local.get(['clips', 'clipsRevision', 'settings', 'appearancePresets', 'customDefaults', 'downloadCounter'], raw => {
     if (chrome.runtime?.lastError) {
       console.error('[WeavyClips] Failed to read storage:', chrome.runtime.lastError.message);
       return;
     }
     const r = raw || {};
-    state.clips = r.clips || [];
-    clipStore.reset(state.clips, r.clipsRevision);
+    downloadCounter=Math.max(downloadCounter,r.downloadCounter??0);
+    if ((r.clipsRevision||0)>=clipStore.revision) {
+      state.clips = r.clips || [];
+      clipStore.reset(state.clips, r.clipsRevision);
+    }
     customPresets = WeavyAppearance.sanitizePresets(r.appearancePresets);
     customDefaults = validatedDefaults(r.customDefaults);
-    state.settings = normalizeSettings(r.settings || {});
+    if ((r.settings?._revision||0)>=acknowledgedRevision) state.settings = normalizeSettings(r.settings || {});
+    acknowledgedRevision=Number(state.settings._revision)||0;
     settingsSnapshot = { ...state.settings };
     document.querySelectorAll('[data-version]').forEach(el => { el.textContent = 'v' + chrome.runtime.getManifest().version; });
     normalizeClips(); renderUI(); attachListeners(); initNavigation(); updatePreviewAlignment();
@@ -2152,6 +2232,10 @@ async function init() {
 
 function onStorageChanged(ch, area) {
   if (area !== 'local') return;
+  if (ch.downloadCounter && ch.downloadCounter.newValue>downloadCounter) {
+    downloadCounter=ch.downloadCounter.newValue;
+    previewTemplate();
+  }
   if (ch.appearancePresets) { customPresets = WeavyAppearance.sanitizePresets(ch.appearancePresets.newValue); renderPresets(); }
   if (ch.customDefaults) {
     customDefaults = validatedDefaults(ch.customDefaults.newValue);
@@ -2160,6 +2244,7 @@ function onStorageChanged(ch, area) {
   if (ch.clips) { clipStore.receive(ch.clips.newValue || [], ch.clipsRevision?.newValue); normalizeClips(); }
   if (ch.settings) {
     if (Number(ch.settings.newValue?._revision || 0) < acknowledgedRevision) return;
+    acknowledgedRevision=Number(ch.settings.newValue?._revision)||0;
     const next = normalizeSettings(ch.settings.newValue || {});
     settingsJobs.forEach(patch => Object.assign(next, patch));
     const changed = Object.keys(next).some(k => k!=='_revision' && next[k] !== state.settings[k]);

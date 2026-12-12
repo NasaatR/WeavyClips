@@ -3,6 +3,7 @@
   const settings=Object.freeze({
   "themeMode": "custom",
   "toolbarPopup": true,
+  "filenameTemplate": "{name}",
   "accentColor": "#ffffff",
   "bgColor": "#1e1e1e",
   "borderRadius": 11,
@@ -59,6 +60,8 @@
       : { ...settings, ...raw };
     // Retain direct toolbar access for profiles upgraded from 2.8 and earlier.
     if (!Object.hasOwn(raw,'toolbarPopup')) s.toolbarPopup = false;
+    const template = templateEntry(raw.filenameTemplate);
+    s.filenameTemplate = template.valid ? template.value : settings.filenameTemplate;
     const oldSchema = Number(raw.settingsSchemaVersion || 0);
     let changed = false;
 
@@ -179,7 +182,24 @@
     maxVersions: ['versions', 'count']
   });
 
+  // Templates are portable, single filenames. Reject paths and unknown tokens
+  // before they can become a local default or a settings snapshot.
+  const filenameTokens = Object.freeze(['name','project','shot','date','n','type','time','group']);
+  function templateEntry(raw) {
+    if (typeof raw !== 'string' || !raw.trim() || raw.length > 120)
+      return {valid:false,reason:'Enter a template of 1–120 characters'};
+    const literal = raw.replace(/\{([a-z]+)\}/g,(token,key)=>filenameTokens.includes(key)?'x':token);
+    if (/[{}]/.test(literal)) return {valid:false,reason:'Use the listed tokens with matching braces'};
+    if (/[^\p{L}\p{M}\p{N} _().-]/u.test(literal) || literal.includes('..'))
+      return {valid:false,reason:'Use letters, numbers, spaces, dots, parentheses, dashes or underscores'};
+    if (!/[\p{L}\p{N}{]/u.test(raw)) return {valid:false,reason:'Include a name, number or token'};
+    const value=raw.trim().normalize('NFC');
+    if (value.length>120) return {valid:false,reason:'Enter a template of 1–120 characters'};
+    return {valid:true,value};
+  }
+
   function sanitizeSettingEntry(key, rawValue) {
+    if (key==='filenameTemplate') return templateEntry(rawValue);
     if (!PORTABLE_SETTINGS_KEYS.includes(key)) return { valid: false, reason: 'unknown' };
     if (typeof rawValue === 'object' || (typeof rawValue === 'string' && !rawValue.trim()))
       return {valid:false,reason:'invalid value'};
@@ -346,6 +366,6 @@
   globalThis.WeavyDefaults = {
     settings, migrateSettings, resolveMaxVersions,
     APPEARANCE_KEYS, PORTABLE_SETTINGS_KEYS, DOCK_MAX_WIDTH_SPEC, SETTING_UNITS,
-    sanitizeSettingEntry, createSnapshot, parseSnapshot, buildDefaultBackup
+    filenameTokens, templateEntry, sanitizeSettingEntry, createSnapshot, parseSnapshot, buildDefaultBackup
   };
 })();
