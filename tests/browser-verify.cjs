@@ -1643,18 +1643,19 @@ async function run() {
           };
         })()`;
         const openExtPopup = async (w, h, settleMs) => {
+          const popupUrl = `chrome-extension://${extId}/popup.html`;
           const { targetId: tid } = await extCdp.send('Target.createTarget', { url: 'about:blank' });
           const { sessionId: sid } = await extCdp.send('Target.attachToTarget', { targetId: tid, flatten: true });
           try {
             await extCdp.send('Page.enable', {}, sid);
             await extCdp.send('Runtime.enable', {}, sid);
             await extCdp.send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false }, sid);
-            const loaded = new Promise(resolve => {
-              const handler = () => { extCdp.events.get('Page.loadEventFired')?.delete(handler); resolve(); };
-              extCdp.on('Page.loadEventFired', handler);
-            });
-            await extCdp.send('Page.navigate', { url: `chrome-extension://${extId}/popup.html` }, sid);
-            await loaded;
+            await extCdp.send('Page.navigate', { url: popupUrl }, sid);
+            for (let i = 0; i < 400; i++) {
+              const ready = await extEval(sid, `location.href === ${JSON.stringify(popupUrl)} && document.readyState === 'complete' && !!document.querySelector('#save')`);
+              if (ready) break;
+              await waitMs(10);
+            }
             const frame0 = await extEval(sid, extMeasureExpr);
             await waitMs(settleMs);
             const settled = await extEval(sid, extMeasureExpr);
