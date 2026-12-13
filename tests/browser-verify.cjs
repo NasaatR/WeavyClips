@@ -1577,6 +1577,15 @@ async function run() {
     assert.equal(restoredServed.list[1], 268);
     pass('Served popup preserves 384px intrinsic geometry from 25x25 & 100x100 and compacts cleanly at 384x430');
 
+    // Release the primary browser before spawning the unpacked-extension Chromium instance.
+    if (cdp) { try { cdp.close(); } catch {} cdp = null; }
+    if (proc) {
+      const mainExited = new Promise(r => proc.once('exit', r));
+      try { proc.kill(); } catch {}
+      await Promise.race([mainExited, waitMs(1500)]);
+      proc = null;
+    }
+
     // 14. Real unpacked MV3 extension AutoResize verification via Playwright unbranded Chromium (--load-extension).
     const extBrowserPath = findPlaywrightChromium();
     if (!extBrowserPath) {
@@ -1607,13 +1616,25 @@ async function run() {
           extPageErrors.push(ex?.exception?.description || ex?.text || 'Uncaught exception');
         });
         let extId = null;
-        for (let i = 0; i < 60; i++) {
+        let seenTargets = [];
+        for (let i = 0; i < 60 && !extId; i++) {
           const { targetInfos } = await extCdp.send('Target.getTargets');
-          const sw = targetInfos.find(t => t.url.startsWith('chrome-extension://') && t.url.endsWith('/background.js'));
-          if (sw) { extId = new URL(sw.url).host; break; }
-          await waitMs(150);
+          seenTargets = targetInfos.map(t => `${t.type}:${t.url}`);
+          const candidates = targetInfos.filter(t => t.type === 'service_worker' && t.url.startsWith('chrome-extension://') && t.url.endsWith('/background.js'));
+          for (const sw of candidates) {
+            try {
+              const { sessionId: swSid } = await extCdp.send('Target.attachToTarget', { targetId: sw.targetId, flatten: true });
+              const res = await extCdp.send('Runtime.evaluate', { expression: 'chrome.runtime?.getManifest?.().name', returnByValue: true }, swSid);
+              await extCdp.send('Target.detachFromTarget', { sessionId: swSid }).catch(() => {});
+              if (res.result?.value === 'Weavy Clips') {
+                extId = new URL(sw.url).host;
+                break;
+              }
+            } catch {}
+          }
+          if (!extId) await waitMs(150);
         }
-        assert.ok(extId, `Failed to load unpacked WeavyClips extension via ${extBrowserPath}`);
+        assert.ok(extId, `Failed to load unpacked WeavyClips extension via ${extBrowserPath}; targets=${JSON.stringify(seenTargets)}`);
         const extEval = async (sid, expression) => {
           const res = await extCdp.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }, sid);
           if (res.exceptionDetails) {
@@ -1650,11 +1671,18 @@ async function run() {
             await extCdp.send('Page.enable', {}, sid);
             await extCdp.send('Runtime.enable', {}, sid);
             await extCdp.send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false }, sid);
-            await extCdp.send('Page.navigate', { url: popupUrl }, sid);
-            for (let i = 0; i < 400; i++) {
-              const ready = await extEval(sid, `location.href === ${JSON.stringify(popupUrl)} && document.readyState === 'complete' && !!document.querySelector('#save')`);
-              if (ready) break;
-              await waitMs(10);
+            const navRes = await extCdp.send('Page.navigate', { url: popupUrl }, sid);
+            let isReady = false;
+            for (let i = 0; i < 200; i++) {
+              try {
+                isReady = await extEval(sid, `location.href === ${JSON.stringify(popupUrl)} && document.readyState === 'complete' && !!document.querySelector('#save')`);
+                if (isReady) break;
+              } catch {}
+              await waitMs(50);
+            }
+            if (!isReady) {
+              const diag = await extEval(sid, `({ href: location.href, title: document.title, readyState: document.readyState, html: document.documentElement?.outerHTML?.slice(0, 300) })`).catch(e => String(e));
+              throw new Error(`Popup did not load (${extBrowserPath}, extId=${extId}, navRes=${JSON.stringify(navRes)}, diag=${JSON.stringify(diag)})`);
             }
             const frame0 = await extEval(sid, extMeasureExpr);
             await waitMs(settleMs);
