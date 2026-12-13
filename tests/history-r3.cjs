@@ -132,3 +132,81 @@ test('Live edits update facets, close a filtered-out item and keep focus on a su
   assert.equal($('history-project').value,'t:#лето');
   assert.ok([...$('history-project').options].some(o=>o.value==='t:#spring'));
 });
+
+test('syncPopupBounds defers chrome-extension bounds clamping and ignores 25x25/100x100 AutoResize bootstrap',async ctx=>{
+  const {window,document}=parseHTML(read('popup.html'));
+  const root=document.documentElement;
+  const timers=[];
+  let nextId=1;
+  const fakeSetTimeout=(fn,ms)=>{const id=nextId++;timers.push({id,fn,ms,cleared:false});return id;};
+  const fakeClearTimeout=id=>{const t=timers.find(x=>x.id===id);if(t)t.cleared=true;};
+  let innerW=25,innerH=25,scrollH=506;
+  Object.defineProperty(window,'location',{value:{protocol:'chrome-extension:'},configurable:true});
+  Object.defineProperty(window,'innerWidth',{get:()=>innerW,configurable:true});
+  Object.defineProperty(window,'innerHeight',{get:()=>innerH,configurable:true});
+  Object.defineProperty(root,'scrollHeight',{get:()=>scrollH,configurable:true});
+  const proto=window.HTMLElement.prototype;
+  proto.focus=()=>{};proto.scrollIntoView=()=>{};
+  const chrome={
+    runtime:{sendMessage:async()=>({success:true})},
+    storage:{local:{get:async()=>({clips:[],clipsRevision:0,settings:{themeMode:'dark'}})},onChanged:{addListener(){},removeListener(){}}}
+  };
+  const page=vm.createContext({window,document,navigator:{language:'en'},chrome,clearTimeout:fakeClearTimeout,setTimeout:fakeSetTimeout,
+    WeavyTransfer:{write:async()=>{},downloadConfigured:async()=>'x.txt'}});
+  for(const file of ['appearance.js','factory.js','clips.js','ui.js','popup.js'])vm.runInContext(read(file),page,{filename:file});
+  await settle();
+  ctx.after(()=>window.dispatchEvent(new window.Event('pagehide')));
+
+  // Frame 0 on chrome-extension: bounds timer is scheduled at ~160ms; no premature narrowing or compact height.
+  const boundsJob=timers.find(t=>t.ms===160);
+  assert.ok(boundsJob,'160ms bounds settle timer scheduled on chrome-extension:');
+  assert.equal(root.style.getPropertyValue('--popup-w'),'');
+  assert.equal(root.hasAttribute('data-popup-compact-h'),false);
+
+  // Early resize while AutoResize timer is still pending must be ignored.
+  innerW=320;innerH=430;
+  window.dispatchEvent(new window.Event('resize'));
+  assert.equal(root.style.getPropertyValue('--popup-w'),'');
+  assert.equal(root.hasAttribute('data-popup-compact-h'),false);
+
+  // Even after timer fires at 25x25 or 100x100, width/height stay uncompressed.
+  innerW=25;innerH=25;
+  boundsJob.fn();
+  assert.equal(root.style.getPropertyValue('--popup-w'),'');
+  assert.equal(root.hasAttribute('data-popup-compact-h'),false);
+  innerW=100;innerH=100;
+  window.dispatchEvent(new window.Event('resize'));
+  assert.equal(root.style.getPropertyValue('--popup-w'),'');
+  assert.equal(root.hasAttribute('data-popup-compact-h'),false);
+
+  // Expanded natural desktop size (384x506, scrollHeight 506) does not trigger compact height.
+  innerW=384;innerH=506;scrollH=506;
+  window.dispatchEvent(new window.Event('resize'));
+  assert.equal(root.style.getPropertyValue('--popup-w'),'');
+  assert.equal(root.hasAttribute('data-popup-compact-h'),false);
+
+  // Constrained narrow + short viewport (320x430 with 506px content) activates bounds adaptation cleanly.
+  innerW=320;innerH=430;scrollH=506;
+  window.dispatchEvent(new window.Event('resize'));
+  assert.equal(root.style.getPropertyValue('--popup-w'),'320px');
+  assert.equal(root.hasAttribute('data-popup-w-360'),true);
+  assert.equal(root.hasAttribute('data-popup-w-340'),true);
+  assert.equal(root.hasAttribute('data-popup-w-302'),false);
+  assert.equal(root.hasAttribute('data-popup-compact-h'),true);
+  assert.equal(root.style.getPropertyValue('--popup-h'),'430px');
+
+  // Expanding back to 384x580 clears all compact overrides.
+  innerW=384;innerH=580;scrollH=506;
+  window.dispatchEvent(new window.Event('resize'));
+  assert.equal(root.style.getPropertyValue('--popup-w'),'');
+  assert.equal(root.hasAttribute('data-popup-w-340'),false);
+  assert.equal(root.hasAttribute('data-popup-compact-h'),false);
+  assert.equal(root.style.getPropertyValue('--popup-h'),'');
+
+  // pagehide tears down resize listener so later events do nothing.
+  window.dispatchEvent(new window.Event('pagehide'));
+  innerW=320;innerH=430;
+  window.dispatchEvent(new window.Event('resize'));
+  assert.equal(root.style.getPropertyValue('--popup-w'),'');
+  assert.equal(root.hasAttribute('data-popup-compact-h'),false);
+});

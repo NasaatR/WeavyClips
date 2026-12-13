@@ -3,7 +3,7 @@
 **English** · [Русский](README-RU.md)
 
 [![Check extension](https://github.com/NasaatR/WeavyClips/actions/workflows/check.yml/badge.svg)](https://github.com/NasaatR/WeavyClips/actions/workflows/check.yml)
-![Version 2.11.0](https://img.shields.io/badge/version-2.11.0-161616?style=flat)
+![Version 2.11.1](https://img.shields.io/badge/version-2.11.1-161616?style=flat)
 ![Chrome MV3 116+](https://img.shields.io/badge/Chrome-MV3%20(116%2B)-2b2b2b?style=flat)
 ![Local-Only Storage](https://img.shields.io/badge/storage-100%25%20local-2b2b2b?style=flat)
 ![Zero Runtime Dependencies](https://img.shields.io/badge/dependencies-0-2b2b2b?style=flat)
@@ -16,6 +16,10 @@ Weavy Clips stores prompts, JSON subgraphs and images in your Chrome profile. Th
 2. Click a pinned clip to paste. **Shift-click** to copy it instead. Right-click for Download, Rename, Update and Version history.
 3. If the canvas does not acknowledge the paste, check it first. **Copy instead** puts the clip on the clipboard so you can paste manually. The extension sends only one paste event.
 4. Open **Library** for filters, reordering and locks. Use the sliders button to open Settings in the configured tab or side panel. **Clips Manager** can edit text and JSON, duplicate clips, assign groups, inspect history and sort by usage or recency.
+
+## Changes in 2.11.1
+
+- **Toolbar popup AutoResize fix:** Added frame-0 pixel dimensions (`--popup-w: 384px`) in `popup.html`, removed `max-width: 100vw` and frame-0 `100dvh` compression from `popup.css`, and deferred narrow/short viewport adaptation behind `syncPopupBounds()` so Chromium always expands the popup cleanly to `384px` without clipping.
 
 ## Changes in 2.11.0
 

@@ -13,7 +13,8 @@
 }
 *{box-sizing:border-box}
 [hidden]{display:none!important}
-body{margin:0;width:384px;max-width:100vw;padding:15px;display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+html{width:var(--popup-w,384px);min-width:240px}
+body{margin:0;width:var(--popup-w,384px);min-width:240px;padding:15px;display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
 h1{font-size:15px;font-weight:650;letter-spacing:-.3px;flex:1;margin:0}
 header,.filters,.row,.search,.clip,#pages,#save {display:flex;align-items:center;gap:8px}
 button,input,select{font:inherit;color:inherit;background:transparent;border:0;min-width:0}
@@ -72,7 +73,6 @@ kbd{font:11px/1.25 system-ui;border:1px solid color-mix(in srgb,currentColor 30%
   #status[data-kind],main{animation:appear .16s ease-out}
   @keyframes appear{from{opacity:.55;translate:0 3px}to{opacity:1;translate:0 0}}
 }
-@media(max-width:340px){body{padding:10px}.search kbd{display:none}.filters button{padding-inline:7px}}
 @media(forced-colors:active){button,select,.search,.row[data-current]{border:1px solid ButtonText}button[aria-pressed=true],.row[data-current]{outline:2px solid Highlight;outline-offset:-2px}}
 
 
@@ -118,7 +118,7 @@ main:has(#pages:not([hidden])) #list.history-list {height:149px}
 #list.history-list .clip {padding-block:3px}
 
 #lightbox {
-  width:calc(100% - 24px);max-width:440px;max-height:calc(100dvh - 24px);
+  width:calc(100% - 24px);max-width:440px;max-height:calc(var(--popup-h,506px) - 24px);
   padding:15px;overflow:auto;margin:auto;border:1px solid var(--line);
   border-radius:14px;color:var(--fg);background:var(--bg);box-shadow:0 12px 40px #0005
 }
@@ -131,7 +131,7 @@ main:has(#pages:not([hidden])) #list.history-list {height:149px}
 #light-status {overflow-wrap:anywhere;max-height:42px;overflow:auto}
 #light-status:empty {display:none}
 #light-media {
-  display:flex;min-width:0;min-height:110px;height:min(54dvh,310px);
+  display:flex;min-width:0;min-height:110px;height:min(310px,calc(var(--popup-h,506px) * 0.54));
   background:var(--hover);border:1px solid var(--line);border-radius:9px;overflow:auto;overscroll-behavior:contain
 }
 #light-media pre {margin:0;padding:12px;white-space:pre-wrap;overflow-wrap:anywhere;min-width:0;font:13px/1.55 ui-monospace,monospace;user-select:text}
@@ -140,30 +140,25 @@ main:has(#pages:not([hidden])) #list.history-list {height:149px}
 #light-download {margin-inline-start:auto}
 #light-copy {background:var(--accent);color:var(--ink);font-weight:600;justify-content:center;min-width:92px}
 #status {max-height:45px;overflow:auto}
-@media (max-width:360px) {
-  .filters button {padding-inline:6px}
-  .light-foot {gap:5px}
-  #lightbox {padding:12px}
-  #status {font-size:11px}
-  .clip {gap:6px;padding-inline:5px}
-  #count {font-size:11px}
-}
-@media (max-width:340px) {
-  .filters {gap:2px}
-  .filters button {padding-inline:5px}
-  .history-head {gap:4px}
-  .history-head button {padding-inline:3px}
-}
-@media (max-height:545px) {
-  body {gap:8px;padding-block:8px}
-  #list {height:clamp(110px,100dvh - 270px,268px)}
-  #list.history-list {height:clamp(80px,100dvh - 345px,184px)}
-  main:has(#pages:not([hidden])) #list.history-list {height:clamp(80px,100dvh - 380px,149px)}
-}
-@media (max-width:302px) {
-  .filters {flex-wrap:wrap}
-  #count,.clip .type,#save kbd {display:none}
-}
+html[data-popup-w-360] .filters button {padding-inline:6px}
+html[data-popup-w-360] .light-foot {gap:5px}
+html[data-popup-w-360] #lightbox {padding:12px}
+html[data-popup-w-360] #status {font-size:11px}
+html[data-popup-w-360] .clip {gap:6px;padding-inline:5px}
+html[data-popup-w-360] #count {font-size:11px}
+html[data-popup-w-340] body {padding:10px}
+html[data-popup-w-340] .search kbd {display:none}
+html[data-popup-w-340] .filters {gap:2px}
+html[data-popup-w-340] .filters button {padding-inline:5px}
+html[data-popup-w-340] .history-head {gap:4px}
+html[data-popup-w-340] .history-head button {padding-inline:3px}
+html[data-popup-compact-h] {height:var(--popup-h)}
+html[data-popup-compact-h] body {min-height:var(--popup-h);grid-template-rows:auto minmax(0,1fr) auto;gap:8px;padding-block:8px}
+html[data-popup-compact-h] #list {height:clamp(110px,calc(var(--popup-h,545px) - 270px),268px)}
+html[data-popup-compact-h] #list.history-list {height:clamp(80px,calc(var(--popup-h,545px) - 345px),184px)}
+html[data-popup-compact-h] main:has(#pages:not([hidden])) #list.history-list {height:clamp(80px,calc(var(--popup-h,545px) - 380px),149px)}
+html[data-popup-w-302] .filters {flex-wrap:wrap}
+html[data-popup-w-302] #count,html[data-popup-w-302] .clip .type,html[data-popup-w-302] #save kbd {display:none}
 @media(prefers-reduced-motion:no-preference) {
   #lightbox[open],#light-media>* ,#peek-media>* {animation:appear .15s cubic-bezier(.2,0,0,1)}
   .square svg,#peek [data-icon] {transition:transform .15s cubic-bezier(.2,0,0,1)}

@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.11.1 — 2026-12-13
+
+- Fix MV3 toolbar popup AutoResize clipping: add synchronous frame-0 pixel width (`--popup-w: 384px`) in `popup.html`, remove frame-0 `max-width: 100vw` and unconditional `100dvh` list compression from `popup.css`, and defer narrow/short viewport adaptation behind `syncPopupBounds()` (`160ms` settle on `chrome-extension:`).
+- Add unit and live unpacked Chromium (`--load-extension`) `25×25` and `100×100` AutoResize bootstrap regression checks in `tests/browser-verify.cjs`, `tests/upgrade.cjs`, and `tests/history-r3.cjs`.
+
 ## 2.11.0 — 2026-12-12
 
 - Recognize equivalent batch re-grabs, guard delayed clipboard reads and preserve a retryable draft.

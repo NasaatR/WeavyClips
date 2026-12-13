@@ -20,7 +20,7 @@ function fixture(parts={}){
 function gray(hex){assert.match(hex,/^#[a-f0-9]{6}$/i);assert.equal(new Set(hex.slice(1).match(/../g)).size,1,hex);}
 test('manifest, options, popup and module order agree with the release',()=>{
   const m=JSON.parse(read('manifest.json'));
-  assert.equal(m.version,'2.11.0');
+  assert.equal(m.version,'2.11.1');
   assert.equal(m.manifest_version,3);
   assert.deepEqual(m.host_permissions,['*://app.weavy.ai/*']);
   assert.deepEqual(m.content_scripts[0].matches,m.host_permissions);
@@ -219,4 +219,14 @@ test('project pills use stable accents independent of locale and cannot inject C
   assert.notEqual(pillColor('мтс'),pillColor('втб'));
   assert.equal(pillColor('  Помощь '),pillColor('помощь'));
   assert.match(pillColor('"><svg style=bad>'),/^hsl\(\d{1,3} 82% 55%\)$/);
+});
+
+test('popup avoids frame-0 100vw/100dvh AutoResize deadlocks and defines synchronous 384px width',()=>{
+  const html=read('popup.html'),css=read('popup.css');
+  assert.match(html,/<style>[\s\S]*width:var\(--popup-w,384px\)[\s\S]*<\/style>/);
+  assert.doesNotMatch(css,/100(?:vw|dvh)|54dvh/);
+  assert.match(css,/html\{width:var\(--popup-w,384px\)/);
+  assert.match(css,/body\{[^}]*width:var\(--popup-w,384px\)/);
+  assert.doesNotMatch(css,/@media\s*\(max-height:545px\)/);
+  assert.match(css,/html\[data-popup-compact-h\]\s+#list\s*\{height:clamp\(/);
 });

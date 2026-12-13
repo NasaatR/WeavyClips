@@ -33,6 +33,47 @@ function findBrowser() {
   return null;
 }
 
+// Branded Google Chrome 137+ disables --load-extension; locate unbranded Playwright Chromium.
+function findPlaywrightChromium() {
+  const explicit = [process.env.PLAYWRIGHT_CHROMIUM_PATH, process.env.CHROMIUM_PATH].filter(Boolean);
+  for (const p of explicit) {
+    if (fs.existsSync(p)) return p;
+  }
+  const roots = [
+    process.env.PLAYWRIGHT_BROWSERS_PATH && process.env.PLAYWRIGHT_BROWSERS_PATH !== '0'
+      ? process.env.PLAYWRIGHT_BROWSERS_PATH
+      : null,
+    process.platform === 'win32'
+      ? path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'ms-playwright')
+      : null,
+    path.join(os.homedir(), '.cache', 'ms-playwright'),
+    path.join(os.homedir(), 'Library', 'Caches', 'ms-playwright')
+  ].filter(Boolean);
+  for (const root of roots) {
+    if (!fs.existsSync(root)) continue;
+    const revisions = fs.readdirSync(root)
+      .filter(name => /^chromium-\d+$/.test(name))
+      .sort((a, b) => Number(b.slice(9)) - Number(a.slice(9)));
+    for (const rev of revisions) {
+      const candidates = [
+        path.join(root, rev, 'chrome-win64', 'chrome.exe'),
+        path.join(root, rev, 'chrome-win', 'chrome.exe'),
+        path.join(root, rev, 'chrome-linux64', 'chrome'),
+        path.join(root, rev, 'chrome-linux', 'chrome'),
+        path.join(root, rev, 'chrome-mac-arm64', 'Google Chrome for Testing.app', 'Contents', 'MacOS', 'Google Chrome for Testing'),
+        path.join(root, rev, 'chrome-mac', 'Chromium.app', 'Contents', 'MacOS', 'Chromium')
+      ];
+      for (const bin of candidates) {
+        if (fs.existsSync(bin)) return bin;
+      }
+    }
+  }
+  for (const bin of ['/usr/bin/chromium', '/usr/bin/chromium-browser']) {
+    if (fs.existsSync(bin)) return bin;
+  }
+  return null;
+}
+
 const PNG_1X1 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
 
 function buildWeavyHostHtml() {
@@ -364,7 +405,7 @@ function startStaticServer() {
   return new Promise(resolve => server.listen(0, '127.0.0.1', () => resolve(server)));
 }
 
-async function launchChrome(browserPath, userDataDir) {
+async function launchChrome(browserPath, userDataDir, extraArgs = []) {
   const args = [
     '--headless=new',
     '--lang=en-US',
@@ -373,6 +414,7 @@ async function launchChrome(browserPath, userDataDir) {
     '--no-default-browser-check',
     '--remote-debugging-port=0',
     `--user-data-dir=${userDataDir}`,
+    ...extraArgs,
     'about:blank'
   ];
   if (process.platform === 'linux' && process.env.CI) args.splice(1, 0, '--no-sandbox');
@@ -1483,6 +1525,187 @@ async function run() {
     assert.equal(await evalJs(`document.querySelector('#lightbox').open`),false);
     assert.equal(await evalJs(`document.querySelector('#light-media').childElementCount`),0);
     pass('A live metadata edit updates both previews and deletion closes the preview before another copy');
+
+    // 13. Popup AutoResize bootstrap guard (25x25, 100x100) and compact height adaptation on served popup.html.
+    const measurePopup = () => evalJs(`(() => {
+      const b = document.body.getBoundingClientRect();
+      const m = document.querySelector('main').getBoundingClientRect();
+      const l = document.querySelector('#list').getBoundingClientRect();
+      const s = document.querySelector('#save').getBoundingClientRect();
+      const mg = document.querySelector('#manage').getBoundingClientRect();
+      const r = document.documentElement;
+      return {
+        protocol: location.protocol,
+        inner: [innerWidth, innerHeight],
+        body: [Math.round(b.width), Math.round(b.height)],
+        scrollWidth: r.scrollWidth,
+        scrollHeight: r.scrollHeight,
+        main: [Math.round(m.width), Math.round(m.height)],
+        list: [Math.round(l.width), Math.round(l.height)],
+        saveBottom: Math.round(s.bottom),
+        manageRight: Math.round(mg.right),
+        compactH: r.hasAttribute('data-popup-compact-h'),
+        w340: r.hasAttribute('data-popup-w-340')
+      };
+    })()`);
+    for (const [bw, bh] of [[25, 25], [100, 100]]) {
+      await cdp.send('Emulation.setDeviceMetricsOverride', { width: bw, height: bh, deviceScaleFactor: 1, mobile: false }, sessionId);
+      const loadDone = new Promise(resolve => {
+        const handler = () => { cdp.events.get('Page.loadEventFired')?.delete(handler); resolve(); };
+        cdp.on('Page.loadEventFired', handler);
+      });
+      await cdp.send('Page.navigate', { url: baseUrl + '/popup.html' }, sessionId);
+      await loadDone;
+      await waitMs(180);
+      const m = await measurePopup();
+      assert.equal(m.body[0], 384, `Served popup ${bw}x${bh} stuck at width ${m.body[0]}: ${JSON.stringify(m)}`);
+      assert.equal(m.scrollWidth, 384, `Served popup ${bw}x${bh} scrollWidth=${m.scrollWidth}: ${JSON.stringify(m)}`);
+      assert.equal(m.main[0], 354, `Served popup ${bw}x${bh} main width=${m.main[0]}: ${JSON.stringify(m)}`);
+      assert.equal(m.list[1], 268, `Served popup ${bw}x${bh} list height=${m.list[1]}: ${JSON.stringify(m)}`);
+      assert.ok(m.body[1] >= 495, `Served popup ${bw}x${bh} body height=${m.body[1]}: ${JSON.stringify(m)}`);
+      assert.equal(m.compactH, false, `Served popup ${bw}x${bh} should not activate compactH`);
+    }
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 384, height: 430, deviceScaleFactor: 1, mobile: false }, sessionId);
+    await waitMs(160);
+    const shortServed = await measurePopup();
+    assert.equal(shortServed.compactH, true, `Short 384x430 popup should compact: ${JSON.stringify(shortServed)}`);
+    assert.ok(shortServed.saveBottom <= 430 && shortServed.body[1] >= 429 && shortServed.body[1] <= 431, `Short 384x430 popup bounds: ${JSON.stringify(shortServed)}`);
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 384, height: 580, deviceScaleFactor: 1, mobile: false }, sessionId);
+    await waitMs(160);
+    const restoredServed = await measurePopup();
+    assert.equal(restoredServed.compactH, false);
+    assert.equal(restoredServed.list[1], 268);
+    pass('Served popup preserves 384px intrinsic geometry from 25x25 & 100x100 and compacts cleanly at 384x430');
+
+    // 14. Real unpacked MV3 extension AutoResize verification via Playwright unbranded Chromium (--load-extension).
+    const extBrowserPath = findPlaywrightChromium();
+    if (!extBrowserPath) {
+      if (process.env.REQUIRE_EXTENSION_VERIFY === '1') {
+        throw new Error('Playwright Chromium missing for --load-extension verification');
+      }
+      console.log('SKIP unpacked --load-extension AutoResize check (no unbranded Playwright Chromium found)');
+    } else {
+      const extProfile = fs.mkdtempSync(path.join(os.tmpdir(), 'wc-ext-cdp-'));
+      let extProc = null;
+      let extCdp = null;
+      try {
+        const extLaunched = await launchChrome(extBrowserPath, extProfile, [
+          `--disable-extensions-except=${ROOT}`,
+          `--load-extension=${ROOT}`
+        ]);
+        extProc = extLaunched.proc;
+        extCdp = await CDP.connect(extLaunched.wsUrl);
+        const extConsoleErrors = [];
+        const extPageErrors = [];
+        extCdp.on('Runtime.consoleAPICalled', params => {
+          if (params.type === 'error') {
+            extConsoleErrors.push(params.args.map(a => a.value ?? a.description ?? '').join(' '));
+          }
+        });
+        extCdp.on('Runtime.exceptionThrown', params => {
+          const ex = params.exceptionDetails;
+          extPageErrors.push(ex?.exception?.description || ex?.text || 'Uncaught exception');
+        });
+        let extId = null;
+        for (let i = 0; i < 60; i++) {
+          const { targetInfos } = await extCdp.send('Target.getTargets');
+          const sw = targetInfos.find(t => t.url.startsWith('chrome-extension://') && t.url.endsWith('/background.js'));
+          if (sw) { extId = new URL(sw.url).host; break; }
+          await waitMs(150);
+        }
+        assert.ok(extId, `Failed to load unpacked WeavyClips extension via ${extBrowserPath}`);
+        const extEval = async (sid, expression) => {
+          const res = await extCdp.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }, sid);
+          if (res.exceptionDetails) {
+            throw new Error('Extension eval error: ' + (res.exceptionDetails.exception?.description || res.exceptionDetails.text));
+          }
+          return res.result?.value;
+        };
+        const extMeasureExpr = `(() => {
+          const b = document.body.getBoundingClientRect();
+          const m = document.querySelector('main').getBoundingClientRect();
+          const l = document.querySelector('#list').getBoundingClientRect();
+          const s = document.querySelector('#save').getBoundingClientRect();
+          const mg = document.querySelector('#manage').getBoundingClientRect();
+          const r = document.documentElement;
+          return {
+            protocol: location.protocol,
+            inner: [innerWidth, innerHeight],
+            body: [Math.round(b.width), Math.round(b.height)],
+            scrollWidth: r.scrollWidth,
+            scrollHeight: r.scrollHeight,
+            main: [Math.round(m.width), Math.round(m.height)],
+            list: [Math.round(l.width), Math.round(l.height)],
+            saveBottom: Math.round(s.bottom),
+            manageRight: Math.round(mg.right),
+            compactH: r.hasAttribute('data-popup-compact-h'),
+            w340: r.hasAttribute('data-popup-w-340')
+          };
+        })()`;
+        const openExtPopup = async (w, h, settleMs) => {
+          const { targetId: tid } = await extCdp.send('Target.createTarget', { url: 'about:blank' });
+          const { sessionId: sid } = await extCdp.send('Target.attachToTarget', { targetId: tid, flatten: true });
+          try {
+            await extCdp.send('Page.enable', {}, sid);
+            await extCdp.send('Runtime.enable', {}, sid);
+            await extCdp.send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false }, sid);
+            const loaded = new Promise(resolve => {
+              const handler = () => { extCdp.events.get('Page.loadEventFired')?.delete(handler); resolve(); };
+              extCdp.on('Page.loadEventFired', handler);
+            });
+            await extCdp.send('Page.navigate', { url: `chrome-extension://${extId}/popup.html` }, sid);
+            await loaded;
+            const frame0 = await extEval(sid, extMeasureExpr);
+            await waitMs(settleMs);
+            const settled = await extEval(sid, extMeasureExpr);
+            return { frame0, settled };
+          } finally {
+            await extCdp.send('Target.closeTarget', { targetId: tid }).catch(() => {});
+          }
+        };
+
+        for (const [bw, bh] of [[25, 25], [100, 100]]) {
+          const { frame0, settled } = await openExtPopup(bw, bh, 260);
+          for (const [stage, m] of [['frame0', frame0], ['settled', settled]]) {
+            assert.equal(m.protocol, 'chrome-extension:');
+            assert.equal(m.body[0], 384, `Unpacked ${bw}x${bh} (${stage}) body width=${m.body[0]}: ${JSON.stringify(m)}`);
+            assert.equal(m.scrollWidth, 384, `Unpacked ${bw}x${bh} (${stage}) scrollWidth=${m.scrollWidth}: ${JSON.stringify(m)}`);
+            assert.equal(m.main[0], 354, `Unpacked ${bw}x${bh} (${stage}) main width=${m.main[0]}: ${JSON.stringify(m)}`);
+            assert.equal(m.list[1], 268, `Unpacked ${bw}x${bh} (${stage}) list height=${m.list[1]}: ${JSON.stringify(m)}`);
+            assert.ok(m.body[1] >= 495, `Unpacked ${bw}x${bh} (${stage}) body height=${m.body[1]}: ${JSON.stringify(m)}`);
+            assert.equal(m.compactH, false, `Unpacked ${bw}x${bh} (${stage}) compactH must stay false`);
+            assert.equal(m.w340, false, `Unpacked ${bw}x${bh} (${stage}) w340 must stay false`);
+          }
+        }
+        const desktop = (await openExtPopup(384, 506, 260)).settled;
+        assert.equal(desktop.body[0], 384);
+        assert.equal(desktop.list[1], 268);
+        assert.equal(desktop.compactH, false);
+        assert.ok(desktop.saveBottom <= 506);
+
+        const narrow = (await openExtPopup(320, 568, 260)).settled;
+        assert.equal(narrow.body[0], 320);
+        assert.ok(narrow.scrollWidth <= 320 && narrow.manageRight <= 320 && narrow.saveBottom <= 568, JSON.stringify(narrow));
+        assert.equal(narrow.w340, true);
+
+        const shortExt = (await openExtPopup(384, 430, 260)).settled;
+        assert.equal(shortExt.compactH, true);
+        assert.equal(shortExt.body[0], 384);
+        assert.ok(shortExt.body[1] >= 429 && shortExt.body[1] <= 431 && shortExt.saveBottom <= 430, JSON.stringify(shortExt));
+
+        assert.equal(extConsoleErrors.length, 0, 'Unpacked extension console errors: ' + extConsoleErrors.join('; '));
+        assert.equal(extPageErrors.length, 0, 'Unpacked extension page errors: ' + extPageErrors.join('; '));
+        pass(`Unpacked MV3 extension (${path.basename(extBrowserPath)}) expands cleanly to 384px from 25x25 & 100x100 and adapts at 320x568 & 384x430`);
+      } finally {
+        if (extCdp) try { extCdp.close(); } catch {}
+        if (extProc) {
+          const exited = new Promise(r => extProc.once('exit', r));
+          try { extProc.kill(); } catch {}
+          await Promise.race([exited, waitMs(1500)]);
+        }
+        try { fs.rmSync(extProfile, { recursive: true, force: true }); } catch {}
+      }
+    }
 
 
     assert.equal(consoleErrors.length, 0, 'Console errors found: ' + consoleErrors.join('; '));

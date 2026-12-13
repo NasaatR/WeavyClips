@@ -3,7 +3,7 @@
 [English](README.md) · **Русский**
 
 [![Check extension](https://github.com/NasaatR/WeavyClips/actions/workflows/check.yml/badge.svg)](https://github.com/NasaatR/WeavyClips/actions/workflows/check.yml)
-![Version 2.11.0](https://img.shields.io/badge/version-2.11.0-161616?style=flat)
+![Version 2.11.1](https://img.shields.io/badge/version-2.11.1-161616?style=flat)
 ![Chrome MV3 116+](https://img.shields.io/badge/Chrome-MV3%20(116%2B)-2b2b2b?style=flat)
 ![Local-Only Storage](https://img.shields.io/badge/storage-100%25%20local-2b2b2b?style=flat)
 ![Zero Runtime Dependencies](https://img.shields.io/badge/dependencies-0-2b2b2b?style=flat)
@@ -16,6 +16,10 @@ Weavy Clips сохраняет промпты, JSON-графы и изображ
 2. Нажмите закреплённый клип для вставки. Клик с Shift копирует клип в буфер. Правая кнопка открывает меню со скачиванием, переименованием, обновлением и историей.
 3. Если появилось **Paste unconfirmed**, проверьте холст. Расширение отправляет событие вставки один раз. Если ничего не появилось, нажмите **Copy instead** и вставьте вручную.
 4. В **Library** можно изменить порядок, отфильтровать или заблокировать клипы. Кнопка с ползунками открывает настройки. В **Clips Manager** можно редактировать текст и JSON, создавать копии, менять группы, восстанавливать версии и сортировать по дате или частоте использования.
+
+## Изменения в 2.11.1
+
+- **Исправление обрезки быстрого окна (AutoResize):** добавлена синхронная пиксельная ширина на кадре 0 (`--popup-w: 384px`) в `popup.html`, убраны `max-width: 100vw` и безусловное сжатие по `100dvh` из `popup.css`, а адаптация под узкие/низкие вьюпорты перенесена в отложенный `syncPopupBounds()` — Chrome стабильно разворачивает попап до `384px` без обрезки.
 
 ## Изменения в 2.11.0
 

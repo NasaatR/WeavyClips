@@ -9,6 +9,36 @@
   document.querySelectorAll('[data-icon]').forEach(node=>node.innerHTML=icons[node.dataset.icon]);
   let settings=WeavyDefaults.settings,clips=[],results=[],filter='all',index=0,offset=0;
   let timer=0,closed=false,busy=false,windowId,ready=false;
+  let boundsTimer=null;
+  const isExtPopup=window.location?.protocol==='chrome-extension:';
+  function syncPopupBounds(){
+    const root=document.documentElement,rootStyle=root?.style;
+    if(!root||!rootStyle)return;
+    const w=Number(window.innerWidth)||0,h=Number(window.innerHeight)||0;
+    if(w>=240&&w<384){
+      rootStyle.setProperty('--popup-w',w+'px');
+      root.toggleAttribute('data-popup-w-360',w<=360);
+      root.toggleAttribute('data-popup-w-340',w<=340);
+      root.toggleAttribute('data-popup-w-302',w<=302);
+    }else if(w>=384||w<240){
+      rootStyle.removeProperty?.('--popup-w');
+      root.removeAttribute('data-popup-w-360');
+      root.removeAttribute('data-popup-w-340');
+      root.removeAttribute('data-popup-w-302');
+    }
+    const compactH=h>=200&&h<545&&(!isExtPopup||root.hasAttribute('data-popup-compact-h')||root.scrollHeight>h+1);
+    if(compactH){
+      root.setAttribute('data-popup-compact-h','');
+      rootStyle.setProperty('--popup-h',h+'px');
+    }else if(h>=545||h<200){
+      root.removeAttribute('data-popup-compact-h');
+      rootStyle.removeProperty?.('--popup-h');
+    }
+  }
+  const onWinResize=()=>{if(closed||isExtPopup&&boundsTimer!==null)return;syncPopupBounds();};
+  if(!isExtPopup)syncPopupBounds();
+  else boundsTimer=setTimeout(()=>{boundsTimer=null;if(!closed)syncPopupBounds();},160);
+  window.addEventListener?.('resize',onWinResize);
   const pageSize=30;
   let captures={revision:0,items:[]},clipRevision=-1,settingsRevision=-1;
   let hoverTimer=0,peekId=null,openedId=null,previousButton=null,selectAfterSave=null;
@@ -531,7 +561,8 @@
   const stop=WeavyAppearance.watchTheme(paint);
   chrome.storage.onChanged.addListener(changed);
   window.addEventListener('pagehide',()=>{
-    closed=true;stop();clearTimeout(timer);chrome.storage.onChanged.removeListener?.(changed);
+    closed=true;clearTimeout(boundsTimer);boundsTimer=null;window.removeEventListener?.('resize',onWinResize);
+    stop();clearTimeout(timer);chrome.storage.onChanged.removeListener?.(changed);
     clearTimeout(hoverTimer);closeLightbox(false);disposeMedia($('peek-media'));releaseThumbnails();
     clips=[];results=[];captures={revision:0,items:[]};list.replaceChildren();
   },{once:true});
