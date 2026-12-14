@@ -90,7 +90,7 @@ let passed=0;function check(test,label){assert.ok(test,label);passed++;console.l
  query.value='Node 1199';query.dispatchEvent(new options.window.Event('input'));check(d.querySelectorAll('.wc-palette-results button').length===1,'palette searches clips beyond virtual window');d.querySelector('.wc-palette-head button').click();check(!d.getElementById('wc-command-palette'),'palette closes');
  const site=makePage('<!doctype html><html><body><main tabindex="0"></main></body></html>');vm.runInContext(read('content.js'),site.context);await pause();
  const dock=site.document.getElementById('wc-dock');check(!!dock&&dock.querySelectorAll('[data-clip-id]').length===5,'content script mounts dock with pinned clips');
- check(dock.querySelector('#wc-save-btn svg')?.getAttribute('stroke')==='currentColor','monochrome save icon');
+ check(dock.querySelector('#wc-save-btn .wc-glyph')?.textContent==='💾'&&dock.querySelector('#wc-settings-btn .wc-glyph')?.textContent==='⚙️'&&!dock.querySelector('#wc-batch-btn'),'colored dock icons restored and extra batch capture button removed');
  check(dock.querySelector('#wc-library-btn svg')?.getAttribute('viewBox')==='0 0 24 24'&&d.querySelector('#dock-preview-box svg')?.getAttribute('viewBox')==='0 0 24 24','Library uses the same geometric icon in dock and live preview');
  check(dock.querySelector('#wc-settings-btn').getAttribute('aria-label')==='Settings','settings icon has an accessible name');
  const saveButton=dock.querySelector('#wc-save-btn');vm.runInContext('state.clips[0].usageCount=7;renderDock()',site.context);

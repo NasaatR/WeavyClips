@@ -1432,7 +1432,7 @@ async function run() {
     assert.deepEqual(captured.captureHistory.items.map(row=>row.id),[b.id,c.id]);
     pass('Ctrl+Enter commits two selected nodes in one revision with one group, valid self-links and no extra pins');
     const openFromClipboard=async()=>{
-      await evalJs(`document.querySelector('#wc-batch-btn').dispatchEvent(new MouseEvent('click',{bubbles:true,shiftKey:true}))`);
+      await evalJs(`saveCurrentClipboard(true,true)`);
       await until(`!!document.querySelector('#wc-batch[open]')`);
     };
     await openFromClipboard();

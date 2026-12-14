@@ -72,7 +72,7 @@ test('settings snapshot creation, validation, default promotion and backup build
 test('parseSnapshot supports CSS4 color syntax and normalizes negative zero',()=>{
  const w=worker({settings:{settingsSchemaVersion:8},clips:[]});
  const css4=w.c.WeavyDefaults.parseSnapshot(JSON.stringify({borderRadius:-0,accentColor:'rgb(10 20 30)',bgColor:'hsl(0 0% 12%)'}));
- assert.equal(Object.is(css4.values.borderRadius,0),true);assert.equal(css4.values.accentColor,'#131313');assert.equal(css4.values.bgColor,'#1f1f1f');
+ assert.equal(Object.is(css4.values.borderRadius,0),true);assert.equal(css4.values.accentColor,'#0a141e');assert.equal(css4.values.bgColor,'#1f1f1f');
 });
 test('worker registers onStartup, rejects null messages and strips prototype keys in patchSettings',async()=>{
  const store={settings:{settingsSchemaVersion:8,settingsOpenMode:'sidePanel'},clips:[]},calls={tabs:0,side:[],startup:0};let message;
@@ -159,7 +159,7 @@ test('the settings queue rejects invalid patches atomically and accepts a valid 
  assert.equal((await send({dockBlur:42,themeMode:'invalid'})).success,false);assert.equal(w.store.settings.dockBlur,12);
  assert.ok((await send({dockBlur:91,themeMode:'light',accentColor:'#ff0000',unknown:'ignored'})).success);
  const {dockBlur,themeMode,unknown,accentColor}=w.store.settings;
- assert.equal(dockBlur,91);assert.equal(themeMode,'light');assert.equal(unknown,undefined);assert.equal(new Set(accentColor.slice(1).match(/../g)).size,1);
+ assert.equal(dockBlur,91);assert.equal(themeMode,'light');assert.equal(unknown,undefined);assert.equal(accentColor,'#ff0000');
 });
 test('usage increments from multiple tabs merge without overwriting a simultaneous rename',async()=>{
  const w=worker({settings:{},clips:seed.clips});

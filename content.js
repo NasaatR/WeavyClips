@@ -612,7 +612,7 @@ function closeBatch(restore=false) {
   panel._checkDuplicates=null;
   if (panel.open) panel.close();
   panel.remove();
-  if (restore && !pageHidden) (trigger?.isConnected ? trigger : document.getElementById('wc-batch-btn'))?.focus?.({preventScroll:true});
+  if (restore && !pageHidden) (trigger?.isConnected ? trigger : document.getElementById('wc-save-btn'))?.focus?.({preventScroll:true});
 }
 
 function showBatch(data,epoch,project) {
@@ -876,7 +876,7 @@ function renderDock() {
     lastGroup=group;
     return `${divider}<button type="button" class="wc-clip-btn ${clip.locked?'wc-locked':''}" draggable="true" data-clip-id="${escapeHtml(clip.id)}" aria-label="${escapeHtml(clip.name)}${clip.locked?' (locked)':''}" title="${escapeHtml(clip.name)}${group?` · ${escapeHtml(group)}`:''}"><span class="wc-glyph" aria-hidden="true">${escapeHtml(clip.icon||'📦')}</span></button>`;
   }).join('');
-  dock.innerHTML=`<div id="wc-drag-handle" aria-hidden="true">⠿</div><button type="button" id="wc-save-btn" data-wc-role="save" title="Save · Alt+S / Shift-click for clipboard only" aria-label="Save clipboard" aria-keyshortcuts="Alt+S">${WeavyAppearance.icons.save}</button><button type="button" id="wc-batch-btn" title="Batch capture · Alt+B / Shift-click for clipboard" aria-label="Batch capture" aria-keyshortcuts="Alt+B">${WeavyAppearance.icons.copy}</button><button type="button" id="wc-settings-btn" title="Settings" aria-label="Settings">${WeavyAppearance.icons.settings}</button><button type="button" id="wc-library-btn" title="Library" aria-label="Library">${WeavyAppearance.icons.library}</button><div id="wc-clips-row" role="group" aria-label="Pinned clips">${clipHtml}</div>`;
+  dock.innerHTML=`<div id="wc-drag-handle" aria-hidden="true">⠿</div><button type="button" id="wc-save-btn" data-wc-role="save" title="Save · Alt+S / Shift-click for clipboard only" aria-label="Save clipboard" aria-keyshortcuts="Alt+S"><span class="wc-glyph" aria-hidden="true">💾</span></button><button type="button" id="wc-settings-btn" title="Settings" aria-label="Settings"><span class="wc-glyph" aria-hidden="true">⚙️</span></button><button type="button" id="wc-library-btn" title="Library" aria-label="Library">${WeavyAppearance.icons.library}</button><div id="wc-clips-row" role="group" aria-label="Pinned clips">${clipHtml}</div>`;
   applyStyles(dock);WeavyAppearance.centerGlyphs(dock);positionDock(dock);attachDockListeners(dock);
   dock.querySelector('#wc-clips-row').scrollLeft=scrollLeft;
   if(focused) {
@@ -1001,8 +1001,10 @@ function attachDockListeners(dock = document.getElementById('wc-dock')) {
   }
 
   const batchBtn=document.getElementById('wc-batch-btn');
-  batchBtn.addEventListener('mousedown',e=>e.preventDefault());
-  batchBtn.addEventListener('click',e=>saveCurrentClipboard(!!e.shiftKey,true));
+  if (batchBtn) {
+    batchBtn.addEventListener('mousedown',e=>e.preventDefault());
+    batchBtn.addEventListener('click',e=>saveCurrentClipboard(!!e.shiftKey,true));
+  }
 
   if (libraryBtn) {
     libraryBtn.addEventListener('mousedown', (e) => e.preventDefault());
@@ -1192,8 +1194,8 @@ function showContextMenu(e){
   e.preventDefault();hideContextMenu();hideTooltip();
   const btn=e.target.closest('[data-clip-id]'),clip=state.clips.find(c=>c.id===btn?.dataset.clipId);if(!clip)return;
   const menu=document.createElement('div');menu.className='wc-context-menu';menu.setAttribute('role','menu');menu.setAttribute('aria-label','Clip actions');menu._trigger=btn;
-  const actions=[['copy','Copy'],['download','Download'],['update','Update'],['history','Version history'],['rename','Rename'],['delete','Delete']];
-  menu.innerHTML=actions.map(([action,label])=>`${action==='delete'?'<div class="wc-context-divider" role="separator"></div>':''}<button type="button" role="menuitem" class="wc-context-item ${action==='delete'?'wc-context-danger':''}" data-action="${action}" data-clip-id="${escapeHtml(clip.id)}" ${clip.locked&&['update','delete'].includes(action)?'disabled title="Unlock in Library or Clips Manager first"':''}><span class="wc-menu-glyph" aria-hidden="true">${WeavyAppearance.icons[action==='delete'?'trash':action]}</span><span>${label}</span></button>`).join('');
+  const actions=[['copy','📋','Copy'],['download','⬇️','Download'],['update','🔄','Update'],['history','🕘','Version history'],['rename','✏️','Rename'],['delete','🗑️','Delete']];
+  menu.innerHTML=actions.map(([action,icon,label])=>`${action==='delete'?'<div class="wc-context-divider" role="separator"></div>':''}<button type="button" role="menuitem" class="wc-context-item ${action==='delete'?'wc-context-danger':''}" data-action="${action}" data-clip-id="${escapeHtml(clip.id)}" ${clip.locked&&['update','delete'].includes(action)?'disabled title="Unlock in Library or Clips Manager first"':''}><span class="wc-menu-glyph" aria-hidden="true">${icon}</span><span>${label}</span></button>`).join('');
   document.body.appendChild(menu);state.contextMenu=menu;
   const r=btn.getBoundingClientRect(),m=menu.getBoundingClientRect(),gap=8;
   const openDown=innerHeight-r.bottom>=m.height+gap||innerHeight-r.bottom>=r.top;
@@ -1302,7 +1304,7 @@ function openLibraryModal(focusClipId = null) {
   positionLibraryPanel(panel, dock);
   state.libraryModal = panel;
 
-  panel.innerHTML=`<div class="wc-lib-header"><span id="wc-library-count" style="font-weight:600;font-size:14px">Library</span><div class="wc-lib-header-actions"><button type="button" id="wc-library-import" class="wc-lib-header-btn" title="Import JSON backup" aria-label="Import JSON backup">${WeavyAppearance.icons.upload}</button><button type="button" id="wc-library-export" class="wc-lib-header-btn" title="Export JSON backup" aria-label="Export JSON backup">${WeavyAppearance.icons.download}</button><button type="button" id="wc-library-reset" class="wc-lib-header-btn" title="Reset dock position" aria-label="Reset dock position">↺</button><button type="button" id="wc-library-close" class="wc-lib-header-btn" title="Close library" aria-label="Close">×</button></div></div><input class="wc-lib-search" id="wc-lib-search" type="search" aria-label="Search clips" placeholder="Search clips… (Alt+K for quick search)" value="${escapeHtml(state.librarySearch)}"><div class="wc-lib-controls"><div class="wc-lib-filters" role="group" aria-label="Filter library clips"><button type="button" data-lib-filter="all" aria-pressed="${state.libraryFilter==='all'}">All</button><button type="button" data-lib-filter="pinned" aria-pressed="${state.libraryFilter==='pinned'}">Pinned</button><button type="button" data-lib-filter="text" aria-pressed="${state.libraryFilter==='text'}">Text</button><button type="button" data-lib-filter="json" aria-pressed="${state.libraryFilter==='json'}">JSON</button><button type="button" data-lib-filter="image" aria-pressed="${state.libraryFilter==='image'}">Images</button></div><select id="wc-lib-group-filter" class="wc-lib-group-filter" aria-label="Filter library by group" hidden><option value="all">All groups</option></select></div><div id="wc-lib-list"></div>`;
+  panel.innerHTML=`<div class="wc-lib-header"><span id="wc-library-count" style="font-weight:600;font-size:14px">🗂 Library</span><div class="wc-lib-header-actions"><button type="button" id="wc-library-import" class="wc-lib-header-btn" title="Import JSON backup" aria-label="Import JSON backup"><span class="wc-glyph" aria-hidden="true">📥</span></button><button type="button" id="wc-library-export" class="wc-lib-header-btn" title="Export JSON backup" aria-label="Export JSON backup"><span class="wc-glyph" aria-hidden="true">📤</span></button><button type="button" id="wc-library-reset" class="wc-lib-header-btn" title="Reset dock position" aria-label="Reset dock position">↺</button><button type="button" id="wc-library-close" class="wc-lib-header-btn" title="Close library" aria-label="Close">×</button></div></div><input class="wc-lib-search" id="wc-lib-search" type="search" aria-label="Search clips" placeholder="Search clips… (Alt+K for quick search)" value="${escapeHtml(state.librarySearch)}"><div class="wc-lib-controls"><div class="wc-lib-filters" role="group" aria-label="Filter library clips"><button type="button" data-lib-filter="all" aria-pressed="${state.libraryFilter==='all'}">All</button><button type="button" data-lib-filter="pinned" aria-pressed="${state.libraryFilter==='pinned'}">Pinned</button><button type="button" data-lib-filter="text" aria-pressed="${state.libraryFilter==='text'}">Text</button><button type="button" data-lib-filter="json" aria-pressed="${state.libraryFilter==='json'}">JSON</button><button type="button" data-lib-filter="image" aria-pressed="${state.libraryFilter==='image'}">Images</button></div><select id="wc-lib-group-filter" class="wc-lib-group-filter" aria-label="Filter library by group" hidden><option value="all">All groups</option></select></div><div id="wc-lib-list"></div>`;
   const root=panel.querySelector('#wc-lib-list');
   const groupSelect=panel.querySelector('#wc-lib-group-filter');
   const filterBtns=[...panel.querySelectorAll('[data-lib-filter]')];
@@ -1311,12 +1313,12 @@ function openLibraryModal(focusClipId = null) {
     <button type="button" class="wc-lib-icon-btn" draggable="false" data-clip-id="${escapeHtml(clip.id)}" title="Change icon" aria-label="Change clip icon"><span class="wc-glyph">${escapeHtml(clip.icon||'📦')}</span></button>
     <div class="wc-lib-info"><button type="button" class="wc-lib-name" data-clip-id="${escapeHtml(clip.id)}" title="Rename clip">${escapeHtml(clip.name)}</button><time class="wc-lib-date">${formatDate(clip.updatedAt||clip.createdAt)}</time></div>
     <div class="wc-lib-actions">
-      <button type="button" class="wc-lib-action" data-action="copy" data-clip-id="${escapeHtml(clip.id)}" title="Copy clip" aria-label="Copy clip">${WeavyAppearance.icons.copy}</button>
-      <button type="button" class="wc-lib-action" data-action="update" data-clip-id="${escapeHtml(clip.id)}" title="Update from clipboard" aria-label="Update from clipboard">${WeavyAppearance.icons.update}</button>
-      <button type="button" class="wc-lib-action" data-action="history" data-clip-id="${escapeHtml(clip.id)}" title="Version history" aria-label="Version history">${WeavyAppearance.icons.history}</button>
-      <button type="button" class="wc-lib-action" data-action="lock" data-clip-id="${escapeHtml(clip.id)}" aria-pressed="${!!clip.locked}" title="${clip.locked?'Unlock · allow updates and deletion':'Lock · protect content and deletion'}" aria-label="${clip.locked?'Unlock clip':'Lock clip'}">${WeavyAppearance.icons[clip.locked?'lock':'unlock']}</button>
-      <button type="button" class="wc-lib-action" data-action="toggle-pin" data-clip-id="${escapeHtml(clip.id)}" aria-pressed="${!!clip.pinned}" title="${clip.pinned?'Unpin · hide from dock':'Pin · show on dock'}" aria-label="${clip.pinned?'Unpin clip':'Pin clip'}">${WeavyAppearance.icons.pin}</button>
-      <button type="button" class="wc-lib-action wc-lib-delete" data-action="delete" data-clip-id="${escapeHtml(clip.id)}" title="Delete clip" aria-label="Delete clip">${WeavyAppearance.icons.trash}</button>
+      <button type="button" class="wc-lib-action" data-action="copy" data-clip-id="${escapeHtml(clip.id)}" title="Copy clip" aria-label="Copy clip"><span class="wc-glyph" aria-hidden="true">📋</span></button>
+      <button type="button" class="wc-lib-action" data-action="update" data-clip-id="${escapeHtml(clip.id)}" title="Update from clipboard" aria-label="Update from clipboard"><span class="wc-glyph" aria-hidden="true">🔄</span></button>
+      <button type="button" class="wc-lib-action" data-action="history" data-clip-id="${escapeHtml(clip.id)}" title="Version history" aria-label="Version history"><span class="wc-glyph" aria-hidden="true">🕘</span></button>
+      <button type="button" class="wc-lib-action" data-action="lock" data-clip-id="${escapeHtml(clip.id)}" aria-pressed="${!!clip.locked}" title="${clip.locked?'Unlock · allow updates and deletion':'Lock · protect content and deletion'}" aria-label="${clip.locked?'Unlock clip':'Lock clip'}"><span class="wc-glyph" aria-hidden="true">${clip.locked?'🔒':'🔓'}</span></button>
+      <button type="button" class="wc-lib-action" data-action="toggle-pin" data-clip-id="${escapeHtml(clip.id)}" aria-pressed="${!!clip.pinned}" title="${clip.pinned?'Unpin · hide from dock':'Pin · show on dock'}" aria-label="${clip.pinned?'Unpin clip':'Pin clip'}"><span class="wc-glyph" aria-hidden="true">📌</span></button>
+      <button type="button" class="wc-lib-action wc-lib-delete" data-action="delete" data-clip-id="${escapeHtml(clip.id)}" title="Delete clip" aria-label="Delete clip"><span class="wc-glyph" aria-hidden="true">🗑️</span></button>
     </div></div>`;
   const bindRows=root=>{
     root.querySelectorAll('.wc-lib-action').forEach(btn => { if(btn.dataset.action==='update')btn.addEventListener('mousedown',ev=>ev.preventDefault()); btn.addEventListener('click',handleLibraryAction); });

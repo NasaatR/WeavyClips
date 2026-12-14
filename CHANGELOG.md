@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.12.0 — 2026-12-15
+
+- **Restored Colored Icons & Full Color Customization:** Removed forced `filter: grayscale(1)` desaturation from dock glyphs, Library, icon picker, context menu, command palette, tooltips, and settings; restored the classic colored Save (`💾`), Settings (`⚙️`), Library, and action icons; restored full RGB/HEX/HSL color preservation in Custom mode and the 2D HSV + rainbow Hue color picker with colored quick swatches.
+- **Removed Extra Dock Capture Button:** Removed `#wc-batch-btn` (Batch capture) from the dock and Settings live preview to keep the dock clean (`Save`, `Settings`, `Library`, pinned clips), while keeping the `Alt+B` shortcut available on demand.
+
 ## 2.11.1 — 2026-12-13
 
 - Fix MV3 toolbar popup AutoResize clipping: add synchronous frame-0 pixel width (`--popup-w: 384px`) in `popup.html`, remove frame-0 `max-width: 100vw` and unconditional `100dvh` list compression from `popup.css`, and defer narrow/short viewport adaptation behind `syncPopupBounds()` (`160ms` settle on `chrome-extension:`).

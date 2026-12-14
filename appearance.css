@@ -78,7 +78,7 @@
   transform:translateY(var(--wc-glyph-offset,0px));pointer-events:none;
 }
 
-:is(#wc-dock,#dock-preview-box) .wc-glyph {filter:grayscale(1);max-width:100%;overflow:hidden}
+:is(#wc-dock,#dock-preview-box) .wc-glyph {max-width:100%;overflow:hidden}
 :is(#wc-dock,#dock-preview-box) button:not([data-wc-role=save]){
   background:color-mix(in srgb,var(--wc-bg) 88%,var(--wc-on-bg));
 }

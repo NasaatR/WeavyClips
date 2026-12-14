@@ -29,8 +29,8 @@ const clipStore = new WeavyClips.Client({
 });
 
 const PRESET_ICONS = ['📦','🔥','⚡','🎨','🖼','📝','✨','🎯','💡','🔷','⭐','🚀','🎬','❤️','💎','🌊'];
-const QUICK_SWATCHES = ['#000000','#161616','#1e1e1e','#2b2b2b','#383838','#484848','#575757','#666666',
-  '#777777','#888888','#999999','#aaaaaa','#bbbbbb','#cccccc','#eeeeee','#ffffff'];
+const QUICK_SWATCHES = ['#0f0f0f','#161616','#1e1e1e','#2b2b2b','#525252','#888888','#b5b5b5','#ffffff',
+  '#e23445','#f59e0b','#22c55e','#3b82f6','#6366f1','#a855f7','#ec4899','#14b8a6'];
 
 function normalizeSettings(raw = {}) {
   const { settings, changed } = WeavyDefaults.migrateSettings(raw);
@@ -275,16 +275,16 @@ function clipRowMarkup(c, idx) {
     <button type="button" class="clip-icon-btn" data-icon-for="${esc(c.id)}" title="Change icon" aria-label="Change icon"><span class="wc-glyph">${esc(c.icon || '📦')}</span></button>
     <div class="clip-info"><div class="clip-title-row"><button type="button" class="clip-name-text" data-name-for="${esc(c.id)}" title="${esc(c.name)} (click to rename)">${esc(c.name)}</button></div><div class="clip-meta">${fmt(c.updatedAt || c.createdAt)}${c.group ? ` <span class="manager-group" title="${esc(c.group)}" style="--group-accent:${WeavyUI.pillColor(c.group)}">${esc(c.group)}</span>` : ''}</div></div>
     <div class="clip-actions">
-      <button type="button" class="btn-icon" data-action="inspect" data-id="${esc(c.id)}" title="Inspect &amp; edit content" aria-label="Inspect and edit content">${WeavyAppearance.icons.search}</button>
+      <button type="button" class="btn-icon" data-action="inspect" data-id="${esc(c.id)}" title="Inspect &amp; edit content" aria-label="Inspect and edit content"><span class="wc-glyph" aria-hidden="true">🔍</span></button>
       <button type="button" class="btn-icon" data-action="move-up" data-id="${esc(c.id)}" ${upDisabled ? 'disabled' : ''} title="Move up${reorderTitle}" aria-label="Move clip up">↑</button>
       <button type="button" class="btn-icon" data-action="move-down" data-id="${esc(c.id)}" ${downDisabled ? 'disabled' : ''} title="Move down${reorderTitle}" aria-label="Move clip down">↓</button>
-      <button type="button" class="btn-icon ${c.pinned ? 'active' : ''}" data-action="pin" data-id="${esc(c.id)}" aria-pressed="${!!c.pinned}" title="${pinLabel}" aria-label="${pinLabel}">${WeavyAppearance.icons.pin}</button>
-      <button type="button" class="btn-icon ${c.locked ? 'active' : ''}" data-action="lock" data-id="${esc(c.id)}" aria-pressed="${!!c.locked}" title="${lockLabel}" aria-label="${lockLabel}">${WeavyAppearance.icons[c.locked?'lock':'unlock']}</button>
-      <button type="button" class="btn-icon" data-action="group" data-id="${esc(c.id)}" title="Edit group" aria-label="Edit group">${WeavyAppearance.icons.group}</button>
-      <button type="button" class="btn-icon" data-action="copy" data-id="${esc(c.id)}" title="Copy" aria-label="Copy">${WeavyAppearance.icons.copy}</button>
-      <button type="button" class="btn-icon" data-action="update" data-id="${esc(c.id)}" title="Update from clipboard" aria-label="Update from clipboard">${WeavyAppearance.icons.update}</button>
-      <button type="button" class="btn-icon" data-action="history" data-id="${esc(c.id)}" title="Version history" aria-label="Version history">${WeavyAppearance.icons.history}</button>
-      <button type="button" class="btn-icon clip-delete" data-action="delete" data-id="${esc(c.id)}" title="Delete" aria-label="Delete">${WeavyAppearance.icons.trash}</button>
+      <button type="button" class="btn-icon ${c.pinned ? 'active' : ''}" data-action="pin" data-id="${esc(c.id)}" aria-pressed="${!!c.pinned}" title="${pinLabel}" aria-label="${pinLabel}"><span class="wc-glyph" aria-hidden="true">📌</span></button>
+      <button type="button" class="btn-icon ${c.locked ? 'active' : ''}" data-action="lock" data-id="${esc(c.id)}" aria-pressed="${!!c.locked}" title="${lockLabel}" aria-label="${lockLabel}"><span class="wc-glyph" aria-hidden="true">${c.locked?'🔒':'🔓'}</span></button>
+      <button type="button" class="btn-icon" data-action="group" data-id="${esc(c.id)}" title="Edit group" aria-label="Edit group"><span class="wc-glyph" aria-hidden="true">🏷️</span></button>
+      <button type="button" class="btn-icon" data-action="copy" data-id="${esc(c.id)}" title="Copy" aria-label="Copy"><span class="wc-glyph" aria-hidden="true">📋</span></button>
+      <button type="button" class="btn-icon" data-action="update" data-id="${esc(c.id)}" title="Update from clipboard" aria-label="Update from clipboard"><span class="wc-glyph" aria-hidden="true">🔄</span></button>
+      <button type="button" class="btn-icon" data-action="history" data-id="${esc(c.id)}" title="Version history" aria-label="Version history"><span class="wc-glyph" aria-hidden="true">🕘</span></button>
+      <button type="button" class="btn-icon clip-delete" data-action="delete" data-id="${esc(c.id)}" title="Delete" aria-label="Delete"><span class="wc-glyph" aria-hidden="true">🗑️</span></button>
     </div></div>`;
 }
 
@@ -896,11 +896,16 @@ function openColorPopover(key, trigger) {
   pop.setAttribute('role', 'dialog');
   pop.setAttribute('aria-label', `${cfg.label} picker`);
   let format = 'hex';
-  let tone=WeavyAppearance.resolve(state.settings)[key];
+  let tone = WeavyAppearance.resolve(state.settings)[key];
+  let currentHsv = WeavyAppearance.rgbToHsv(...WeavyAppearance.rgb(tone || '#ffffff'));
 
   pop.innerHTML = `
-    <div class="color-sv-pad" tabindex="0" role="slider" aria-label="Gray level" aria-valuemin="0" aria-valuemax="255" title="Double-click to reset">
+    <div class="color-sv-pad" tabindex="0" role="slider" aria-label="Saturation and brightness" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${currentHsv[1]}" aria-valuetext="Saturation ${currentHsv[1]}%, Brightness ${currentHsv[2]}%" title="Double-click to reset">
+      <div class="color-sv-white"></div><div class="color-sv-black"></div>
       <div class="color-sv-thumb"></div>
+    </div>
+    <div class="color-hue-row">
+      <input type="range" class="color-hue-slider" min="0" max="360" step="1" aria-label="Hue">
     </div>
     <div class="segmented compact" role="radiogroup" aria-label="Color format">
       <label class="seg-option"><input type="radio" name="wc-color-fmt" value="hex" checked><span>HEX</span></label>
@@ -920,6 +925,7 @@ function openColorPopover(key, trigger) {
 
   const pad = pop.querySelector('.color-sv-pad');
   const thumb = pop.querySelector('.color-sv-thumb');
+  const hueEl = pop.querySelector('.color-hue-slider');
   const valInput = pop.querySelector('.color-popover-input');
 
   const positionPopover = () => {
@@ -937,31 +943,39 @@ function openColorPopover(key, trigger) {
   trigger.setAttribute('aria-expanded', 'true');
 
   const renderPad = () => {
-    const n=WeavyAppearance.rgb(tone)[0];
-    pad.setAttribute('aria-valuenow',String(n));
-    pad.setAttribute('aria-valuetext',`Gray ${n} of 255`);
-    thumb.style.left=`${n/255*100}%`;
-    thumb.style.top='50%';
+    const [h, s, v] = currentHsv;
+    const pureRgb = WeavyAppearance.hsvToRgb(h, 100, 100);
+    pad.style.backgroundColor = WeavyAppearance.toHex(...pureRgb);
+    pad.setAttribute('aria-valuenow', String(s));
+    pad.setAttribute('aria-valuetext', `Saturation ${s}%, Brightness ${v}%`);
+    thumb.style.left = `${s}%`;
+    thumb.style.top = `${100 - v}%`;
+    hueEl.value = String(h);
     if (document.activeElement !== valInput) {
       valInput.value = WeavyAppearance.formatColor(tone, format);
       valInput.classList?.remove('invalid');
       valInput.removeAttribute?.('aria-invalid');
     }
   };
-  const commitHex = value => {
+  const commitHex = (value, keepHsv = false) => {
     if (!pop.isConnected || !value) return;
+    const parsed = WeavyAppearance.parseColor(value);
+    if (!parsed) return;
     editCustomTones();
-    tone=state.settings[key]=WeavyAppearance.neutral(value);
+    tone = state.settings[key] = parsed;
+    if (!keepHsv) currentHsv = WeavyAppearance.rgbToHsv(...WeavyAppearance.rgb(parsed));
     renderPad();
     syncColorControl(key);
     afterSettingChanged(cfg.scope);
     renderPresets();
     saveSettings();
   };
-  const setGray = n => commitHex(WeavyAppearance.toHex(n,n,n));
-  const applyPadClientPoint = x => {
-    const rect=pad.getBoundingClientRect();
-    setGray(Math.round((x-rect.left)*255/Math.max(1,rect.width)));
+  const applyPadClientPoint = (clientX, clientY) => {
+    const rect = pad.getBoundingClientRect();
+    const s = Math.max(0, Math.min(100, Math.round(((clientX - rect.left) / Math.max(1, rect.width)) * 100)));
+    const v = Math.max(0, Math.min(100, Math.round((1 - (clientY - rect.top) / Math.max(1, rect.height)) * 100)));
+    currentHsv = [currentHsv[0], s, v];
+    commitHex(WeavyAppearance.toHex(...WeavyAppearance.hsvToRgb(...currentHsv)), true);
   };
   pad.addEventListener('dblclick',e=>{ e.preventDefault();resetSingleSetting(key); });
 
@@ -983,11 +997,21 @@ function openColorPopover(key, trigger) {
     document.addEventListener('pointerup', cleanup);
     document.addEventListener('pointercancel', cleanup);
   });
-  pad.addEventListener('keydown',e=>{
-    const step=e.shiftKey?10:1, n=WeavyAppearance.rgb(tone)[0];
-    const next={ArrowRight:n+step,ArrowUp:n+step,ArrowLeft:n-step,ArrowDown:n-step,Home:0,End:255};
-    if(!Object.hasOwn(next,e.key))return;
-    e.preventDefault();setGray(next[e.key]);
+  pad.addEventListener('keydown', e => {
+    const step = e.shiftKey ? 10 : 2;
+    let [h, s, v] = currentHsv;
+    if (e.key === 'ArrowRight') s = Math.min(100, s + step);
+    else if (e.key === 'ArrowLeft') s = Math.max(0, s - step);
+    else if (e.key === 'ArrowUp') v = Math.min(100, v + step);
+    else if (e.key === 'ArrowDown') v = Math.max(0, v - step);
+    else return;
+    e.preventDefault();
+    currentHsv = [h, s, v];
+    commitHex(WeavyAppearance.toHex(...WeavyAppearance.hsvToRgb(...currentHsv)), true);
+  });
+  hueEl.addEventListener('input', () => {
+    currentHsv = [Number(hueEl.value), currentHsv[1], currentHsv[2]];
+    commitHex(WeavyAppearance.toHex(...WeavyAppearance.hsvToRgb(...currentHsv)), true);
   });
   pop.querySelectorAll('input[name="wc-color-fmt"]').forEach(r => {
     r.addEventListener('change', () => {
@@ -1062,7 +1086,8 @@ function openColorPopover(key, trigger) {
     cleanupDrag: () => activeDragCleanup?.(),
     reposition: positionPopover,
     sync: hex => {
-      tone=hex;
+      tone = hex;
+      currentHsv = WeavyAppearance.rgbToHsv(...WeavyAppearance.rgb(hex || '#ffffff'));
       renderPad();
     }
   };
@@ -1596,7 +1621,7 @@ function bindColorControl(key) {
   const swatchEl = document.querySelector(`[data-color-trigger="${key}"]`);
   if (inputEl) {
     inputEl.addEventListener('input', () => {
-      const parsed = WeavyAppearance.neutral(inputEl.value);
+      const parsed = WeavyAppearance.parseColor(inputEl.value);
       if (!parsed) {
         const hasText = !!inputEl.value.trim();
         inputEl.classList?.toggle('invalid', hasText);
@@ -1617,7 +1642,7 @@ function bindColorControl(key) {
       saveSettings();
     });
     const commitColor = () => {
-      const parsed = WeavyAppearance.neutral(inputEl.value);
+      const parsed = WeavyAppearance.parseColor(inputEl.value);
       inputEl.classList?.remove('invalid');
       inputEl.removeAttribute?.('aria-invalid');
       if (parsed && parsed !== WeavyAppearance.resolve(state.settings)[key]) {
@@ -1753,7 +1778,7 @@ function openSnapshotDialog({ initialText = '', mode = 'paste', scope = 'setting
     <textarea spellcheck="false" autocomplete="off" id="wc-snap-textarea" class="wc-dialog-textarea" aria-label="Settings JSON snapshot" placeholder='Paste a WeavyClips snapshot or JSON object, e.g. {"borderRadius": 14, "dockBlur": 12}'></textarea>
     <p class="wc-dialog-status status" id="wc-snap-status" role="status"></p>
     <div id="wc-snap-sample" hidden>
-      <span class="wc-sample-dock" aria-hidden="true">${WeavyAppearance.icons.save}${WeavyAppearance.icons.settings}</span>
+      <span class="wc-sample-dock" aria-hidden="true"><span class="wc-glyph">💾</span><span class="wc-glyph">⚙️</span></span>
       <span id="wc-sample-description"></span>
     </div>
     <div id="wc-snap-diff" class="wc-snap-diff" aria-label="Setting changes preview" hidden></div>

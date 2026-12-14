@@ -205,7 +205,7 @@
       return {valid:false,reason:'invalid value'};
     if (COLOR_SETTINGS.has(key)) {
       const parsed = globalThis.WeavyAppearance?.parseColor
-        ? WeavyAppearance.neutral(rawValue)
+        ? WeavyAppearance.parseColor(rawValue)
         : (/^#[0-9a-f]{6}$/i.test(String(rawValue || '').trim()) ? String(rawValue).trim().toLowerCase() : null);
       return parsed ? { valid: true, value: parsed } : { valid: false, reason: 'invalid color' };
     }

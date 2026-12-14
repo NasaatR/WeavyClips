@@ -62,7 +62,6 @@
 
 #wc-command-palette [hidden]{display:none!important}
 #wc-command-palette,#wc-command-palette *{box-sizing:border-box}
-#wc-command-palette .wc-glyph{filter:grayscale(1)}
 #wc-command-palette .wc-palette-preview-meta{font-size:11px}
 #wc-command-palette .wc-palette-act,#wc-command-palette .wc-palette-filters button {min-height:28px;font-size:12px}
 #wc-command-palette .wc-palette-results button{flex:none}

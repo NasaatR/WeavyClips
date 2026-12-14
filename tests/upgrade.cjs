@@ -20,7 +20,7 @@ function fixture(parts={}){
 function gray(hex){assert.match(hex,/^#[a-f0-9]{6}$/i);assert.equal(new Set(hex.slice(1).match(/../g)).size,1,hex);}
 test('manifest, options, popup and module order agree with the release',()=>{
   const m=JSON.parse(read('manifest.json'));
-  assert.equal(m.version,'2.11.1');
+  assert.equal(m.version,'2.12.0');
   assert.equal(m.manifest_version,3);
   assert.deepEqual(m.host_permissions,['*://app.weavy.ai/*']);
   assert.deepEqual(m.content_scripts[0].matches,m.host_permissions);
@@ -37,14 +37,14 @@ test('manifest, options, popup and module order agree with the release',()=>{
     assert.ok(files.indexOf('transfer.js')>files.indexOf('clips.js') && files.indexOf('transfer.js')<files.length-1);
   }
 });
-test('neutral chrome, isolated functional statuses and no left edge strips',()=>{
+test('no forced icon grayscale, no left edge strips, and neutral default themes',()=>{
   for(const file of fs.readdirSync(root).filter(n=>n.endsWith('.css'))){
     let css=read(file).replace(/\/\*[\s\S]*?\*\//g,'');
-    assert.doesNotMatch(css,/[^{}]*(?:thumbnail|lightbox|#peek|preview-img|inspector-image|\bimg\b)[^{}]*\{[^}]*filter\s*:[^}]*grayscale/i);
+    assert.doesNotMatch(css,/[^{}]*(?:thumbnail|lightbox|#peek|preview-img|inspector-image|\bimg\b|\.wc-glyph|\.icon-option|\.clip-icon-btn)[^{}]*\{[^}]*filter\s*:[^}]*grayscale/i);
     if(['content.css','popup.css','options.css'].includes(file)){
       css=css.replace(/([^{}]+)\{([^{}]*)\}/g,(rule,selector,body)=>{
-        if(!/data-wc-status|\.status\b|\.toast\b|#status\b/.test(selector))return rule;
-        return selector+'{'+body.replace(/--wc-status\s*:\s*#(?:4cb4ff|22c786|e8ab35|f05b61)\b/gi,'--wc-status:currentColor')+'}';
+        if(!/data-wc-status|\.status\b|\.toast\b|#status\b|\.color-hue-slider\b/.test(selector))return rule;
+        return selector+'{'+body.replace(/--wc-status\s*:\s*#(?:4cb4ff|22c786|e8ab35|f05b61)\b/gi,'--wc-status:currentColor').replace(/background-image\s*:[^;]+;?/gi,'')+'}';
       });
     }
     for(const [,hex] of css.matchAll(/#([\da-f]{8}|[\da-f]{6}|[\da-f]{4}|[\da-f]{3})(?![\w-])/gi)){
@@ -54,13 +54,16 @@ test('neutral chrome, isolated functional statuses and no left edge strips',()=>
     assert.doesNotMatch(css,/border-(?:left|inline-start)\b/i);
   }
 });
-test('old colors and HSL/RGB input are neutralized even in Custom mode',()=>{
+test('light/dark/system themes stay neutral while Custom mode preserves full RGB/HSL/HEX colors',()=>{
   const {WeavyAppearance:A}=fixture();
   const raw=Object.fromEntries(A.COLOR_KEYS.map((k,i)=>[k,['#f00','hsl(256, 91%, 75%)','rgb(20 124 201)'][i%3]]));
-  for (const mode of ['light','dark','system','invalid','custom']){
+  for (const mode of ['light','dark','system']){
     const s=A.resolve({...raw,themeMode:mode});
     for(const k of A.COLOR_KEYS)gray(s[k]);
   }
+  const custom=A.resolve({...raw,themeMode:'custom'});
+  assert.equal(custom[A.COLOR_KEYS[0]],'#ff0000');
+  assert.equal(custom[A.COLOR_KEYS[2]],'#147cc9');
 });
 test('system theme resolves live and the media listener detaches',()=>{
   const media={matches:false,addEventListener(_,f){this.fn=f},removeEventListener(_,f){if(f===this.fn)this.fn=null}};

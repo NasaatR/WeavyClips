@@ -136,7 +136,7 @@
   function normalize(raw = {}) {
     const s = {...defaults, ...raw};
     for (const key of COLOR_KEYS) {
-      const parsed = neutral(s[key]);
+      const parsed = parseColor(s[key]);
       s[key] = parsed || defaults[key];
     }
     for (const [key, spec] of SPEC_ENTRIES) {
