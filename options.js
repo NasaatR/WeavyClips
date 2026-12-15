@@ -846,7 +846,7 @@ function syncColorControl(key, force = false) {
     resetBtn.disabled = hex.toLowerCase() === String(def).toLowerCase();
     resetBtn.title = `Reset to default (${def})`;
   }
-  if (activeColorPopover?.key === key) activeColorPopover.sync(hex);
+  if (activeColorPopover?.key === key) activeColorPopover.sync(hex, force);
 }
 
 function editCustomTones() {
@@ -898,6 +898,7 @@ function openColorPopover(key, trigger) {
   let format = 'hex';
   let tone = WeavyAppearance.resolve(state.settings)[key];
   let currentHsv = WeavyAppearance.rgbToHsv(...WeavyAppearance.rgb(tone || '#ffffff'));
+  let syncingSelf = false;
 
   pop.innerHTML = `
     <div class="color-sv-pad" tabindex="0" role="slider" aria-label="Saturation and brightness" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${currentHsv[1]}" aria-valuetext="Saturation ${currentHsv[1]}%, Brightness ${currentHsv[2]}%" title="Double-click to reset">
@@ -965,8 +966,13 @@ function openColorPopover(key, trigger) {
     tone = state.settings[key] = parsed;
     if (!keepHsv) currentHsv = WeavyAppearance.rgbToHsv(...WeavyAppearance.rgb(parsed));
     renderPad();
-    syncColorControl(key);
-    afterSettingChanged(cfg.scope);
+    syncingSelf = true;
+    try {
+      syncColorControl(key);
+      afterSettingChanged(cfg.scope);
+    } finally {
+      syncingSelf = false;
+    }
     renderPresets();
     saveSettings();
   };
@@ -1085,7 +1091,8 @@ function openColorPopover(key, trigger) {
     key, el: pop, trigger, onOutside, onKey,
     cleanupDrag: () => activeDragCleanup?.(),
     reposition: positionPopover,
-    sync: hex => {
+    sync: (hex, force = false) => {
+      if (syncingSelf || (!force && hex === tone)) return;
       tone = hex;
       currentHsv = WeavyAppearance.rgbToHsv(...WeavyAppearance.rgb(hex || '#ffffff'));
       renderPad();

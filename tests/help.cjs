@@ -7,7 +7,7 @@ test('help selects the first supported browser language with an English fallback
  const h=help();assert.equal(h.language(['ru-RU','en-US'],'auto'),'ru');assert.equal(h.language(['en-GB','ru'],'auto'),'en');assert.equal(h.language(['fr-FR'],'auto'),'en');
 });
 test('explicit help language overrides the browser',()=>{const h=help();assert.equal(h.language(['ru'],'en'),'en');assert.equal(h.language(['en'],'ru'),'ru');});
-test('every help topic is present in both languages',()=>{const h=help();assert.deepEqual(Object.keys(h.copy.en).sort(),Object.keys(h.copy.ru).sort());assert.ok(h.copy.en.update.includes('same folder'));assert.ok(h.copy.ru.update.includes('ту же папку'));});
+test('every help topic is present in both languages',()=>{const h=help();assert.deepEqual(Object.keys(h.copy.en).sort(),Object.keys(h.copy.ru).sort());assert.ok(h.copy.en.update.includes('same folder'));assert.ok(h.copy.ru.update.includes('ту же папку'));assert.doesNotMatch(h.copy.en.appearance,/converted to grayscale/i);assert.doesNotMatch(h.copy.ru.appearance,/градации серого/i);});
 test('help renders Russian automatically and persists an English override',async()=>{
  const {document,window}=parseHTML(read('help.html'));const saved=[];
  const c=vm.createContext({document,navigator:{languages:['ru-RU']},chrome:{storage:{local:{get:async()=>({}),set:async v=>saved.push(v)}}},console});

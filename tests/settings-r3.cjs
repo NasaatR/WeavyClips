@@ -127,3 +127,53 @@ test('Template chips replace the selection, reflect active tokens and keep sampl
   await p.get('copy-settings-btn').onclick();
   assert.doesNotMatch(p.clipboard.text,/Мозаика|SENTINEL/);
 });
+
+test('Color popover keeps Hue on neutral defaults, s=0 drag, and unrelated storage syncs, while Reset restores Hue',async()=>{
+  const p=page();
+  const proto=p.window.HTMLElement.prototype;
+  proto.getBoundingClientRect=()=>({left:20,top:20,right:120,bottom:120,width:100,height:100});
+  const trigger=p.document.querySelector('[data-color-trigger="accentColor"]');
+  trigger.click();
+  const pop=p.get('wc-color-popover');
+  assert.ok(pop);
+  const hue=pop.querySelector('.color-hue-slider');
+  const pad=pop.querySelector('.color-sv-pad');
+  // 1. Default neutral #ffffff: dragging Hue to 220 must NOT snap back to 0.
+  hue.value='220';
+  hue.dispatchEvent(new p.window.Event('input',{bubbles:true}));
+  assert.equal(hue.value,'220');
+  assert.equal(pad.style.backgroundColor,'#0055ff');
+  // 2. Unrelated external storage sync (force=false, same accentColor) preserves Hue.
+  p.external({...p.run('state.settings'),dockBlur:9});
+  assert.equal(hue.value,'220');
+  // 3. Pick blue swatch (#3b82f6 -> hue 217), move SV to s=0 via keyboard -> Hue stays 217.
+  pop.querySelector('[data-swatch="#3b82f6"]').click();
+  assert.equal(hue.value,'217');
+  for (let i=0;i<10;i++) {
+    const ev=new p.window.Event('keydown',{bubbles:true,cancelable:true});
+    ev.key='ArrowLeft';ev.shiftKey=true;
+    pad.dispatchEvent(ev);
+  }
+  assert.equal(hue.value,'217');
+  // 4. Explicit Reset (force=true) resets Hue to default (0 for #ffffff).
+  pop.querySelector('[data-pop-reset]').click();
+  assert.equal(hue.value,'0');
+  assert.equal(p.run('state.settings.accentColor'),'#ffffff');
+  pop.querySelector('[data-pop-close]').click();
+});
+
+test('WeavyAppearance.contrastRatio passes all chromatic QUICK_SWATCHES and blocks low-contrast accents',()=>{
+  const p=page();
+  const A=p.context.WeavyAppearance;
+  const chromatic=['#e23445','#f59e0b','#22c55e','#3b82f6','#6366f1','#a855f7','#ec4899','#14b8a6'];
+  for (const hex of chromatic) {
+    assert.ok(A.contrastRatio(hex,'#2b2b2b')>=2,`${hex} on #2b2b2b must pass >= 2`);
+    assert.ok(A.contrastRatio(hex,'#ffffff')>=2,`${hex} on #ffffff must pass >= 2`);
+  }
+  assert.ok(A.contrastRatio('#b5b5b5','#ffffff')>=2,'#b5b5b5 on #ffffff stays >= 2');
+  assert.ok(A.contrastRatio('#800000','#2b2b2b')<2,'low-contrast #800000 on #2b2b2b must fall back');
+  assert.ok(A.contrastRatio('#e5e5e5','#ffffff')<2,'low-contrast #e5e5e5 on #ffffff must fall back');
+  assert.ok(A.contrastRatio('#525252','#2b2b2b')<2,'low-contrast #525252 on #2b2b2b must fall back');
+  assert.ok(Number.isFinite(A.contrastRatio('#fff','rgb(43, 43, 43)')));
+  assert.ok(Number.isFinite(A.contrastRatio('not-a-color','#2b2b2b')));
+});

@@ -886,12 +886,15 @@ dialog .toast {position:sticky;bottom:0;left:0;transform:none;width:fit-content;
   box-shadow:var(--wc-shadow);border:min(5px,var(--wc-border-width)) solid var(--wc-border-color);
   backdrop-filter:var(--wc-blur)
 }
-.wc-sample-dock svg {
-  color:var(--wc-on-bg);background:var(--wc-bg);padding:4px;
+.wc-sample-dock > :is(svg, .wc-glyph) {
+  display:inline-flex;align-items:center;justify-content:center;
+  color:var(--wc-on-bg);background:var(--wc-bg);
   width:clamp(20px,var(--wc-btn-size),40px);height:clamp(20px,var(--wc-btn-size),40px);
   border-radius:min(20px,var(--wc-button-radius))
 }
-.wc-sample-dock svg:first-child {color:var(--wc-on-accent);background:var(--wc-accent)}
+.wc-sample-dock > svg {padding:4px}
+.wc-sample-dock > .wc-glyph {padding:0;font-size:calc(clamp(20px,var(--wc-btn-size),40px) * .5);line-height:1}
+.wc-sample-dock > :is(svg, .wc-glyph):first-child {color:var(--wc-on-accent);background:var(--wc-accent)}
 #wc-sample-description {min-width:0;overflow-wrap:anywhere}
 @media(min-height:600px){
   .preview-stage {position:sticky;top:var(--settings-topbar-offset);z-index:10;max-height:150px;overflow:auto}

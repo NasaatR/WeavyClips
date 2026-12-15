@@ -102,10 +102,16 @@
     if (format === 'hsl') { const [h, s, l] = rgbToHsl(...rgb(clean)); return `hsl(${h}, ${s}%, ${l}%)`; }
     return clean;
   }
-  const foreground = hex => {
-    const [r,g,b] = rgb(hex).map(c => {c/=255; return c<=.04045 ? c/12.92 : ((c+.055)/1.055)**2.4;});
-    return .2126*r+.7152*g+.0722*b > .179 ? '#161616' : '#ffffff';
+  const relativeLuminance = hex => {
+    const clean = parseColor(hex) || '#1e1e1e';
+    const [r,g,b] = rgb(clean).map(c => {c/=255; return c<=.04045 ? c/12.92 : ((c+.055)/1.055)**2.4;});
+    return .2126*r+.7152*g+.0722*b;
   };
+  const contrastRatio = (a, b) => {
+    const l1 = relativeLuminance(a), l2 = relativeLuminance(b);
+    return (Math.max(l1, l2) + .05) / (Math.min(l1, l2) + .05);
+  };
+  const foreground = hex => relativeLuminance(hex) > .179 ? '#161616' : '#ffffff';
   // Keep the color parser lossless for legacy input. UI, presets and portable
   // settings use a single, deterministic conversion to a neutral tone.
   function neutral(value) {
@@ -227,7 +233,7 @@
   };
   globalThis.WeavyAppearance = Object.freeze({
     defaults, keys, COLOR_KEYS, ACCENT_MODES, FIELD_SPECS, ranges,
-    normalize, resolve, watchTheme, neutral, apply, foreground, rgb, toHex, parseColor, formatColor,
+    normalize, resolve, watchTheme, neutral, apply, foreground, relativeLuminance, contrastRatio, rgb, toHex, parseColor, formatColor,
     rgbToHsl, hslToRgb, rgbToHsv, hsvToRgb,
     snapshot, presets, equal, sanitizePresets, icons, centerGlyphs
   });

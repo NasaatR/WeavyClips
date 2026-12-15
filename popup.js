@@ -299,7 +299,7 @@
     const s=WeavyAppearance.resolve(settings), style=document.documentElement.style;
     const bg=s.settingsPanelColor, fg=WeavyAppearance.foreground(bg);
     style.colorScheme=fg==='#ffffff'?'dark':'light';
-    const accent=Math.abs(WeavyAppearance.rgb(s.settingsAccentColor)[0]-WeavyAppearance.rgb(bg)[0])<64?fg:s.settingsAccentColor;
+    const accent=WeavyAppearance.contrastRatio(s.settingsAccentColor,bg)<2?fg:s.settingsAccentColor;
     for(const [key,value] of Object.entries({bg,fg,accent,ink:WeavyAppearance.foreground(accent)}))
       style.setProperty('--'+key,value);
     theme.value=s.themeMode;

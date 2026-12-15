@@ -725,6 +725,15 @@ async function run() {
       assert.ok(popBounds.left >= 0 && popBounds.right <= popBounds.vw + 1 && popBounds.top >= 0 && popBounds.bottom <= popBounds.vh + 1, `Color popover out of bounds at ${label}: ${JSON.stringify(popBounds)}`);
       await checkOverflow(`color popover open at ${label}`);
 
+      // Test Hue slider stability on neutral color before SV drag + LIFO Escape
+      const hueHold = await evalJs(`(() => {
+        const hue = document.querySelector('#wc-color-popover .color-hue-slider');
+        hue.value = '220';
+        hue.dispatchEvent(new Event('input', { bubbles: true }));
+        return { val: hue.value, padBg: document.querySelector('#wc-color-popover .color-sv-pad').style.backgroundColor };
+      })()`);
+      assert.equal(hueHold.val, '220', `Hue snapped back at ${label}: ${JSON.stringify(hueHold)}`);
+
       // Test SV pad click + LIFO Escape
       const padBox = await evalJs(`(() => {
         const r = document.querySelector('#wc-color-popover .color-sv-pad').getBoundingClientRect();
@@ -781,13 +790,24 @@ async function run() {
       const ta = document.getElementById('wc-snap-textarea');
       ta.value = ${JSON.stringify(snapJson)};
       ta.dispatchEvent(new Event('input', { bubbles: true }));
+      const glyphs = [...document.querySelectorAll('#wc-snap-sample .wc-sample-dock > .wc-glyph')];
+      const g0 = glyphs[0] ? getComputedStyle(glyphs[0]) : null;
+      const r0 = glyphs[0] ? glyphs[0].getBoundingClientRect() : null;
       return {
         rows: document.querySelectorAll('#wc-snap-diff .wc-snap-diff-row').length,
-        applyDisabled: document.getElementById('wc-snap-apply').disabled
+        applyDisabled: document.getElementById('wc-snap-apply').disabled,
+        sampleGlyphs: glyphs.length,
+        firstGlyphW: r0 ? Math.round(r0.width) : 0,
+        firstGlyphBg: g0 ? g0.backgroundColor : '',
+        firstGlyphPadTop: g0 ? g0.paddingTop : ''
       };
     })()`);
     assert.equal(diffCheck.rows, 7);
     assert.equal(diffCheck.applyDisabled, false);
+    assert.equal(diffCheck.sampleGlyphs, 2);
+    assert.ok(diffCheck.firstGlyphW >= 20, `Import sample dock glyph width collapsed: ${JSON.stringify(diffCheck)}`);
+    assert.notEqual(diffCheck.firstGlyphBg, 'rgba(0, 0, 0, 0)', 'Import sample dock primary glyph must apply accent background');
+    assert.equal(diffCheck.firstGlyphPadTop, '0px', 'Import sample dock glyph must use padding:0 to avoid border-box clipping');
     await evalJs(`document.getElementById('wc-snap-apply').click()`);
     await waitMs(120);
     const themeState = await evalJs(`({ colorScheme: document.documentElement.style.colorScheme, pageBg: getComputedStyle(document.documentElement).getPropertyValue('--page-bg').trim(), radius: document.getElementById('border-radius-num').value })`);
