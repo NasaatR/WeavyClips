@@ -1,10 +1,45 @@
 // Shared, dependency-free UI helpers; no clipboard data leaves the extension.
 (() => {
   const reducedMotion = () => typeof matchMedia==='function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const alt = e => !!e.altKey && !e.shiftKey && !e.ctrlKey && !e.metaKey &&
-    !e.repeat && !e.isComposing && !e.defaultPrevented && !e.getModifierState?.('AltGraph');
+  const ignoreKey = e => !!(e.repeat || e.isComposing || e.keyCode === 229 ||
+    e.defaultPrevented || e.getModifierState?.('AltGraph'));
+  // Only named controls have a fallback. Letters and digits always use physical codes.
+  const keyName = e => e.code === 'NumpadEnter' ? 'Enter' : e.code || (e.key?.length > 1 ? e.key : '');
+  function editable(e, commandInput) {
+    const target = e.composedPath?.()[0] || e.target;
+    return target !== commandInput && !!(target?.isContentEditable ||
+      target?.closest?.('input,textarea,select,[role="textbox"],[role="searchbox"],[contenteditable]:not([contenteditable=false])'));
+  }
+  const alt = (e, commandInput) => !!e.altKey && !e.shiftKey && !e.ctrlKey && !e.metaKey &&
+    !ignoreKey(e) && !editable(e, commandInput);
   const ESCAPE_MAP = {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'};
   const escape = value => String(value??'').replace(/[&<>"']/g,c=>ESCAPE_MAP[c]);
+  // Escape only reserved option values. Clip names and stored groups stay verbatim.
+  function groupValue(name) {
+    return name === 'all' || name === '__ungrouped__' || name.startsWith(':') ? ':' + name : name;
+  }
+  function populateGroups(select, groups, current) {
+    select.innerHTML = [
+      '<option value="all">All groups</option>',
+      '<option value="__ungrouped__">Ungrouped</option>',
+      ...groups.map(g => `<option value="${escape(groupValue(g))}">${escape(g)}</option>`)
+    ].join('');
+    const keep = current === 'all' || current === '__ungrouped__' || groups.some(g => groupValue(g) === current);
+    select.value = keep ? current : 'all';
+    return select.value;
+  }
+  function matchesGroup(clip, filter) {
+    if (filter === 'all') return true;
+    const name = String(clip.group || '').trim();
+    return filter === '__ungrouped__' ? !name : groupValue(name) === filter;
+  }
+  function copyCheck(target) {
+    const mark = document.createElement('span');
+    mark.className = 'wc-copy-check';
+    mark.setAttribute('aria-hidden', 'true');
+    mark.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path pathLength="1" d="M20 6 9 17l-5-5" stroke="#22c786" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    target.prepend(mark);
+  }
   // Keep the same hue for a project across the library, palette and history.
   // Never interpolate a user label into a style.
   function pillColor(text){
@@ -103,7 +138,7 @@
     root?.querySelectorAll(selector).forEach(el=>{const old=before.get(el.dataset.clipId);if(!old)return;const next=el.getBoundingClientRect();const x=old.left-next.left,y=old.top-next.top;if((x||y)&&el.animate)el.animate([{transform:`translate(${x}px,${y}px)`},{transform:'translate(0,0)'}],{duration:150,easing:'ease-out'});});
   }
   function trapModalFocus(container,event){
-    if(event.key!=='Tab'||!container)return;
+    if(ignoreKey(event)||keyName(event)!=='Tab'||!container)return;
     const focusable=[...container.querySelectorAll('a[href],button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),[tabindex]:not([tabindex="-1"])')].filter(el=>!el.hidden&&!el.closest?.('[hidden]'));
     if(!focusable.length){event.preventDefault();return;}
     const first=focusable[0],last=focusable[focusable.length-1];
@@ -143,13 +178,8 @@
       if(sig!==groupsSig){
         groupsSig=sig;
         groupSelect.hidden=!groups.length;
-        if(groups.length){
-          groupSelect.innerHTML=['<option value="all">All groups</option>','<option value="__ungrouped__">Ungrouped</option>',...groups.map(g=>`<option value="${escape(g)}">${escape(g)}</option>`)].join('');
-        }
-        if(activeGroup!=='all'&&activeGroup!=='__ungrouped__'&&!groups.includes(activeGroup))activeGroup='all';
-        groupSelect.value=activeGroup;
+        activeGroup=populateGroups(groupSelect,groups,groups.length ? activeGroup : 'all');
       }
-      if(!groups.length)activeGroup='all';
     }
     function setFilter(filterKey,refocusInput=false){
       const targetBtn=filterButtons.find(b=>b.dataset.paletteFilter===filterKey)||filterButtons[0];
@@ -200,9 +230,7 @@
     function matchesFilter(c){
       if(activeFilter==='pinned'&&!c.pinned)return false;
       if(activeFilter!=='all'&&activeFilter!=='pinned'&&c.type!==activeFilter)return false;
-      if(activeGroup==='all')return true;
-      const g=String(c.group||'').trim();
-      return activeGroup==='__ungrouped__'?!g:g===activeGroup;
+      return matchesGroup(c,activeGroup);
     }
     function render(keepId=null){
       if(closed)return;
@@ -262,8 +290,9 @@
     filterButtons.forEach((btn,idx)=>{
       btn.addEventListener('click',()=>setFilter(btn.dataset.paletteFilter||'all',true));
       btn.addEventListener('keydown',e=>{
-        if(e.key==='ArrowRight'){e.preventDefault();filterButtons[(idx+1)%filterButtons.length]?.focus();}
-        else if(e.key==='ArrowLeft'){e.preventDefault();filterButtons[(idx-1+filterButtons.length)%filterButtons.length]?.focus();}
+        if(ignoreKey(e)||e.altKey||e.ctrlKey||e.metaKey)return;
+        if(keyName(e)==='ArrowRight'){e.preventDefault();filterButtons[(idx+1)%filterButtons.length]?.focus();}
+        else if(keyName(e)==='ArrowLeft'){e.preventDefault();filterButtons[(idx-1+filterButtons.length)%filterButtons.length]?.focus();}
       });
     });
     groupSelect?.addEventListener('change',()=>{activeGroup=groupSelect.value||'all';offset=selected=0;render();input.focus({preventScroll:true});});
@@ -284,18 +313,20 @@
     });
     input.oninput=()=>{offset=selected=0;render()};
     input.addEventListener('keydown',e=>{
-      if(e.isComposing||e.defaultPrevented)return;
-      if(e.ctrlKey && e.code==='Enter' && onDownload && !e.altKey && !e.shiftKey && !e.metaKey){
+      if(ignoreKey(e))return;
+      const code=keyName(e);
+      if(e.ctrlKey && code==='Enter' && onDownload && !e.altKey && !e.shiftKey && !e.metaKey){
         e.preventDefault();const item=matches[selected];
-        if(!e.repeat&&item){close();onDownload(item);}return;
+        if(item){close();onDownload(item);}return;
       }
       if(e.ctrlKey||e.altKey||e.metaKey)return;
-      if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();navigate(e.key==='ArrowDown'?1:-1);}
-      else if(e.key==='PageDown'||e.key==='PageUp'){e.preventDefault();navigate(e.key==='PageDown'?6:-6);}
-      else if(e.key==='Enter'){e.preventDefault();if(!e.repeat)choose(selected,e.shiftKey);}
+      if(code==='ArrowDown'||code==='ArrowUp'){e.preventDefault();navigate(code==='ArrowDown'?1:-1);}
+      else if(code==='PageDown'||code==='PageUp'){e.preventDefault();navigate(code==='PageDown'?6:-6);}
+      else if(code==='Enter'){e.preventDefault();choose(selected,e.shiftKey);}
     });
     dialog.addEventListener('keydown',e=>{
-      if(!alt(e))return;
+      if(!alt(e,input))return;
+      if(e.code==='KeyK'){e.preventDefault();e.stopPropagation();close();return;}
       if(e.code==='KeyR'){e.preventDefault();e.stopPropagation();toggleRecent();return;}
       const filterCode=/^Digit([1-5])$/.exec(e.code||'');
       if(filterCode){e.preventDefault();e.stopPropagation();setFilter(filterButtons[Number(filterCode[1])-1]?.dataset.paletteFilter||'all',true);return;}
@@ -307,10 +338,13 @@
         if(opts.length>1){const cur=Math.max(0,opts.findIndex(o=>o.value===activeGroup));const next=(cur+1)%opts.length;activeGroup=opts[next].value;groupSelect.value=activeGroup;offset=selected=0;render();input.focus({preventScroll:true});}
         return;
       }
-      if((e.code==='Backspace'||e.code==='Delete')&&onDelete){e.preventDefault();e.stopPropagation();triggerDelete();}
+      if((e.code==='Backspace'||e.code==='Delete')&&onDelete){
+        if(e.target===input && input.value)return;
+        e.preventDefault();e.stopPropagation();triggerDelete();
+      }
     });
     dialog.addEventListener('cancel',e=>{e.preventDefault();close()});dialog.querySelector('.wc-palette-head button').onclick=close;
     dialog.addEventListener('click',e=>{if(e.target===dialog)close()});dialog.showModal();render();input.focus();return dialog;
   }
-  globalThis.WeavyUI={pillColor,alt,VirtualList,virtualRange,lazyImages,positions,animatePositions,palette,trapModalFocus,escape,searchClips,formatDate};
+  globalThis.WeavyUI={pillColor,alt,ignoreKey,keyName,editable,populateGroups,matchesGroup,copyCheck,VirtualList,virtualRange,lazyImages,positions,animatePositions,palette,trapModalFocus,escape,searchClips,formatDate};
 })();

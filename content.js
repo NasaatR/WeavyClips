@@ -7,7 +7,7 @@ function normalizeSettings(rawSettings = {}) {
   if (changed) {
     const patch = { ...settings };
     delete patch._revision;
-    chrome.runtime.sendMessage({ action: 'patchSettings', patch }).catch(() => {});
+    chrome.runtime.sendMessage({ action: 'patchSettings', patch, ifRevision: Number(rawSettings?._revision)||0 }).catch(() => {});
   }
   return settings;
 }
@@ -64,26 +64,38 @@ async function init() {
   });
 }
 
-// Observe only direct body children. Weavy can remount its shell during
-// navigation. Dispose a removed panel even if the host skipped our close UI.
+// No subtree observation on the canvas. A document-level child list also
+// catches replacement of the body itself without watching its descendants.
 let overlayObserver;
 function watchOverlay(){
   if (pageHidden || typeof MutationObserver!=='function') return;
   overlayObserver?.disconnect();
+  const body=document.body;
   overlayObserver=new MutationObserver(records=>{
     if (pageHidden) return;
+    if (body!==document.body) {
+      watchOverlay();
+      ++canvasEpoch;stopCopyListener();lastCanvas=null;releaseFocus?.();
+      cancelDockDrag();
+      closeBatch();hideTooltip();hideContextMenu();closeClipHistory();closeLibraryModal();
+      closeLibraryIconPicker(false,body?.querySelector('#wc-icon-picker'));
+      body?.querySelector('#wc-command-palette')?._close?.();
+      if (document.body) {renderDock();positionDock();}
+      return;
+    }
     for (const record of records) for(const node of record.removedNodes){
-      if (node.isConnected) continue;
+      if (node.nodeType!==1 || node.isConnected) continue;
       if (node===batchDialog) closeBatch();
       if (node===state.libraryModal) closeLibraryModal();
       if (node.id==='wc-icon-picker') closeLibraryIconPicker(false,node);
       if (activeTooltipTrigger && node.contains?.(activeTooltipTrigger)) hideTooltip();
       if (node===state.contextMenu) hideContextMenu();
       if (node===state.historyModal) closeClipHistory();
-      if (node.id==='wc-dock' && !document.getElementById('wc-dock')) renderDock();
+      if (node.id==='wc-dock' && !document.getElementById('wc-dock')) { cancelDockDrag();renderDock(); }
     }
   });
-  overlayObserver.observe(document.body,{childList:true});
+  overlayObserver.observe(document.documentElement,{childList:true});
+  if (body) overlayObserver.observe(body,{childList:true});
 }
 
 let dockHideTimer;
@@ -136,11 +148,11 @@ function saveClips(immediate=false){return clipStore.save(immediate);}
 // Leaving the tab invalidates even a later clipboard read on the same
 // project. The explicit batch preview itself can remain open across blur.
 let focusEpoch=0;
-function onWindowBlur(){++focusEpoch;if(state.isDragging)onDragEnd();}
+function onWindowBlur(){++focusEpoch;stopCopyListener();if(state.isDragging)onDragEnd();}
 window.addEventListener('blur',onWindowBlur);
 window.addEventListener('pagehide', event => {
   pageHidden=true;
-  ++canvasEpoch;closeBatch();
+  ++canvasEpoch;stopCopyListener();closeBatch();
   state.draggedClipId=null;clearClipDropHints();
   overlayObserver?.disconnect();overlayObserver=null;
   lastCanvas=null;
@@ -150,8 +162,7 @@ window.addEventListener('pagehide', event => {
   clearTimeout(dockHideTimer);
   if(clipRenderFrame){cancelAnimationFrame(clipRenderFrame);clipRenderFrame=0;}
   if(clampDockFrame){cancelAnimationFrame(clampDockFrame);clampDockFrame=0;}
-  if(state.rafId){cancelAnimationFrame(state.rafId);state.rafId=null;}
-  if(state.isDragging){state.isDragging=false;document.removeEventListener('mousemove',onDragMove);document.removeEventListener('mouseup',onDragEnd);}
+  cancelDockDrag();
   document.getElementById('wc-command-palette')?._close?.();
   const toast=document.getElementById('wc-toast');
   if(toast?._timer)clearTimeout(toast._timer);
@@ -477,6 +488,13 @@ async function readCaptureClipboard() {
   } finally { clearTimeout(timer); }
 }
 
+let activeCopyListener=null;
+function stopCopyListener() {
+  if (!activeCopyListener) return;
+  document.removeEventListener('copy',activeCopyListener,true);
+  activeCopyListener=null;
+}
+
 async function captureClipboardData(clipboardOnly=false, progress=()=>{}) {
   return withClipboard(async()=>{
     const settings=state.settings;
@@ -510,6 +528,7 @@ async function captureClipboardData(clipboardOnly=false, progress=()=>{}) {
         copyEventSeen=true;
         try { nativeTypes=Array.from(event.clipboardData?.types||[]); } catch {}
       };
+      activeCopyListener=onCopy;
       document.addEventListener('copy',onCopy,true);
       try {
         const signal=await tryCaptureMethod(method);
@@ -542,7 +561,7 @@ async function captureClipboardData(clipboardOnly=false, progress=()=>{}) {
         assertCanvas();
         lastError=error;
         if (error?.code==='CLIPBOARD_TIMEOUT') break;
-      } finally { document.removeEventListener('copy',onCopy,true); }
+      } finally { stopCopyListener(); }
     }
     state.lastCaptureStatus={ok:false,method:configured,error:lastError?.message||'Copy failed',at:Date.now()};
     // An unchanged clipboard is not evidence that the copy succeeded. It
@@ -740,9 +759,9 @@ function showBatch(data,epoch,project) {
   panel.addEventListener('cancel',e=>{e.preventDefault();cancel();});
   panel.addEventListener('keydown',e=>{
     e.stopPropagation();
-    if(e.isComposing || e.repeat || e.defaultPrevented || e.altKey || e.metaKey || e.shiftKey) return;
+    if(WeavyUI.ignoreKey(e) || e.altKey || e.metaKey || e.shiftKey) return;
     if(e.code==='Escape'){e.preventDefault();cancel();}
-    if(e.code==='Enter'&&e.ctrlKey){e.preventDefault();commit(!parts.length);}
+    if(WeavyUI.keyName(e)==='Enter'&&e.ctrlKey){e.preventDefault();commit(!parts.length);}
   });
   try {
     document.body.appendChild(panel);
@@ -924,7 +943,7 @@ function onRoute(force=false) {
   const key=getProjectKey();
   if (pageHidden || (force!==true && currentProject===key)) return;
   currentProject=key;
-  ++canvasEpoch;closeBatch();
+  ++canvasEpoch;stopCopyListener();closeBatch();
   lastCanvas=null;
   releaseFocus?.();
   hideTooltip();
@@ -932,13 +951,7 @@ function onRoute(force=false) {
   closeClipHistory();
   closeLibraryModal();
   document.getElementById('wc-command-palette')?._close?.();
-  if (state.isDragging) {
-    state.isDragging=false;
-    document.removeEventListener('mousemove',onDragMove);
-    document.removeEventListener('mouseup',onDragEnd);
-    if(state.rafId) cancelAnimationFrame(state.rafId);
-    state.rafId=null;
-  }
+  cancelDockDrag();
   if (!document.getElementById('wc-dock')) renderDock();
   const request=++positionRequest;
   if (!state.settings.perProjectPosition) {positionDock();return;}
@@ -1042,12 +1055,12 @@ function attachDockListeners(dock = document.getElementById('wc-dock')) {
       btn.addEventListener('blur', hideTooltip);
       btn.addEventListener('contextmenu', showContextMenu);
       btn.addEventListener('keydown', ev => {
-        if (!WeavyUI.alt(ev) || (ev.key !== 'ArrowLeft' && ev.key !== 'ArrowRight')) return;
+        if (!WeavyUI.alt(ev) || (WeavyUI.keyName(ev) !== 'ArrowLeft' && WeavyUI.keyName(ev) !== 'ArrowRight')) return;
         const idx = clipButtons.indexOf(btn);
-        const target = clipButtons[ev.key === 'ArrowLeft' ? idx - 1 : idx + 1];
+        const target = clipButtons[WeavyUI.keyName(ev) === 'ArrowLeft' ? idx - 1 : idx + 1];
         if (!target) return;
         ev.preventDefault();
-        if (moveClipRelative(btn.dataset.clipId, target.dataset.clipId, ev.key === 'ArrowRight')) {
+        if (moveClipRelative(btn.dataset.clipId, target.dataset.clipId, WeavyUI.keyName(ev) === 'ArrowRight')) {
           renderDock();
           [...document.querySelectorAll('#wc-clips-row .wc-clip-btn')].find(b => b.dataset.clipId === btn.dataset.clipId)?.focus();
         }
@@ -1101,12 +1114,19 @@ function renderDrag() {
   }
 }
 
-function onDragEnd() {
+function cancelDockDrag() {
   if (!state.isDragging) return;
   state.isDragging = false;
   document.removeEventListener('mousemove', onDragMove);
   document.removeEventListener('mouseup', onDragEnd);
   if (state.rafId) { cancelAnimationFrame(state.rafId); state.rafId = null; }
+  const dock = document.getElementById('wc-dock');
+  if (dock) {dock.style.transform='none';dock.style.willChange='auto';}
+}
+
+function onDragEnd() {
+  if (!state.isDragging) return;
+  cancelDockDrag();
   const dock = document.getElementById('wc-dock');
   if (!dock) return;
   const rect = dock.getBoundingClientRect();
@@ -1123,10 +1143,8 @@ function onDragEnd() {
     else if (Math.abs((finalTop + rect.height) - (window.innerHeight - 8)) < t) finalTop = window.innerHeight - rect.height - 8;
     else if (Math.abs(finalTop - centerTop) < t) finalTop = centerTop;
   }
-  dock.style.transform = 'none';
   dock.style.left = `${Math.round(finalLeft)}px`; dock.style.right = 'auto';
   dock.style.top = `${Math.round(finalTop)}px`; dock.style.bottom = 'auto';
-  dock.style.willChange = 'auto';
   state.settings.dockLeft = dock.style.left; state.settings.dockRight = 'auto';
   state.settings.dockTop = dock.style.top; state.settings.dockBottom = 'auto';
   clampDockToViewport();
@@ -1204,11 +1222,12 @@ function showContextMenu(e){
   menu.querySelectorAll('button').forEach(item=>item.onclick=handleContextMenuClick);
   const outside=event=>{if(!menu.contains(event.target))hideContextMenu()};document.addEventListener('click',outside);document.addEventListener('contextmenu',outside,true);menu._outside=outside;
   menu.onkeydown=event=>{
-    if(event.target.matches('input'))return;
-    if(event.key==='Escape'){event.preventDefault();hideContextMenu();btn.focus();}
-    if(['ArrowDown','ArrowUp','Home','End'].includes(event.key)){
+    if(WeavyUI.ignoreKey(event)||WeavyUI.editable(event))return;
+    const code=WeavyUI.keyName(event);
+    if(code==='Escape'){event.preventDefault();hideContextMenu();btn.focus();}
+    if(['ArrowDown','ArrowUp','Home','End'].includes(code)){
       event.preventDefault();const buttons=[...menu.querySelectorAll('button:not(:disabled)')],i=buttons.indexOf(document.activeElement);
-      const index=event.key==='Home'?0:event.key==='End'?buttons.length-1:(i+(event.key==='ArrowDown'?1:buttons.length-1))%buttons.length;buttons[index]?.focus();
+      const index=code==='Home'?0:code==='End'?buttons.length-1:(i+(code==='ArrowDown'?1:buttons.length-1))%buttons.length;buttons[index]?.focus();
     }
   };
   menu.querySelector('button:not(:disabled)')?.focus();
@@ -1247,7 +1266,7 @@ async function handleContextMenuClick(e) {
   hideContextMenu();
   if(action==='download'){ downloadClip(clip);return; }
   if(action==='copy'){
-    try{await writeClipToClipboard(clip);showToast('📋 Copied: '+clip.name)}catch{showToast('❌ Copy failed')}
+    try{await writeClipToClipboard(clip);showToast('Copied · '+clip.name,'copied')}catch{showToast('❌ Copy failed')}
   } else if(action==='update'){
     if(clip.locked){showToast('🔒 Unlock clip before updating');return;}
     try{const changed=await updateClipContent(clip);showToast(changed?'🔄 Updated: '+clip.name:'No content change')}catch(error){showToast('❌ '+(error.message||'Update failed'))}
@@ -1262,7 +1281,7 @@ function startRename(clip,menuItem){
   let finished=false;menu._cancelRename=()=>{finished=true};
   const done=(cancel=false)=>{if(finished)return;finished=true;const current=state.clips.find(c=>c.id===clip.id),name=input.value.trim().slice(0,300);if(!cancel&&current&&name&&name!==current.name){current.name=name;saveClips();renderDock();showToast('✏️ Renamed to: '+name)}hideContextMenu();const focusBtn=menu._trigger?.isConnected?menu._trigger:[...document.querySelectorAll('#wc-clips-row .wc-clip-btn')].find(b=>b.dataset.clipId===clip.id);focusBtn?.focus?.({preventScroll:true});};
   input.addEventListener('click',event=>event.stopPropagation());
-  input.addEventListener('keydown',event=>{if(event.key==='Enter'||event.key==='Escape'){event.preventDefault();event.stopPropagation();done(event.key==='Escape')}});
+  input.addEventListener('keydown',event=>{if(WeavyUI.ignoreKey(event))return;if(WeavyUI.keyName(event)==='Enter'||WeavyUI.keyName(event)==='Escape'){event.preventDefault();event.stopPropagation();done(WeavyUI.keyName(event)==='Escape')}});
   input.addEventListener('blur',()=>done());input.focus();input.select();
 }
 
@@ -1304,7 +1323,7 @@ function openLibraryModal(focusClipId = null) {
   positionLibraryPanel(panel, dock);
   state.libraryModal = panel;
 
-  panel.innerHTML=`<div class="wc-lib-header"><span id="wc-library-count" style="font-weight:600;font-size:14px">🗂 Library</span><div class="wc-lib-header-actions"><button type="button" id="wc-library-import" class="wc-lib-header-btn" title="Import JSON backup" aria-label="Import JSON backup"><span class="wc-glyph" aria-hidden="true">📥</span></button><button type="button" id="wc-library-export" class="wc-lib-header-btn" title="Export JSON backup" aria-label="Export JSON backup"><span class="wc-glyph" aria-hidden="true">📤</span></button><button type="button" id="wc-library-reset" class="wc-lib-header-btn" title="Reset dock position" aria-label="Reset dock position">↺</button><button type="button" id="wc-library-close" class="wc-lib-header-btn" title="Close library" aria-label="Close">×</button></div></div><input class="wc-lib-search" id="wc-lib-search" type="search" aria-label="Search clips" placeholder="Search clips… (Alt+K for quick search)" value="${escapeHtml(state.librarySearch)}"><div class="wc-lib-controls"><div class="wc-lib-filters" role="group" aria-label="Filter library clips"><button type="button" data-lib-filter="all" aria-pressed="${state.libraryFilter==='all'}">All</button><button type="button" data-lib-filter="pinned" aria-pressed="${state.libraryFilter==='pinned'}">Pinned</button><button type="button" data-lib-filter="text" aria-pressed="${state.libraryFilter==='text'}">Text</button><button type="button" data-lib-filter="json" aria-pressed="${state.libraryFilter==='json'}">JSON</button><button type="button" data-lib-filter="image" aria-pressed="${state.libraryFilter==='image'}">Images</button></div><select id="wc-lib-group-filter" class="wc-lib-group-filter" aria-label="Filter library by group" hidden><option value="all">All groups</option></select></div><div id="wc-lib-list"></div>`;
+  panel.innerHTML=`<div class="wc-lib-header"><span id="wc-library-count" style="font-weight:600;font-size:14px">🗂 Library</span><div class="wc-lib-header-actions"><button type="button" id="wc-library-import" class="wc-lib-header-btn" title="Import JSON backup" aria-label="Import JSON backup"><span class="wc-glyph" aria-hidden="true">📥</span></button><button type="button" id="wc-library-export" class="wc-lib-header-btn" title="Export JSON backup" aria-label="Export JSON backup"><span class="wc-glyph" aria-hidden="true">📤</span></button><button type="button" id="wc-library-reset" class="wc-lib-header-btn" title="Reset dock position" aria-label="Reset dock position">↺</button><button type="button" id="wc-library-close" class="wc-lib-header-btn" title="Close library" aria-label="Close">×</button></div></div><input class="wc-lib-search" id="wc-lib-search" type="search" aria-label="Search clips" placeholder="Search clips…" value="${escapeHtml(state.librarySearch)}"><div class="wc-lib-controls"><div class="wc-lib-filters" role="group" aria-label="Filter library clips"><button type="button" data-lib-filter="all" aria-pressed="${state.libraryFilter==='all'}">All</button><button type="button" data-lib-filter="pinned" aria-pressed="${state.libraryFilter==='pinned'}">Pinned</button><button type="button" data-lib-filter="text" aria-pressed="${state.libraryFilter==='text'}">Text</button><button type="button" data-lib-filter="json" aria-pressed="${state.libraryFilter==='json'}">JSON</button><button type="button" data-lib-filter="image" aria-pressed="${state.libraryFilter==='image'}">Images</button></div><select id="wc-lib-group-filter" class="wc-lib-group-filter" aria-label="Filter library by group" hidden><option value="all">All groups</option></select></div><div id="wc-lib-list"></div>`;
   const root=panel.querySelector('#wc-lib-list');
   const groupSelect=panel.querySelector('#wc-lib-group-filter');
   const filterBtns=[...panel.querySelectorAll('[data-lib-filter]')];
@@ -1330,13 +1349,13 @@ function openLibraryModal(focusClipId = null) {
         const clip=state.clips.find(c=>c.id===item.dataset.clipId); if(clip){pasteClip(clip);closeLibraryModal();}
       });
       item.addEventListener('keydown', ev => {
-        if (!WeavyUI.alt(ev) || (ev.key !== 'ArrowUp' && ev.key !== 'ArrowDown') || ev.target.matches('input,textarea')) return;
+        if (!WeavyUI.alt(ev) || (WeavyUI.keyName(ev) !== 'ArrowUp' && WeavyUI.keyName(ev) !== 'ArrowDown')) return;
         const ordered = getOrderedClips();
         const clipIdx = ordered.findIndex(c => c.id === item.dataset.clipId);
-        const targetClip = ordered[ev.key === 'ArrowUp' ? clipIdx - 1 : clipIdx + 1];
+        const targetClip = ordered[WeavyUI.keyName(ev) === 'ArrowUp' ? clipIdx - 1 : clipIdx + 1];
         if (!targetClip) return;
         ev.preventDefault();
-        if (moveClipRelative(item.dataset.clipId, targetClip.id, ev.key === 'ArrowDown')) {
+        if (moveClipRelative(item.dataset.clipId, targetClip.id, WeavyUI.keyName(ev) === 'ArrowDown')) {
           renderDock();
           renderList();
         }
@@ -1345,7 +1364,7 @@ function openLibraryModal(focusClipId = null) {
     root.querySelectorAll('.wc-lib-name').forEach(nameEl=>nameEl.addEventListener('click',ev=>{
       ev.stopPropagation(); const clip=state.clips.find(c=>c.id===nameEl.dataset.clipId); if(!clip)return;
       const input=document.createElement('input'); input.value=clip.name; input.className='wc-lib-rename';input.setAttribute('aria-label','Clip name'); nameEl.replaceWith(input);input.focus();input.select();
-      let finished=false;const done=(cancel=false)=>{if(finished)return;finished=true;const current=state.clips.find(c=>c.id===clip.id),v=input.value.trim().slice(0,300);if(!cancel&&current&&v){current.name=v;saveClips(true);renderDock();}input.remove();renderList();};input.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key==='Escape'){e.preventDefault();e.stopPropagation();done(e.key==='Escape')}});input.addEventListener('blur',()=>done());
+      let finished=false;const done=(cancel=false)=>{if(finished)return;finished=true;const current=state.clips.find(c=>c.id===clip.id),v=input.value.trim().slice(0,300);if(!cancel&&current&&v){current.name=v;saveClips(true);renderDock();}input.remove();renderList();};input.addEventListener('keydown',e=>{if(WeavyUI.ignoreKey(e))return;if(WeavyUI.keyName(e)==='Enter'||WeavyUI.keyName(e)==='Escape'){e.preventDefault();e.stopPropagation();done(WeavyUI.keyName(e)==='Escape')}});input.addEventListener('blur',()=>done());
     }));
     root.querySelectorAll('.wc-lib-icon-btn').forEach(btn=>btn.addEventListener('click',ev=>{ev.stopPropagation();openLibraryIconPicker(btn.dataset.clipId,btn,renderList);}));
   };
@@ -1358,13 +1377,8 @@ function openLibraryModal(focusClipId = null) {
     if(sig!==lastGroupsSig){
       lastGroupsSig=sig;
       groupSelect.hidden=!groups.length;
-      if(groups.length){
-        groupSelect.innerHTML=['<option value="all">All groups</option>','<option value="__ungrouped__">Ungrouped</option>',...groups.map(g=>`<option value="${escapeHtml(g)}">${escapeHtml(g)}</option>`)].join('');
-      }
-      if(state.libraryGroupFilter!=='all'&&state.libraryGroupFilter!=='__ungrouped__'&&!groups.includes(state.libraryGroupFilter))state.libraryGroupFilter='all';
-      groupSelect.value=state.libraryGroupFilter;
+      state.libraryGroupFilter=WeavyUI.populateGroups(groupSelect,groups,groups.length ? state.libraryGroupFilter : 'all');
     }
-    if(!groups.length)state.libraryGroupFilter='all';
   };
   const resetLibraryFilters=()=>{
     state.librarySearch='';
@@ -1387,9 +1401,7 @@ function openLibraryModal(focusClipId = null) {
     const matchesBase=ordered.filter(c=>{
       if(state.libraryFilter==='pinned'&&!c.pinned)return false;
       if(state.libraryFilter!=='all'&&state.libraryFilter!=='pinned'&&c.type!==state.libraryFilter)return false;
-      if(state.libraryGroupFilter==='all')return true;
-      const g=String(c.group||'').trim();
-      return state.libraryGroupFilter==='__ungrouped__'?!g:g===state.libraryGroupFilter;
+      return WeavyUI.matchesGroup(c,state.libraryGroupFilter);
     });
     const filtered=WeavyUI.searchClips(matchesBase,query);
     panel.querySelector('#wc-library-count').textContent=`Library (${filtered.length}/${ordered.length})`;
@@ -1432,7 +1444,9 @@ function openLibraryModal(focusClipId = null) {
     }
   };
   const onKeydown = ev => {
-    if (ev.key === 'Escape' && !document.getElementById('wc-icon-picker') && !state.historyModal && !document.getElementById('wc-command-palette') && !ev.target.matches?.('.wc-lib-rename')) {
+    if (WeavyUI.ignoreKey(ev)) return;
+    if (WeavyUI.editable(ev) && !panel.contains(ev.target)) return;
+    if (WeavyUI.keyName(ev) === 'Escape' && !document.getElementById('wc-icon-picker') && !state.historyModal && !document.getElementById('wc-command-palette') && !ev.target.matches?.('.wc-lib-rename')) {
       ev.preventDefault();
       closeLibraryModal(true);
     }
@@ -1469,10 +1483,12 @@ function openLibraryIconPicker(clipId, anchor, refresh) {
   document.body.appendChild(picker);const r=anchor.getBoundingClientRect(),pr=picker.getBoundingClientRect();picker.style.left=Math.max(8,Math.min(r.left,window.innerWidth-pr.width-8))+'px';picker.style.top=(r.bottom+pr.height+8<=window.innerHeight?r.bottom+8:Math.max(8,r.top-pr.height-8))+'px';
   picker.querySelectorAll('[data-icon]').forEach(b=>b.addEventListener('click',()=>{clip.icon=b.dataset.icon;saveClips(true);renderDock();refresh();closeLibraryIconPicker(true);}));
   const ci=picker.querySelector('#wc-custom-icon');ci.focus();
-  ci.addEventListener('keydown',e=>{if(e.key==='Enter'&&ci.value.trim()){clip.icon=ci.value.trim();saveClips(true);renderDock();refresh();closeLibraryIconPicker(true);}else if(e.key==='Escape'){e.preventDefault();e.stopPropagation();closeLibraryIconPicker(true);}});
+  ci.addEventListener('keydown',e=>{if(WeavyUI.ignoreKey(e))return;if(WeavyUI.keyName(e)==='Enter'&&ci.value.trim()){clip.icon=ci.value.trim();saveClips(true);renderDock();refresh();closeLibraryIconPicker(true);}else if(WeavyUI.keyName(e)==='Escape'){e.preventDefault();e.stopPropagation();closeLibraryIconPicker(true);}});
   const outside = ev => { if (!picker.contains(ev.target)) closeLibraryIconPicker(false); };
   const onKeydown = ev => {
-    if (ev.key === 'Escape') { ev.preventDefault(); closeLibraryIconPicker(true); }
+    if (WeavyUI.ignoreKey(ev)) return;
+    if (WeavyUI.editable(ev) && !picker.contains(ev.target)) return;
+    if (WeavyUI.keyName(ev) === 'Escape') { ev.preventDefault(); closeLibraryIconPicker(true); }
     else WeavyUI.trapModalFocus?.(picker, ev);
   };
   picker._outside = outside;
@@ -1504,7 +1520,7 @@ async function handleLibraryAction(e) {
   const action=e.currentTarget.dataset.action||e.target.dataset.action;
   const clipId=e.currentTarget.dataset.clipId||e.target.dataset.clipId;
   const clip=state.clips.find(c=>c.id===clipId); if(!clip)return;
-  if(action==='copy'){try{await writeClipToClipboard(clip);showToast('📋 Copied: '+clip.name)}catch{showToast('❌ Copy failed')}}
+  if(action==='copy'){try{await writeClipToClipboard(clip);showToast('Copied · '+clip.name,'copied')}catch{showToast('❌ Copy failed')}}
   else if(action==='update'){
     if(clip.locked){showToast('🔒 Unlock clip before updating');return;}
     try{const changed=await updateClipContent(clip);if(state.libraryModal)refreshLibraryModal(clip.id);showToast(changed?'🔄 Updated: '+clip.name:'No content change')}catch(err){showToast('❌ '+(err.message||'Update failed'))}
@@ -1533,16 +1549,20 @@ async function pasteClip(clip, method=state.settings.pasteMethod) {
         showToast('Paste sent to canvas');
       } else if (method==='copy_only') {
         await WeavyTransfer.write(payload);
-        showToast('Copied · '+payload.name);
+        showToast('Copied · '+payload.name,'copied');
       } else if (method==='debugger_ctrlv') {
-        const origin=getProjectKey(), epoch=canvasEpoch;
+        const origin=getProjectKey(), epoch=canvasEpoch, focus=focusEpoch;
+        const assertActive=()=>{
+          if (pageHidden || epoch!==canvasEpoch || origin!==getProjectKey()) throw Error('Canvas changed. Try again.');
+          if (focus!==focusEpoch || document.visibilityState==='hidden') throw Error('Focus changed. Return to Weavy and retry.');
+        };
         const restore=state.settings.restoreClipboardAfterDebuggerPaste;
         const previous=restore ? await WeavyTransfer.snapshot().catch(()=>null) : null;
-        if (pageHidden || epoch!==canvasEpoch || origin!==getProjectKey()) throw Error('Canvas changed. Try again.');
-        const ours=await WeavyTransfer.write(payload);
+        assertActive();
+        const ours=await WeavyTransfer.write(payload,{allowWorker:false});
         let restored=false;
         try {
-          if (pageHidden || epoch!==canvasEpoch || origin!==getProjectKey()) throw Error('Canvas changed. Try again.');
+          assertActive();
           focusCanvas();
           await requestDebuggerPaste();
           if(previous) await new Promise(resolve=>setTimeout(resolve,160));
@@ -1603,7 +1623,9 @@ function showClipHistory(clip) {
     <div class="wc-history-list">${versions.length?versions.map((version,index)=>`<div class="wc-history-item"><div class="wc-history-info"><div><strong>Version ${versions.length-index}</strong> · ${formatDate(version.savedAt)} · ${escapeHtml(String(version.type).toUpperCase())}</div><div class="wc-history-preview">${version.type==='image'?'[Image]':escapeHtml(getClipPreview(version.content))}</div><div class="wc-history-diff">${escapeHtml(versionDiffSummary(version,clip))}</div></div><button type="button" class="wc-history-restore" data-version-id="${escapeHtml(version.id)}">Restore</button></div>`).join(''):'<div class="wc-history-empty">No previous versions yet.</div>'}</div></div>`;
   const modalEl = overlay.querySelector('.wc-history-modal');
   const onKeydown = e => {
-    if (e.key === 'Escape') { e.preventDefault(); closeClipHistory(); }
+    if (WeavyUI.ignoreKey(e)) return;
+    if (WeavyUI.editable(e) && !overlay.contains(e.target)) return;
+    if (WeavyUI.keyName(e) === 'Escape') { e.preventDefault(); closeClipHistory(); }
     else WeavyUI.trapModalFocus?.(modalEl, e);
   };
   const inertRestore = [];
@@ -1629,6 +1651,7 @@ function showClipHistory(clip) {
 
 
 function showUndoToast(message, undo, label='Undo') {
+  if (pageHidden || !document.body) return;
   let toast=document.getElementById('wc-toast');
   if(!toast){toast=document.createElement('div');toast.id='wc-toast';document.body.appendChild(toast);}
   (document.getElementById('wc-command-palette')||document.body).appendChild(toast);
@@ -1656,6 +1679,7 @@ function positionToast(toast,rect) {
   toast.style.top=Math.max(8,Math.min(innerHeight-height-8,y))+'px';
 }
 function showToast(message,status='') {
+  if (pageHidden || !document.body) return;
   let toast=document.getElementById('wc-toast');
   if(!toast){toast=document.createElement('div');toast.id='wc-toast';document.body.appendChild(toast);}
   (document.getElementById('wc-command-palette')||document.body).appendChild(toast);
@@ -1667,6 +1691,7 @@ function showToast(message,status='') {
   toast.style.cssText='';
   toast.style.pointerEvents='none';
   toast.textContent=message;toast.style.opacity='1';
+  if(status==='copied') WeavyUI.copyCheck(toast);
   const dock=document.getElementById('wc-dock');const r=dock?.getBoundingClientRect()||{left:innerWidth/2,width:0,top:innerHeight-40};
   toast.style.left=(r.left+r.width/2)+'px';toast.style.top=Math.max(8,r.top-44)+'px';toast.style.transform='translateX(-50%)';
   positionToast(toast,r);
@@ -1757,11 +1782,12 @@ window.addEventListener('resize', scheduleClampDock, { passive: true });
 
 
 function onGlobalKeydown(event) {
-  if (pageHidden || event.defaultPrevented || event.isComposing || event.repeat || state.historyModal || batchDialog) return;
-  if (event.key === 'Escape' && activeTooltipTrigger && !state.contextMenu && !state.historyModal && !document.getElementById('wc-command-palette')) {
+  if (pageHidden || WeavyUI.ignoreKey(event) || state.historyModal || batchDialog) return;
+  if (WeavyUI.keyName(event) === 'Escape' && activeTooltipTrigger && !state.contextMenu && !state.historyModal && !document.getElementById('wc-command-palette')) {
     hideTooltip();
   }
-  if (WeavyUI.alt(event) && event.code === 'KeyK') {
+  if (!WeavyUI.alt(event) || state.contextMenu || document.getElementById('wc-icon-picker')) return;
+  if (event.code === 'KeyK') {
     event.preventDefault();event.stopPropagation();
     const existing=document.getElementById('wc-command-palette');
     if(existing){existing._close?.();return;}
@@ -1769,16 +1795,13 @@ function onGlobalKeydown(event) {
       clips:()=>getOrderedClips(),
       onDownload:downloadClip,
       onChoose:clip=>pasteClip(clip),
-      onCopy:async clip=>{try{await writeClipToClipboard(clip);showToast('📋 Copied: '+clip.name)}catch{showToast('❌ Copy failed')}},
+      onCopy:async clip=>{try{await writeClipToClipboard(clip);showToast('Copied · '+clip.name,'copied')}catch{showToast('❌ Copy failed')}},
       onTogglePin:clip=>{clip.pinned=!clip.pinned;saveClips(true);renderDock();if(state.libraryModal)refreshLibraryModal(clip.id);showToast(clip.pinned?'📌 Pinned':'📌 Unpinned');},
       onDelete:clip=>deleteClipById(clip.id)
     });
     return;
   }
-  if (document.getElementById('wc-command-palette')) return;
-  if (!WeavyUI.alt(event) || state.libraryModal || state.contextMenu || document.getElementById('wc-icon-picker')) return;
-  const target = event.composedPath?.()[0] || event.target;
-  if (target?.isContentEditable || target?.closest?.('input,textarea,select,[role="textbox"],[contenteditable]:not([contenteditable=false])')) return;
+  if (state.libraryModal || document.getElementById('wc-command-palette')) return;
   if(event.code==='KeyB'){event.preventDefault();event.stopPropagation();saveCurrentClipboard(false,true);return;}
   if(event.code==='KeyS'){event.preventDefault();event.stopPropagation();saveCurrentClipboard();return;}
   if(!state.settings.quickPasteEnabled)return;

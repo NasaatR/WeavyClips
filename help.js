@@ -39,7 +39,14 @@
     document.documentElement.lang=lang;document.title=strings.title;
     document.querySelectorAll('[data-help]').forEach(el=>el.textContent=strings[el.dataset.help]||'');
   }
-  langInputs.forEach(r=>r.addEventListener('change',()=>{if(!r.checked)return;langInputs.forEach(o=>{if(o!==r)o.checked=false;});const val=r.value;render(val);chrome.storage.local.set({helpLanguage:val}).catch(()=>{});}));
+  let languageChanged=false, themeChanged=false;
+  langInputs.forEach(r=>r.addEventListener('change',()=>{
+    if(!r.checked)return;
+    languageChanged=true;
+    setLangValue(r.value);
+    render(r.value);
+    chrome.storage.local.set({helpLanguage:r.value}).catch(()=>{});
+  }));
   render('auto');
   const manifestVersion=globalThis.chrome?.runtime?.getManifest?.()?.version;
   if(manifestVersion)document.querySelectorAll('[data-version]').forEach(el=>el.textContent=manifestVersion);
@@ -54,8 +61,9 @@
   }
   function onStorage(changes,area){
     if(area!=='local')return;
-    if(changes.settings){settings=changes.settings.newValue||{};paint();}
+    if(changes.settings){themeChanged=true;settings=changes.settings.newValue||{};paint();}
     if(changes.helpLanguage){
+      languageChanged=true;
       const value=changes.helpLanguage.newValue||'auto';
       setLangValue(value);render(value);
     }
@@ -69,7 +77,7 @@
   });
   chrome.storage.local.get(['helpLanguage','settings']).then(result=>{
     const pref=['en','ru'].includes(result.helpLanguage)?result.helpLanguage:'auto';
-    setLangValue(pref);render(pref);
-    settings=result.settings||{};paint();
+    if(!languageChanged){setLangValue(pref);render(pref);}
+    if(!themeChanged){settings=result.settings||{};paint();}
   }).catch(()=>{});
 })();

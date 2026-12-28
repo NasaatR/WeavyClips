@@ -37,7 +37,7 @@ function normalizeSettings(raw = {}) {
   if (changed) {
     const patch = { ...settings };
     delete patch._revision;
-    chrome.runtime.sendMessage({ action: 'patchSettings', patch }).catch(() => {});
+    chrome.runtime.sendMessage({ action: 'patchSettings', patch, ifRevision: Number(raw?._revision)||0 }).catch(() => {});
   }
   return settings;
 }
@@ -62,6 +62,7 @@ function saveClips(immediate = false) {
 
 let settingsSnapshot = {};
 let acknowledgedRevision = 0;
+let latestSettingsEvent = null;
 const settingsJobs = [];
 let savingSettings = false;
 function saveSettings() {
@@ -82,7 +83,7 @@ function drainSettings() {
 }
 async function flushAll() {
   const ok=await drainSettings();
-  return ok && !settingsJobs.length && await clipStore.flush();
+  return ok && !settingsJobs.length && await clipStore.flush() && !settingsJobs.length;
 }
 async function writeSettings() {
   savingSettings = true;
@@ -96,6 +97,9 @@ async function writeSettings() {
       if (!response?.success) throw new Error(response?.error || 'Could not save');
       acknowledgedRevision = Math.max(acknowledgedRevision, Number(response.revision) || 0);
       settingsJobs.shift();
+      // onChanged can deliver a later writer while our acknowledgement is in transit.
+      if (latestSettingsEvent?._revision > response.revision) receiveSettings(latestSettingsEvent);
+      latestSettingsEvent = null;
     }
     if (status) { status.dataset.state = 'saved'; status.textContent = 'All changes saved'; }
     if (retryBtn) retryBtn.hidden = true;
@@ -167,15 +171,7 @@ function updateGroupControls() {
   const sig = groups.join('\0');
   const select = document.getElementById('clips-group-filter');
   if (select && sig !== lastGroupsSignature) {
-    const prev = state.groupFilter || 'all';
-    const options = [
-      '<option value="all">All groups</option>',
-      '<option value="__ungrouped__">Ungrouped</option>',
-      ...groups.map(g => `<option value="${esc(g)}">${esc(g)}</option>`)
-    ].join('');
-    select.innerHTML = options;
-    if (prev !== 'all' && prev !== '__ungrouped__' && !groups.includes(prev)) state.groupFilter = 'all';
-    select.value = state.groupFilter;
+    state.groupFilter = WeavyUI.populateGroups(select, groups, state.groupFilter);
   }
   const datalist = document.getElementById('wc-group-suggestions');
   if (datalist && sig !== lastGroupsSignature) {
@@ -195,9 +191,7 @@ function getFilteredClips() {
   return WeavyUI.searchClips(ordered, state.search).filter(c => {
     const typeOk = state.filter === 'all' || (state.filter === 'pinned' ? c.pinned : c.type === state.filter);
     if (!typeOk) return false;
-    if (state.groupFilter === 'all') return true;
-    if (state.groupFilter === '__ungrouped__') return !(c.group || '').trim();
-    return (c.group || '').trim() === state.groupFilter;
+    return WeavyUI.matchesGroup(c, state.groupFilter);
   });
 }
 
@@ -310,9 +304,9 @@ function bindClipRows(root) {
 
   root.querySelectorAll('.clip-item').forEach(row => {
     row.addEventListener('keydown', e => {
-      if (!WeavyUI.alt(e) || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') || e.target.matches('input,textarea')) return;
+      if (!WeavyUI.alt(e) || (WeavyUI.keyName(e) !== 'ArrowUp' && WeavyUI.keyName(e) !== 'ArrowDown')) return;
       const id = row.dataset.clipId;
-      const dir = e.key === 'ArrowUp' ? -1 : 1;
+      const dir = WeavyUI.keyName(e) === 'ArrowUp' ? -1 : 1;
       if (moveClipByOffset(id, dir)) {
         e.preventDefault();
         const movedRow = [...root.querySelectorAll('.clip-item')].find(r => r.dataset.clipId === id);
@@ -379,8 +373,9 @@ function startRename(id, el, field = 'name') {
     }
   };
   input.onkeydown = e => {
-    if (e.key === 'Enter') { e.preventDefault(); done(false, true); }
-    if (e.key === 'Escape') { e.preventDefault(); done(true, true); }
+    if (WeavyUI.ignoreKey(e)) return;
+    if (WeavyUI.keyName(e) === 'Enter') { e.preventDefault(); done(false, true); }
+    if (WeavyUI.keyName(e) === 'Escape') { e.preventDefault(); done(true, true); }
   };
   input.onblur = () => done();
 }
@@ -416,12 +411,14 @@ function openIconPicker(id, anchor, e) {
   p.querySelectorAll('[data-i]').forEach(b => b.onclick = () => { c.icon = b.dataset.i; saveClips(true); renderClipsList(); closeIconPicker(true); });
   const ci = p.querySelector('#custom-icon'); ci.focus();
   ci.onkeydown = ev => {
-    if (ev.key === 'Enter' && ci.value.trim()) { c.icon = ci.value.trim(); saveClips(true); renderClipsList(); closeIconPicker(true); }
-    else if (ev.key === 'Escape') { ev.preventDefault(); closeIconPicker(true); }
+    if (WeavyUI.ignoreKey(ev)) return;
+    if (WeavyUI.keyName(ev) === 'Enter' && ci.value.trim()) { c.icon = ci.value.trim(); saveClips(true); renderClipsList(); closeIconPicker(true); }
+    else if (WeavyUI.keyName(ev) === 'Escape') { ev.preventDefault(); closeIconPicker(true); }
   };
   const outside = ev => { if (!p.contains(ev.target)) closeIconPicker(false); };
   const onKeydown = ev => {
-    if (ev.key === 'Escape') { ev.preventDefault(); closeIconPicker(true); }
+    if (WeavyUI.ignoreKey(ev)) return;
+    if (WeavyUI.keyName(ev) === 'Escape') { ev.preventDefault(); closeIconPicker(true); }
     else WeavyUI.trapModalFocus?.(p, ev);
   };
   p._outside = outside; p._onKeydown = onKeydown;
@@ -498,7 +495,7 @@ async function handleClipAction(e) {
   if (a === 'group') { startRename(c.id, e.currentTarget.closest('.clip-item').querySelector('.clip-meta'), 'group'); return; }
   if (a === 'pin') { c.pinned = !c.pinned; saveClips(true); renderClipsList(); notify(c.pinned ? 'Pinned' : 'Unpinned'); }
   if (a === 'lock') { c.locked = !c.locked; saveClips(true); renderClipsList(); notify(c.locked ? 'Clip locked' : 'Clip unlocked'); }
-  if (a === 'copy') { try { await copyClipPayload(c); notify('Copied'); } catch { notify('Copy failed'); } }
+  if (a === 'copy') { try { await copyClipPayload(c); notifyCopied('Copied'); } catch { notify('Copy failed'); } }
   if (a === 'update') {
     if (c.locked) { notify('Unlock clip before updating'); return; }
     try { const changed = await updateClipFromClipboard(c); renderClipsList(); notify(changed ? 'Clip updated' : 'No content change'); }
@@ -528,7 +525,8 @@ function openHistory(c) {
   };
   const modalEl = o.querySelector('.history-modal');
   const onKeydown = e => {
-    if (e.key === 'Escape') { e.preventDefault(); close(); }
+    if (WeavyUI.ignoreKey(e)) return;
+    if (WeavyUI.keyName(e) === 'Escape') { e.preventDefault(); close(); }
     else WeavyUI.trapModalFocus?.(modalEl, e);
   };
   o._close = close; document.addEventListener('keydown', onKeydown);
@@ -592,7 +590,7 @@ function openClipInspector(c, triggerEl) {
   dialog.querySelector('.history-close').onclick = close;
   dialog.querySelector('#wc-insp-close').onclick = close;
   dialog.querySelector('#wc-insp-copy').onclick = async () => {
-    try { await copyClipPayload(c); notify('Copied'); } catch { notify('Copy failed'); }
+    try { await copyClipPayload(c); notifyCopied('Copied'); } catch { notify('Copy failed'); }
   };
   dialog.querySelector('#wc-insp-dup').onclick = () => { duplicateClip(c); close(); };
 
@@ -680,6 +678,7 @@ function openNewClipDialog() {
     </div>`;
   document.body.appendChild(dialog);
   let pastedImage = null;
+  let pasteRequest = 0;
   const contentEl = dialog.querySelector('#wc-new-clip-content');
   const statusEl = dialog.querySelector('#wc-new-clip-status');
   const close = () => { if (dialog.open) dialog.close(); dialog.remove(); previousFocus?.focus?.({ preventScroll: true }); };
@@ -689,8 +688,11 @@ function openNewClipDialog() {
   dialog.querySelector('#wc-new-clip-cancel').onclick = close;
 
   dialog.querySelector('#wc-new-clip-paste').onclick = async () => {
+    const request = ++pasteRequest;
+    const current = () => request === pasteRequest && dialog.isConnected;
     try {
       const data = await readClipboard();
+      if (!current()) return;
       if (!data?.content) { statusEl.textContent = 'Clipboard is empty'; statusEl.dataset.error = 'true'; return; }
       if (data.type === 'image') {
         pastedImage = data.content;
@@ -706,11 +708,13 @@ function openNewClipDialog() {
         statusEl.dataset.error = 'false';
       }
     } catch {
+      if (!current()) return;
       statusEl.textContent = 'Clipboard read blocked — paste directly into the box';
       statusEl.dataset.error = 'true';
     }
   };
   contentEl.addEventListener('input', () => {
+    ++pasteRequest;
     pastedImage = null;
     if (!contentEl.value.trim()) { statusEl.textContent = ''; return; }
     try { JSON.parse(contentEl.value); statusEl.textContent = 'Detected JSON'; }
@@ -983,33 +987,46 @@ function openColorPopover(key, trigger) {
     currentHsv = [currentHsv[0], s, v];
     commitHex(WeavyAppearance.toHex(...WeavyAppearance.hsvToRgb(...currentHsv)), true);
   };
-  pad.addEventListener('dblclick',e=>{ e.preventDefault();resetSingleSetting(key); });
+  const resetColor = e => { e.preventDefault(); resetSingleSetting(key); };
+  pad.addEventListener('dblclick', resetColor);
+  hueEl.title = 'Double-click to reset color';
+  hueEl.addEventListener('dblclick', resetColor);
 
   let activeDragCleanup = null;
   pad.addEventListener('pointerdown', e => {
+    if (e.isPrimary === false || e.button !== 0) return;
     e.preventDefault();
     activeDragCleanup?.();
     pad.setPointerCapture?.(e.pointerId);
     applyPadClientPoint(e.clientX, e.clientY);
-    const onMove = ev => applyPadClientPoint(ev.clientX, ev.clientY);
+    const onMove = ev => {
+      if (ev.pointerId === e.pointerId) applyPadClientPoint(ev.clientX, ev.clientY);
+    };
+    const onEnd = ev => { if (ev.pointerId === e.pointerId) cleanup(); };
     const cleanup = () => {
       document.removeEventListener('pointermove', onMove);
-      document.removeEventListener('pointerup', cleanup);
-      document.removeEventListener('pointercancel', cleanup);
+      document.removeEventListener('pointerup', onEnd);
+      document.removeEventListener('pointercancel', onEnd);
+      pad.removeEventListener('lostpointercapture', onEnd);
+      window.removeEventListener('blur', cleanup);
+      if (pad.hasPointerCapture?.(e.pointerId)) pad.releasePointerCapture(e.pointerId);
       if (activeDragCleanup === cleanup) activeDragCleanup = null;
     };
     activeDragCleanup = cleanup;
     document.addEventListener('pointermove', onMove);
-    document.addEventListener('pointerup', cleanup);
-    document.addEventListener('pointercancel', cleanup);
+    document.addEventListener('pointerup', onEnd);
+    document.addEventListener('pointercancel', onEnd);
+    pad.addEventListener('lostpointercapture', onEnd);
+    window.addEventListener('blur', cleanup);
   });
   pad.addEventListener('keydown', e => {
+    if (WeavyUI.ignoreKey(e)) return;
     const step = e.shiftKey ? 10 : 2;
     let [h, s, v] = currentHsv;
-    if (e.key === 'ArrowRight') s = Math.min(100, s + step);
-    else if (e.key === 'ArrowLeft') s = Math.max(0, s - step);
-    else if (e.key === 'ArrowUp') v = Math.min(100, v + step);
-    else if (e.key === 'ArrowDown') v = Math.max(0, v - step);
+    if (WeavyUI.keyName(e) === 'ArrowRight') s = Math.min(100, s + step);
+    else if (WeavyUI.keyName(e) === 'ArrowLeft') s = Math.max(0, s - step);
+    else if (WeavyUI.keyName(e) === 'ArrowUp') v = Math.min(100, v + step);
+    else if (WeavyUI.keyName(e) === 'ArrowDown') v = Math.max(0, v - step);
     else return;
     e.preventDefault();
     currentHsv = [h, s, v];
@@ -1043,14 +1060,16 @@ function openColorPopover(key, trigger) {
     }
   });
   valInput.addEventListener('keydown', ev => {
-    if (ev.key === 'Enter') {
+    if (WeavyUI.ignoreKey(ev)) return;
+    if (WeavyUI.keyName(ev) === 'Enter') {
       ev.preventDefault();
       const parsed = WeavyAppearance.parseColor(valInput.value);
-      if (parsed) commitHex(parsed);
+      // The HSL display rounds to whole degrees and percentages.
+      if (parsed && valInput.value !== WeavyAppearance.formatColor(tone, format)) commitHex(parsed);
       valInput.classList?.remove('invalid');
       valInput.removeAttribute?.('aria-invalid');
       valInput.value = WeavyAppearance.formatColor(tone, format);
-    } else if (ev.key === 'Escape') {
+    } else if (WeavyUI.keyName(ev) === 'Escape') {
       const formatted = WeavyAppearance.formatColor(tone, format);
       const isInvalid = valInput.classList?.contains('invalid') || valInput.value.trim() !== formatted;
       if (isInvalid) {
@@ -1079,9 +1098,10 @@ function openColorPopover(key, trigger) {
   pop.querySelector('[data-pop-close]').addEventListener('click', () => closeColorPopover(true));
 
   const onOutside = ev => { if (!pop.contains(ev.target) && ev.target !== trigger) closeColorPopover(false); };
-  const onKey = ev => { if (ev.key === 'Escape') { ev.preventDefault(); closeColorPopover(true); } };
+  const onKey = ev => { if (WeavyUI.ignoreKey(ev)) return; if (WeavyUI.keyName(ev) === 'Escape') { ev.preventDefault(); closeColorPopover(true); } };
   pop.addEventListener('keydown', ev => {
-    if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); closeColorPopover(true); }
+    if (WeavyUI.ignoreKey(ev)) return;
+    if (WeavyUI.keyName(ev) === 'Escape') { ev.preventDefault(); ev.stopPropagation(); closeColorPopover(true); }
     else WeavyUI.trapModalFocus?.(pop, ev);
   });
   document.addEventListener('keydown', onKey);
@@ -1161,7 +1181,7 @@ function openQuickFind() {
   WeavyUI.palette({
     clips: () => getFilteredClipsForPalette(),
     onChoose: async clip => {
-      try { await copyClipPayload(clip); notify('Copied · paste into Weavy'); }
+      try { await copyClipPayload(clip); notifyCopied('Copied · paste into Weavy'); }
       catch { notify('Could not copy clip'); }
     },
     onDownload:downloadClip,
@@ -1220,11 +1240,12 @@ function initNavigation() {
     link.textContent = heading.textContent;
     link.onclick = e => { e.preventDefault(); jump(section); };
     link.onkeydown = e => {
+      if (WeavyUI.ignoreKey(e)) return;
       let next;
-      if (e.key === 'ArrowRight') next = (index + 1) % sections.length;
-      if (e.key === 'ArrowLeft') next = (index + sections.length - 1) % sections.length;
-      if (e.key === 'Home') next = 0;
-      if (e.key === 'End') next = sections.length - 1;
+      if (WeavyUI.keyName(e) === 'ArrowRight') next = (index + 1) % sections.length;
+      if (WeavyUI.keyName(e) === 'ArrowLeft') next = (index + sections.length - 1) % sections.length;
+      if (WeavyUI.keyName(e) === 'Home') next = 0;
+      if (WeavyUI.keyName(e) === 'End') next = sections.length - 1;
       if (next === undefined) return;
       e.preventDefault(); sectionLinks[next].link.focus({ preventScroll: true }); jump(sections[next]);
     };
@@ -1359,11 +1380,11 @@ function bindTemplate() {
   input.addEventListener('input',e=>{ if (!e.isComposing) edit(); });
   input.addEventListener('compositionend',edit);
   input.addEventListener('keydown',e=>{
-    if (e.isComposing||e.repeat||e.defaultPrevented) return;
+    if (WeavyUI.ignoreKey(e)) return;
     if (e.code==='Escape') {
       e.preventDefault();e.stopPropagation();
       input.value=state.settings.filenameTemplate;previewTemplate();
-    } else if (e.code==='Enter') {e.preventDefault();edit();}
+    } else if (WeavyUI.keyName(e)==='Enter') {e.preventDefault();edit();}
   });
   input.addEventListener('blur',()=>{
     if (previewTemplate() && input.value!==state.settings.filenameTemplate) {
@@ -1527,8 +1548,9 @@ function bindSetting(id, key, type = 'value', after) {
     e.addEventListener('change', syncNumber);
     e.addEventListener('blur', syncNumber);
     e.addEventListener('keydown', ev => {
-      if (ev.key === 'Enter') { ev.preventDefault(); syncNumber(); }
-      else if (ev.key === 'Escape') { ev.preventDefault(); e.removeAttribute?.('aria-invalid'); e.value = String(state.settings[key] ?? getEffectiveDefault(key)); }
+      if (WeavyUI.ignoreKey(ev)) return;
+      if (WeavyUI.keyName(ev) === 'Enter') { ev.preventDefault(); syncNumber(); }
+      else if (WeavyUI.keyName(ev) === 'Escape') { ev.preventDefault(); e.removeAttribute?.('aria-invalid'); e.value = String(state.settings[key] ?? getEffectiveDefault(key)); }
     });
   }
 }
@@ -1599,7 +1621,8 @@ function bindSliderControl(key) {
 
     const commitNumeric = () => {
       const rawNum = Number(numEl.value);
-      if (numEl.value.trim() !== '' && Number.isFinite(rawNum)) {
+      // Focusing a rounded percentage must not quantize the stored shadow strength.
+      if (numEl.value.trim() !== '' && Number.isFinite(rawNum) && rawNum !== cfg.toUi?.(state.settings[key])) {
         const converted = cfg.fromUi ? cfg.fromUi(rawNum) : rawNum;
         const clamped = Math.min(cfg.max, Math.max(cfg.min, converted));
         const normalized = clamped === 0 ? 0 : clamped;
@@ -1616,8 +1639,9 @@ function bindSliderControl(key) {
     numEl.addEventListener('change', commitNumeric);
     numEl.addEventListener('blur', commitNumeric);
     numEl.addEventListener('keydown', ev => {
-      if (ev.key === 'Enter') { ev.preventDefault(); commitNumeric(); }
-      else if (ev.key === 'Escape') { ev.preventDefault(); numEl.removeAttribute?.('aria-invalid'); syncSliderControl(key, true); }
+      if (WeavyUI.ignoreKey(ev)) return;
+      if (WeavyUI.keyName(ev) === 'Enter') { ev.preventDefault(); commitNumeric(); }
+      else if (WeavyUI.keyName(ev) === 'Escape') { ev.preventDefault(); numEl.removeAttribute?.('aria-invalid'); syncSliderControl(key, true); }
     });
   }
 }
@@ -1665,8 +1689,9 @@ function bindColorControl(key) {
     inputEl.addEventListener('change', commitColor);
     inputEl.addEventListener('blur', commitColor);
     inputEl.addEventListener('keydown', ev => {
-      if (ev.key === 'Enter') { ev.preventDefault(); commitColor(); }
-      else if (ev.key === 'Escape') {
+      if (WeavyUI.ignoreKey(ev)) return;
+      if (WeavyUI.keyName(ev) === 'Enter') { ev.preventDefault(); commitColor(); }
+      else if (WeavyUI.keyName(ev) === 'Escape') {
         ev.preventDefault();
         inputEl.classList?.remove('invalid');
         inputEl.removeAttribute?.('aria-invalid');
@@ -1691,8 +1716,8 @@ async function copySettingsSnapshot(scope = 'appearance') {
   });
   const json = JSON.stringify(snap, null, 2);
   try {
-    await navigator.clipboard.writeText(json);
-    notify(scope === 'appearance' ? 'Appearance snapshot copied' : 'Settings snapshot copied');
+    await WeavyTransfer.writeText(json);
+    notifyCopied(scope === 'appearance' ? 'Appearance snapshot copied' : 'Settings snapshot copied');
   } catch {
     if (document.getElementById('wc-snapshot-dialog')) {
       notify('Clipboard blocked. Load the settings to copy them manually.');
@@ -1963,8 +1988,8 @@ function openSnapshotDialog({ initialText = '', mode = 'paste', scope = 'setting
     const portable=JSON.stringify(clean,null,2);
     const epoch=++readEpoch;
     try {
-      await navigator.clipboard.writeText(portable);
-      notify('Snapshot JSON copied');
+      await WeavyTransfer.writeText(portable);
+      notifyCopied('Snapshot JSON copied');
     } catch {
       if (!dialog.isConnected || epoch!==readEpoch) return;
       textarea.value=portable;edited();
@@ -2043,7 +2068,7 @@ function openSnapshotDialog({ initialText = '', mode = 'paste', scope = 'setting
 }
 
 function onGlobalKeydown(e) {
-  if (!WeavyUI.alt(e) || document.querySelector('.wc-modal-dialog[open],#clip-history-overlay,#wc-color-popover,#wc-icon-picker')) return;
+  if (!WeavyUI.alt(e) || document.querySelector('.wc-modal-dialog[open],#clip-history-overlay,#wc-color-popover,#icon-picker')) return;
   if (e.code==='KeyK') {
     e.preventDefault();
     const existing = document.getElementById('wc-command-palette');
@@ -2098,8 +2123,9 @@ function attachListeners() {
     el.addEventListener('blur',commit);
     el.addEventListener('wheel',ev=>{if(document.activeElement===el)ev.preventDefault();},{passive:false});
     el.addEventListener('keydown',ev=>{
-      if(ev.key==='Enter'){ ev.preventDefault();commit(); }
-      if(ev.key==='Escape'){ ev.preventDefault();el.value=String(state.settings[key]); }
+      if (WeavyUI.ignoreKey(ev)) return;
+      if(WeavyUI.keyName(ev)==='Enter'){ ev.preventDefault();commit(); }
+      if(WeavyUI.keyName(ev)==='Escape'){ ev.preventDefault();el.value=String(state.settings[key]); }
     });
   }
   bindSetting('dock-auto-hide', 'dockAutoHide', 'checked');
@@ -2218,6 +2244,7 @@ function attachListeners() {
 
 async function resetOpenWeavyDocks() {
   try {
+    if (!await drainSettings() || settingsJobs.length) { notify('Retry saving settings before resetting the dock'); return; }
     const result = await new Promise((resolve, reject) => {
       chrome.runtime.sendMessage({ action: 'applyDefaultDockAll' }, response => {
         if (chrome.runtime.lastError) { reject(new Error(chrome.runtime.lastError.message)); return; }
@@ -2259,7 +2286,8 @@ async function refreshCurrentPosition() {
 async function useCurrentAsDefault() {
   try {
     const g = await messageWeavy({ action: 'getDockGeometry' });
-    const x = g.rect.left + g.rect.width / 2 - g.viewport.width / 2;
+    // Both the worker and the dock anchor the left edge at 50% + offset.
+    const x = g.rect.left - g.viewport.width / 2;
     const bottom = g.viewport.height - (g.rect.top + g.rect.height);
     state.settings.defaultDockHorizontalAnchor = 'center';
     state.settings.defaultDockHorizontalOffset = Math.round(x);
@@ -2285,13 +2313,7 @@ async function handleImport(e) { const file = e.target.files[0]; e.target.value 
 function handleExport() { return WeavyBackup.exportFile({ before: flushAll, report: notify }); }
 async function applyBundledDefaults() {
   if (!confirm('Apply bundled settings and add missing starter clips? Existing clips will be kept.')) return;
-  if (!await clipStore.flush()) return;
-  try {
-    const result = await chrome.runtime.sendMessage({ action: 'applyFactoryDefaults' });
-    notify(result?.success ? `Defaults applied · ${result.added} starter clips added` : 'Could not apply defaults: ' + (result?.error || 'Unknown error'));
-  } catch (error) {
-    notify('Could not apply defaults: ' + (error?.message || 'Unknown error'));
-  }
+  return WeavyBackup.applyDefaults({before:flushAll,report:notify});
 }
 async function handleClear() {
   const count=state.clips.filter(c=>!c.locked).length;
@@ -2343,12 +2365,16 @@ async function copyDiagnostics() {
   try {
     await refreshDiagnostics();
     const text = [...document.querySelectorAll('.diag-row')].map(r => `${r.children[0].textContent}: ${r.children[1].textContent}`).join('\n');
-    await navigator.clipboard.writeText(text);
-    notify('Diagnostics copied');
+    await WeavyTransfer.writeText(text);
+    notifyCopied('Diagnostics copied');
   } catch { notify('Could not copy diagnostics'); }
 }
 
 let notifyTimer = 0;
+function notifyCopied(message) {
+  WeavyUI.copyCheck(notify(message).firstElementChild);
+}
+
 function notify(message, undo) {
   clearTimeout(notifyTimer); document.querySelector('.toast')?.remove();
   const t = document.createElement('div'); t.className = 'toast'; t.setAttribute('role', 'status');
@@ -2360,6 +2386,7 @@ function notify(message, undo) {
   }
   (document.querySelector('dialog[open]') || document.body).appendChild(t);
   notifyTimer = setTimeout(() => t.remove(), undo ? 6000 : 2200);
+  return t;
 }
 
 function renderUI() { renderSettings(); renderClipsList(); }
@@ -2390,6 +2417,18 @@ async function init() {
   });
 }
 
+function receiveSettings(raw) {
+  const revision = Number(raw._revision)||0;
+  if (revision < acknowledgedRevision) return;
+  acknowledgedRevision = revision;
+  const next = normalizeSettings(raw);
+  settingsJobs.forEach(patch => Object.assign(next, patch));
+  const changed = Object.keys(next).some(k => k!=='_revision' && next[k] !== state.settings[k]);
+  state.settings = next;
+  settingsSnapshot = { ...next };
+  if (changed) renderSettings();
+}
+
 function onStorageChanged(ch, area) {
   if (area !== 'local') return;
   if (ch.downloadCounter && ch.downloadCounter.newValue>downloadCounter) {
@@ -2403,14 +2442,9 @@ function onStorageChanged(ch, area) {
   }
   if (ch.clips) { clipStore.receive(ch.clips.newValue || [], ch.clipsRevision?.newValue); normalizeClips(); }
   if (ch.settings) {
-    if (Number(ch.settings.newValue?._revision || 0) < acknowledgedRevision) return;
-    acknowledgedRevision=Number(ch.settings.newValue?._revision)||0;
-    const next = normalizeSettings(ch.settings.newValue || {});
-    settingsJobs.forEach(patch => Object.assign(next, patch));
-    const changed = Object.keys(next).some(k => k!=='_revision' && next[k] !== state.settings[k]);
-    state.settings = next;
-    settingsSnapshot = { ...next };
-    if (changed) renderSettings();
+    const raw = ch.settings.newValue || {};
+    if (savingSettings && Number(raw._revision) >= acknowledgedRevision) latestSettingsEvent = raw;
+    receiveSettings(raw);
   }
 }
 chrome.storage.onChanged.addListener(onStorageChanged);
@@ -2421,8 +2455,11 @@ const stopThemeWatch=WeavyAppearance.watchTheme(()=>{
 // Hand remaining edits to the worker when the settings tab closes.
 window.addEventListener('pagehide', event => {
   clipStore.flush();
-  const remaining=settingsJobs.slice(savingSettings ? 1 : 0);
-  if (!event?.persisted && remaining.length) chrome.runtime.sendMessage({ action:'patchSettings',patch:Object.assign({},...remaining) }).catch(()=>{});
+  if (!event?.persisted) {
+    // Transfer ownership of the remaining jobs so an in-flight reply cannot replay them.
+    const remaining=settingsJobs.splice(savingSettings ? 1 : 0);
+    if (remaining.length) chrome.runtime.sendMessage({ action:'patchSettings',patch:Object.assign({},...remaining) }).catch(()=>{});
+  }
   clearTimeout(notifyTimer);
   if (previewFrame) { cancelAnimationFrame(previewFrame); previewFrame = 0; }
   if (clipsRenderFrame) { cancelAnimationFrame(clipsRenderFrame); clipsRenderFrame = 0; }

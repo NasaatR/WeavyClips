@@ -22,6 +22,24 @@ test('import rejects oversized or malformed files before sending data to the wor
 test('validated imports reach the shared worker action',async()=>{
  const s=setup();assert.equal(await s.api.importFile({size:100,text:async()=>JSON.stringify({schemaVersion:3,clips:s.stored.clips})}),true);assert.equal(s.sends,1);
 });
+test('slow imports, later choices and exports run in user order and pagehide cancels stale work',async()=>{
+  const calls=[];let release,hide;
+  const c=vm.createContext({addEventListener:(name,fn)=>{if(name==='pagehide')hide=fn;},
+    chrome:{runtime:{sendMessage:async msg=>{calls.push(msg.data.settings.dockBlur);return {success:true};}}}});
+  vm.runInContext(read('clips.js'),c);vm.runInContext(read('backup.js'),c);
+  const B=c.WeavyBackup,raw=n=>JSON.stringify({clips:[],settings:{dockBlur:n}});
+  const slow=()=>B.importFile({text:()=>new Promise(done=>{release=done;})});
+  const fast=()=>B.importFile({text:async()=>raw(0)});
+  const actions=[slow(),fast(),B.exportFile({before:()=>{calls.push('export');return false;}})];
+  await new Promise(done=>setImmediate(done));
+  assert.deepEqual(calls,[]);release(raw(9));await Promise.all(actions);
+  assert.deepEqual(calls,[9,0,'export']);
+  const stale=[slow(),fast()];await new Promise(done=>setImmediate(done));
+  hide();release(raw(10));
+  assert.deepEqual(await Promise.all(stale),[false,false]);
+  assert.ok(await fast());
+  assert.deepEqual(calls,[9,0,'export',0]);
+});
 test('popup and tooltip layers stay above the dock and Library',()=>{
  // LinkeDOM's CSS parser predates container queries; these do not set layers.
  let css=read('content.css'),start;

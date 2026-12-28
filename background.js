@@ -343,15 +343,15 @@ function cleanSettings(raw,previous={}){
   settings.settingsOpenMode=settings.settingsOpenMode==='sidePanel'?'sidePanel':'tab';
   return settings;
 }
-function importBackup(data){
+function importBackup(data, factory=false){
   const write=storageWriteQueue.then(async()=>{
-    if(data==null){const response=await fetch(chrome.runtime.getURL('default-backup.json'));if(!response.ok)throw new Error('Could not load bundled defaults');data=await response.json();}
+    if(factory){const response=await fetch(chrome.runtime.getURL('default-backup.json'));if(!response.ok)throw new Error('Could not load bundled defaults');data=await response.json();}
     const backup=WeavyClips.validateBackup(data);
     const stored=await chrome.storage.local.get(['clips','clipsRevision','settings','appearancePresets','customDefaults','captureHistory']);
     const clips=stored.clips||[],ids=new Set(clips.map(c=>c.id)),incoming=backup.clips.filter(c=>!ids.has(c.id));
     const maxOrder=clips.reduce((n,c)=>Math.max(n,Number(c.sortOrder)||0),-1);
     incoming.forEach((c,i)=>c.sortOrder=maxOrder+i+1);
-    const settings=backup.settings?cleanSettings(backup.settings,stored.settings):stored.settings;
+    const settings=backup.settings?cleanSettings(backup.settings,stored.settings):null;
     if(settings)settings._revision=(Number(stored.settings?._revision)||0)+1;
     const presets=WeavyAppearance.sanitizePresets(stored.appearancePresets),presetIds=new Set(presets.map(p=>p.id));
     presets.push(...WeavyAppearance.sanitizePresets(backup.appearancePresets).filter(p=>!presetIds.has(p.id)));
@@ -362,7 +362,7 @@ function importBackup(data){
       try{nextStore.customDefaults={...(stored.customDefaults||{}),...WeavyDefaults.parseSnapshot({values:backup.customDefaults}).values};}catch{}
     }
     await chrome.storage.local.set(nextStore);
-    await configureOptions(settings);
+    if(settings)await configureOptions(settings);
     return {added:incoming.length,skipped:backup.clips.length-incoming.length};
   });
   storageWriteQueue=write.catch(()=>{});return write;
@@ -370,6 +370,19 @@ function importBackup(data){
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!msg || typeof msg !== 'object' || sender?.id !== chrome.runtime.id) return false;
+  if (msg.action === 'writeClipboard') {
+    const ownPage = sender.url?.startsWith('chrome-extension://'+chrome.runtime.id+'/');
+    const activeCanvas = isWeavyTabUrl(sender.url) && sender.tab?.active && sender.tab.url===sender.url;
+    if (sender.frameId>0 || (!ownPage && !activeCanvas) ||
+        !['text','json','image'].includes(msg.type) || typeof msg.content!=='string') {
+      sendResponse({success:false,error:'Invalid clipboard request'});
+      return true;
+    }
+    WeavyTransfer.write({type:msg.type,content:msg.content},{allowWorker:false})
+      .then(()=>sendResponse({success:true}))
+      .catch(error=>sendResponse({success:false,error:error.message}));
+    return true;
+  }
   if (['captureClips','clearCaptureHistory','reserveDownloadNumber'].includes(msg.action)) {
     if (sender.frameId>0 || (sender.url && !sender.url.startsWith('chrome-extension://'+chrome.runtime.id+'/') && !isWeavyTabUrl(sender.url))) {
       sendResponse({success:false,error:'Invalid capture source'});return true;
@@ -424,7 +437,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     ensureDefaults().then(()=>sendResponse({success:true})).catch(error=>sendResponse({success:false,error:error.message}));return true;
   }
   if (msg.action === 'importBackup' || msg.action === 'applyFactoryDefaults') {
-    importBackup(msg.action==='applyFactoryDefaults'?null:msg.data).then(result=>sendResponse({success:true,...result})).catch(error=>sendResponse({success:false,error:error.message}));return true;
+    importBackup(msg.data,msg.action==='applyFactoryDefaults').then(result=>sendResponse({success:true,...result})).catch(error=>sendResponse({success:false,error:error.message}));return true;
   }
   if (msg.action === 'openOptions') {
     const openByMode = mode => {

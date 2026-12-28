@@ -1,5 +1,5 @@
 // The popup runs in an extension document, independent of the current website.
-// Only user gestures can read the clipboard. All writes go through the worker.
+// Only user gestures can read the clipboard. Storage writes go through the worker.
 (() => {
   const $=id=>document.getElementById(id);
   const list=$('list'), query=$('query'), status=$('status'), theme=$('theme');
@@ -243,6 +243,8 @@
     $('light-pills').scrollTop=0;
     $('light-date').textContent=WeavyUI.formatDate(clip.createdAt);
     $('light-status').textContent='';
+    $('light-status').title='';
+    delete $('light-status').dataset.kind;
     $('light-index').textContent=(index+1)+'/'+results.length;
     $('light-prev').disabled=index<=0;
     $('light-next').disabled=index>=results.length-1;
@@ -271,15 +273,15 @@
   $('light-download').onclick=()=>act('download');
   light.addEventListener('cancel',e=>{e.preventDefault();closeLightbox();});
   light.addEventListener('keydown',e=>{
-    if(e.isComposing||e.defaultPrevented||e.metaKey||e.shiftKey)return;
+    if(WeavyUI.ignoreKey(e)||WeavyUI.editable(e)||e.metaKey||e.shiftKey)return;
     if(!e.ctrlKey && (!e.altKey || WeavyUI.alt(e)) && ['KeyC','KeyD'].includes(e.code)){
       e.preventDefault();
-      if(!e.repeat)act(e.code==='KeyC'?'copy':'download');
+      act(e.code==='KeyC'?'copy':'download');
       return;
     }
     if(e.altKey)return;
     if(e.code==='Escape'){e.preventDefault();closeLightbox();}
-    else if(e.ctrlKey&&e.code==='Enter'){e.preventDefault();if(!e.repeat)act('download');}
+    else if(e.ctrlKey&&WeavyUI.keyName(e)==='Enter'){e.preventDefault();act('download');}
     else if(!e.ctrlKey && ['ArrowLeft','ArrowRight'].includes(e.code)){
       e.preventDefault();stepLightbox(e.code==='ArrowLeft'?-1:1);
     }
@@ -310,10 +312,14 @@
     if(openedId) {
       $('light-status').textContent=message;
       $('light-status').dataset.kind=kind;
+      $('light-status').title=message;
+      if(kind==='copied')WeavyUI.copyCheck($('light-status'));
     }
     status.textContent=message||t('↑ ↓ Select  ·  Enter Copy  ·  Ctrl Enter Download','↑ ↓ Выбор  ·  Enter Копия  ·  Ctrl Enter Скачать');
+    status.title=status.textContent;
     if(message){
       status.dataset.kind=kind;
+      if(kind==='copied')WeavyUI.copyCheck(status);
       timer=setTimeout(()=>report(),kind==='error'?5000:2700);
     } else delete status.dataset.kind;
   }
@@ -444,6 +450,25 @@
     document.querySelectorAll('[data-filter]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.filter===filter)));
     render();query.focus();
   }
+  function showPinBurst(rect){
+    if(!rect?.width || !document.body.animate || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)return;
+    for(let i=0;i<8;i++){
+      const angle=Math.PI*i/4, distance=i%2 ? 22 : 30;
+      const spark=document.createElement('span');
+      spark.className='pin-spark';
+      spark.setAttribute('aria-hidden','true');
+      spark.innerHTML=star;
+      spark.style.left=rect.left+rect.width/2+'px';
+      spark.style.top=rect.top+rect.height/2+'px';
+      document.body.appendChild(spark);
+      const effect=spark.animate([
+        {transform:'scale(.4)',opacity:0},
+        {transform:'translate('+Math.cos(angle)*14+'px,'+Math.sin(angle)*14+'px) scale(1)',opacity:1,offset:.3},
+        {transform:'translate('+Math.cos(angle)*distance+'px,'+Math.sin(angle)*distance+'px) scale(.3)',opacity:0}
+      ],{duration:380,easing:'ease-out'});
+      effect.oncancel=effect.onfinish=()=>spark.remove();
+    }
+  }
   async function act(action){
     if(busy||!ready||closed)return;
     const clip=results[index];
@@ -458,11 +483,14 @@
       if(action==='copy'){
         await WeavyTransfer.write(clip);
         void WeavyClips.used(clip);
-        report(t('Copied · ','Скопировано · ')+clip.name);
+        report(t('Copied · ','Скопировано · ')+clip.name,'copied');
       }
       if(action==='pin'){
         const pinned=!clip.pinned;
+        // A storage event can replace the selected row before the reply.
+        const origin=pinned && list.querySelector('[data-current] [data-act="pin"]')?.getBoundingClientRect();
         await send('patchClips',{operations:[{kind:'edit',id:clip.id,changes:{pinned}}]});
+        if(!closed && origin)showPinBurst(origin);
         report(pinned?t('Pinned to dock','Закреплено'):t('Unpinned','Откреплено'));
       }
       if(action==='clear'||action==='forget'){
@@ -495,15 +523,15 @@
   }
   query.oninput=()=>{selectAfterSave=null;render();};
   query.onkeydown=e=>{
-    if(e.isComposing || e.defaultPrevented || e.metaKey || e.altKey || e.shiftKey)return;
+    if(WeavyUI.ignoreKey(e) || e.metaKey || e.altKey || e.shiftKey)return;
     const steps={ArrowDown:1,ArrowUp:-1,PageUp:-5,PageDown:5};
     if(Object.hasOwn(steps,e.code) && !e.ctrlKey){e.preventDefault();navigate(steps[e.code]);}
-    else if(e.code==='Enter'){e.preventDefault();if(!e.repeat)act(e.ctrlKey?'download':'copy');}
+    else if(WeavyUI.keyName(e)==='Enter'){e.preventDefault();act(e.ctrlKey?'download':'copy');}
     else if(e.code==='Escape'&&query.value){e.preventDefault();query.value='';render();}
     else if(e.code==='Escape'&&filter==='history'&&(project.value||typeFilter.value)){e.preventDefault();resetQuickFilters();filterChanged();}
   };
   document.addEventListener('keydown',e=>{
-    if(!WeavyUI.alt(e) || openedId || !ready)return;
+    if(!WeavyUI.alt(e,query) || openedId || !ready)return;
     const shortcut={KeyS:()=>act('save'),KeyP:()=>act('pin'),KeyK:()=>{query.focus();query.select();},
       Digit1:()=>setFilter('all'),Digit2:()=>setFilter('pinned'),KeyR:()=>setFilter('recent'),
       KeyC:()=>act('copy'),KeyD:()=>act('download'),

@@ -76,21 +76,35 @@
       return await canvas.convertToBlob({type:'image/png'});
     } finally { image.close(); if (canvas) canvas.width=canvas.height=0; }
   }
-  async function write(clip) {
-    if (clip.type!=='image') {
-      const content = clipText(clip);
-      await navigator.clipboard.writeText(content);
-      return textData(content);
+  // Keep the foreground gesture on all supported Chrome versions. On 157+
+  // the extension worker can also write when the document API is unavailable.
+  let writeEpoch=0;
+  async function write(clip,{allowWorker=true}={}) {
+    const epoch=++writeEpoch;
+    const type=clip.type, content=clipText(clip);
+    const blob=type==='image' ? await png(decode(content)) : null;
+    if (epoch!==writeEpoch) throw Error('A newer copy took priority');
+    const api=navigator.clipboard;
+    const supported=blob ? api?.write && typeof ClipboardItem==='function' : api?.writeText;
+    try {
+      if (!supported) throw Error('Clipboard unavailable. Focus this tab and retry.');
+      if (blob) await api.write([new ClipboardItem({'image/png':blob})]);
+      else await api.writeText(content);
+    } catch (error) {
+      if (!allowWorker || epoch!==writeEpoch || (supported && error.name!=='NotAllowedError') ||
+          !globalThis.chrome?.runtime?.sendMessage || globalThis.document?.hasFocus?.()===false ||
+          globalThis.document?.visibilityState==='hidden') throw error;
+      const ack=await chrome.runtime.sendMessage({action:'writeClipboard',type,content});
+      if (!ack?.success) throw Error(ack?.error||error.message);
     }
-    const blob = await png(decode(clip.content));
-    await navigator.clipboard.write([new ClipboardItem({'image/png':blob})]);
-    return blob;
+    return blob || {type,content};
   }
+  const writeText=content=>write({type:'text',content});
   // Snapshot every offered flavor before debugger paste. Never degrade an
   // unsupported rich clipboard into just its text during a best-effort restore.
   async function snapshot() {
     const api=navigator.clipboard;
-    if (!api.read || !api.write || typeof ClipboardItem==='undefined') return null;
+    if (!api?.read || !api.write || typeof ClipboardItem==='undefined') return null;
     const items=await api.read();
     if (items.length!==1 || !items[0].types.length) return null;
     const parts={};
@@ -256,6 +270,6 @@
     }
     return download(source,template,number);
   }
-  globalThis.WeavyTransfer=Object.freeze({read,write,snapshot,restore,transfer,decode,download,fileName,
+  globalThis.WeavyTransfer=Object.freeze({read,write,writeText,snapshot,restore,transfer,decode,download,fileName,
     downloadConfigured,formatName,nextNumber});
 })();

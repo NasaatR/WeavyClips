@@ -89,6 +89,30 @@ test('History combines exact tags, type and free text, keeps global clear unreac
   assert.equal($('clear-history').hidden,false);
 });
 
+test('pin feedback starts at the star center, cleans up and respects reduced motion',async ctx=>{
+  const {key,window,document}=await setup(ctx);
+  key('Digit1','1',{altKey:true});
+  const pin=document.querySelector('[data-current] [data-act="pin"]');
+  pin.getBoundingClientRect=()=>({left:60,top:10,width:32,height:32});
+  const proto=window.HTMLElement.prototype,animations=[];
+  const previous=proto.animate;
+  ctx.after(()=>{proto.animate=previous;delete window.matchMedia;});
+  proto.animate=function(){const animation={};animations.push(animation);return animation;};
+  window.matchMedia=()=>({matches:false});
+  key('KeyP','з',{altKey:true});await settle();
+  const sparks=[...document.querySelectorAll('.pin-spark')];
+  assert.ok(sparks.length>1&&sparks.length===animations.length);
+  for(const node of sparks){
+    assert.equal(node.style.left,'76px');assert.equal(node.style.top,'26px');
+    assert.equal(node.getAttribute('aria-hidden'),'true');
+  }
+  animations.forEach((effect,i)=>i%2?effect.oncancel():effect.onfinish());
+  assert.equal(document.querySelector('.pin-spark'),null);
+  window.matchMedia=()=>({matches:true});
+  key('KeyP','з',{altKey:true});await settle();
+  assert.equal(animations.length,sparks.length);
+});
+
 test('Physical Alt+G / Alt+T, Alt+C / Alt+D, plain lightbox C / D work on RU keys without modifier leaks',async ctx=>{
   const {$,document,key,filter,box,copies,downloads,items}=await setup(ctx,'ru-RU');
   assert.equal(document.documentElement.lang,'ru');
@@ -99,25 +123,34 @@ test('Physical Alt+G / Alt+T, Alt+C / Alt+D, plain lightbox C / D work on RU key
   assert.equal($('history-type').value,'image');
   $('reset-history').click();
   filter('history-project','p:ВТБ');
-  for(const opts of [{isComposing:true},{repeat:true},{shiftKey:true},{metaKey:true},{ctrlKey:true},{getModifierState:()=>true}])
+  for(const opts of [{isComposing:true},{keyCode:229},{repeat:true},{shiftKey:true},{metaKey:true},{ctrlKey:true},{getModifierState:()=>true}])
     assert.equal(key('KeyC','с',{altKey:true,...opts}),false);
   assert.equal(copies.length,0);
   key('KeyC','с',{altKey:true});await settle();
+  assert.ok($('status').querySelector('.wc-copy-check path'));
   key('KeyD','в',{altKey:true});await settle();
+  assert.equal($('status').querySelector('.wc-copy-check'),null);
   key('KeyI','ш',{altKey:true});
   assert.ok(box.open && document.activeElement===$('light-copy'));
   assert.equal($('light-index').textContent,'1/1');
   assert.equal($('light-pills').querySelectorAll('.tag').length,2);
   assert.equal($('light-pills').querySelector('.project').textContent,'ВТБ');
   assert.equal(key('KeyC','с',{ctrlKey:true}),false);
+  assert.equal(key('KeyC','с',{keyCode:229}),false);
+  assert.equal(key('ArrowRight','ArrowRight',{repeat:true}),false);
   key('KeyC','с');await settle();
   assert.match($('light-status').textContent,/Скопировано/);
+  assert.ok($('light-status').querySelector('.wc-copy-check path'));
   key('KeyD','в');await settle();
   key('KeyD','в',{repeat:true});await settle();
   assert.deepEqual(copies,[items[1].content,items[1].content]);
   assert.deepEqual(downloads,copies);
   key('Escape','Escape');
   assert.ok(!box.open && document.activeElement===$('query'));
+  key('KeyI','ш',{altKey:true});
+  assert.equal($('light-status').textContent,'');
+  assert.equal($('light-status').title,'');
+  assert.equal($('light-status').dataset.kind,undefined);
 });
 
 test('Live edits update facets, close a filtered-out item and keep focus on a surviving action',async ctx=>{

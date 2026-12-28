@@ -30,7 +30,6 @@
 }
 :is(#wc-dock, #dock-preview-box) button:hover {
   background: color-mix(in srgb, var(--wc-on-bg, #fff) 15%, transparent);
-  transform: translateY(-1px);
 }
 :is(#wc-dock, #dock-preview-box) button:active {transform: scale(.94)}
 :is(#wc-dock, #dock-preview-box) button:focus-visible {
@@ -71,11 +70,11 @@
 
 /* Same font and line box as centerGlyphs(), isolated from host span styles. */
 :is(#wc-dock, #dock-preview-box) .wc-glyph {
-  box-sizing:content-box;display:block;position:static;flex:none;
+  box-sizing:content-box;display:block;position:relative;inset:auto;flex:none;
   width:auto;min-width:20px;height:20px;margin:0;padding:0;border:0;
   font:400 18px/20px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",system-ui;
   letter-spacing:normal;text-align:center;text-indent:0;text-transform:none;
-  transform:translateY(var(--wc-glyph-offset,0px));pointer-events:none;
+  top:var(--wc-glyph-offset,0px);pointer-events:none;
 }
 
 :is(#wc-dock,#dock-preview-box) .wc-glyph {max-width:100%;overflow:hidden}
@@ -84,6 +83,12 @@
 }
 :is(#wc-dock,#dock-preview-box) button:not([data-wc-role=save]):hover{
   background:color-mix(in srgb,var(--wc-bg) 77%,var(--wc-on-bg));
+}
+@media (prefers-reduced-motion:no-preference) {
+  :is(#wc-dock,#dock-preview-box) button :is(.wc-glyph,svg) {
+    transform-origin:center;transition:transform .14s cubic-bezier(.2,0,0,1)
+  }
+  :is(#wc-dock,#dock-preview-box) button:hover:not(:active,:disabled) :is(.wc-glyph,svg) {transform:scale(1.08)}
 }
 /* A transparent dock can sit over a canvas of either polarity. */
 #wc-drag-handle,#dock-preview-box > span[aria-hidden] {

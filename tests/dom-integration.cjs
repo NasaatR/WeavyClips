@@ -57,18 +57,20 @@ let passed=0;function check(test,label){assert.ok(test,label);passed++;console.l
  d.querySelector('[data-filter="all"]').click();
  check(!d.querySelector('#clips-list .clip-preview,#clips-list .clip-badge,#clips-list img'),'settings list omits payload previews and type badges');
  d.querySelector('#clips-list [data-action="group"]').click();let groupEditor=d.querySelector('#clips-list .clip-inline-editor');groupEditor.value='Favorites';
- const enterGroup=new options.window.Event('keydown');Object.defineProperty(enterGroup,'key',{value:'Enter'});groupEditor.dispatchEvent(enterGroup);await vm.runInContext('clipStore.flush()',options.context);
+ // Each physical key press has a fresh defaultPrevented flag.
+ const optionsKey=code=>Object.assign(new options.window.Event('keydown',{bubbles:true,cancelable:true}),{code,key:code});
+ groupEditor.dispatchEvent(optionsKey('Enter'));await vm.runInContext('clipStore.flush()',options.context);
  check(store.clips[0].group==='Favorites','on-demand group editor persists its value');
- d.querySelector('#clips-list [data-action="group"]').click();groupEditor=d.querySelector('#clips-list .clip-inline-editor');groupEditor.value='';groupEditor.dispatchEvent(enterGroup);await vm.runInContext('clipStore.flush()',options.context);
+ d.querySelector('#clips-list [data-action="group"]').click();groupEditor=d.querySelector('#clips-list .clip-inline-editor');groupEditor.value='';groupEditor.dispatchEvent(optionsKey('Enter'));await vm.runInContext('clipStore.flush()',options.context);
  check(store.clips[0].group==='','on-demand group editor supports clearing the group');
  const name=d.querySelector('[data-name-for]');const clipId=name.dataset.nameFor,oldName=name.textContent;name.click();
  let rename=d.querySelector('#clips-list input.search-input');rename.value='Cancelled name';
- const escKey=new options.window.Event('keydown');Object.defineProperty(escKey,'key',{value:'Escape'});rename.dispatchEvent(escKey);rename.dispatchEvent(new options.window.Event('blur'));
+ rename.dispatchEvent(optionsKey('Escape'));rename.dispatchEvent(new options.window.Event('blur'));
  check(vm.runInContext(`state.clips.find(c=>c.id===${JSON.stringify(clipId)}).name`,options.context)===oldName,'Escape cancels a rename even when blur follows');
  d.querySelector('[data-name-for]').click();rename=d.querySelector('#clips-list input.search-input');
  vm.runInContext('renderClipsList()',options.context);
  check(d.querySelector('#clips-list input.search-input')===rename,'background refresh preserves the active editor');
- rename.dispatchEvent(escKey);
+ rename.dispatchEvent(optionsKey('Escape'));
  d.querySelector('[data-action="delete"]').click();await pause();
  check(!store.clips.some(c=>c.id===clipId),'manager deletion reaches storage');
  d.querySelector('.toast button').click();await pause();
@@ -199,7 +201,7 @@ let passed=0;function check(test,label){assert.ok(test,label);passed++;console.l
  const groupSelect=d.getElementById('clips-group-filter');
  d.querySelector('#clips-list [data-action="group"]').click();
  const grpIn=d.querySelector('#clips-list .clip-inline-editor');grpIn.value='Prompts';
- grpIn.dispatchEvent(enterGroup);await vm.runInContext('clipStore.flush()',options.context);
+ grpIn.dispatchEvent(optionsKey('Enter'));await vm.runInContext('clipStore.flush()',options.context);
  check([...groupSelect.querySelectorAll('option')].some(o=>o.value==='Prompts'),'group filter populates dynamically from clip groups');
  groupSelect.value='Prompts';groupSelect.dispatchEvent(new options.window.Event('change'));
  check(d.getElementById('clips-count').textContent===`1 / ${store.clips.length} clips`,'group filter narrows clips list cleanly');
@@ -224,7 +226,7 @@ let passed=0;function check(test,label){assert.ok(test,label);passed++;console.l
  d.querySelector('#wc-clip-inspector #wc-insp-close').click();
  const accentInput=d.getElementById('accent-color'),prevAccent=accentInput.value;
  accentInput.value='not-a-color';accentInput.dispatchEvent(new options.window.Event('input'));
- const escAccent=new options.window.Event('keydown',{bubbles:true});Object.defineProperty(escAccent,'key',{value:'Escape'});accentInput.dispatchEvent(escAccent);
+ accentInput.dispatchEvent(optionsKey('Escape'));
  check(accentInput.value===prevAccent&&!accentInput.classList.contains('invalid'),'Escape reverts invalid inline color edit');
  d.querySelector('#clips-list [data-action="history"]').click();
  const closeHistBtn=d.querySelector('#clip-history-overlay .history-close'),restoreHistBtn=d.querySelector('#clip-history-overlay [data-restore]');
@@ -232,20 +234,20 @@ let passed=0;function check(test,label){assert.ok(test,label);passed++;console.l
  check(d.activeElement===restoreHistBtn,'History modal Shift+Tab wraps focus from first to last button');
  const tabHist=new options.window.Event('keydown',{bubbles:true});Object.defineProperty(tabHist,'key',{value:'Tab'});d.dispatchEvent(tabHist);
  check(d.activeElement===closeHistBtn,'History modal Tab wraps focus from last back to first button');
- d.dispatchEvent(escAccent);check(!d.getElementById('clip-history-overlay'),'Escape closes History modal');
+ d.dispatchEvent(optionsKey('Escape'));check(!d.getElementById('clip-history-overlay'),'Escape closes History modal');
  // Wave 3: Keyboard focus preservation across VirtualList updates, Color Popover LIFO Escape, dock tooltips/ARIA & inert overlays.
  const pinBtn=d.querySelector('#clips-list [data-action="pin"]');const pinClipId=pinBtn.dataset.id;pinBtn.focus();pinBtn.click();
  check(d.activeElement?.dataset?.id===pinClipId&&d.activeElement?.dataset?.action==='pin'&&d.activeElement?.hasAttribute('aria-pressed'),'Clips Manager pin preserves keyboard focus and exposes aria-pressed');
  d.querySelector('#clips-list [data-action="history"]').click();
  check(d.querySelector('.container').inert===true,'History modal marks background container inert');
- d.dispatchEvent(escAccent);check(d.querySelector('.container').inert===false,'Closing History modal restores background interactivity');
+ d.dispatchEvent(optionsKey('Escape'));check(d.querySelector('.container').inert===false,'Closing History modal restores background interactivity');
  d.querySelector('[data-color-trigger="accentColor"]').click();
  const popValInput=d.querySelector('#wc-color-popover .color-popover-input');
  popValInput.value='not-color';popValInput.dispatchEvent(new options.window.Event('input'));
  const escPopInput=new options.window.Event('keydown',{bubbles:true});Object.defineProperty(escPopInput,'key',{value:'Escape'});
  popValInput.dispatchEvent(escPopInput);
  check(!!d.getElementById('wc-color-popover')&&!popValInput.classList.contains('invalid')&&!popValInput.hasAttribute('aria-invalid'),'Escape on invalid color popover draft reverts draft without closing popover');
- d.dispatchEvent(escAccent);check(!d.getElementById('wc-color-popover'),'second Escape closes color popover');
+ d.dispatchEvent(optionsKey('Escape'));check(!d.getElementById('wc-color-popover'),'second Escape closes color popover');
  check(dock.getAttribute('role')==='toolbar'&&dock.querySelector('.wc-clip-btn')?.hasAttribute('aria-label'),'dock exposes toolbar role and explicit clip aria-labels');
  const firstDockClip=dock.querySelector('.wc-clip-btn');firstDockClip.dispatchEvent(new site.window.Event('focus',{bubbles:true}));
  check(site.document.getElementById('wc-tooltip')?.style.opacity==='1'&&firstDockClip.getAttribute('aria-describedby')==='wc-tooltip','dock clip tooltip opens on keyboard focus');

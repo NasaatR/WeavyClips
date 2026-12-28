@@ -22,6 +22,23 @@ test('help follows the saved light theme and disabled background pattern',async(
  vm.runInContext(read('appearance.js'),c);vm.runInContext(read('help.js'),c);await new Promise(r=>setTimeout(r,0));
  assert.equal(document.documentElement.style.getPropertyValue('--page-bg'),'#ffffff');assert.equal(document.documentElement.style.getPropertyValue('--panel-fg'),'#161616');assert.equal(document.documentElement.style.getPropertyValue('--pattern'),'transparent');
 });
+test('slow help initialization cannot revert a new language choice or newer theme',async()=>{
+ const {document,window}=parseHTML(read('help.html'));
+ let release,changed;
+ const chrome={storage:{local:{get:()=>new Promise(resolve=>{release=resolve;}),set:async()=>{}},
+   onChanged:{addListener:fn=>{changed=fn;}}}};
+ const c=vm.createContext({document,navigator:{languages:['en']},chrome});
+ vm.runInContext(read('appearance.js'),c);vm.runInContext(read('help.js'),c);
+ const ru=document.querySelector('input[name="help-language"][value="ru"]');
+ ru.checked=true;ru.dispatchEvent(new window.Event('change'));
+ changed({settings:{newValue:{themeMode:'custom',settingsBgColor:'#eeeeee'}}},'local');
+ release({helpLanguage:'en',settings:{themeMode:'dark'}});await new Promise(r=>setImmediate(r));
+ assert.equal(document.documentElement.lang,'ru');
+ assert.equal(ru.checked,true);
+ assert.equal(document.documentElement.style.getPropertyValue('--page-bg'),'#eeeeee');
+ changed({helpLanguage:{newValue:'en'}},'local');
+ assert.equal(document.documentElement.lang,'en');
+});
 function ui(){const c=vm.createContext({});vm.runInContext(read('ui.js'),c);return c.WeavyUI;}
 test('search handles accents and multiple words and invalidates after renaming',()=>{
  const u=ui(),clips=[{name:'Café node',type:'text',content:'summer',group:'Design'}];

@@ -128,6 +128,40 @@ function canvas() {
   return {...w,ctx,document,run,get:s=>document.querySelector(s)};
 }
 
+test('canvas shortcuts use physical keys and leave editors, composition and repeats alone',()=>{
+  const {ctx,document,run,get}=canvas();
+  run('globalThis.actions=[]; WeavyUI.palette=()=>actions.push("find"); saveCurrentClipboard=(_,many)=>actions.push(many?"batch":"save")');
+  document.body.innerHTML='<input><textarea></textarea><select></select><div contenteditable="plaintext-only"><span></span></div><div role="textbox"><b></b></div>';
+  function key(target,code,extra={}) {
+    const e=new ctx.window.Event('keydown',{bubbles:true,cancelable:true});
+    Object.assign(e,{code,altKey:true,key:'л',...extra});
+    target.dispatchEvent(e);
+    return !!e.defaultPrevented;
+  }
+  for(const code of ['KeyK','KeyS','KeyB']){
+    for (const tag of ['input','textarea','select','span','b']) assert.equal(key(get(tag),code),false,tag);
+    for (const extra of [{isComposing:true},{keyCode:229},{repeat:true},{getModifierState:()=>true}])
+      assert.equal(key(document,code,extra),false);
+  }
+  assert.equal(ctx.WeavyUI.alt({altKey:true,target:document.body,composedPath:()=>[get('input')]}),false);
+  for(const [code,keyName] of [['KeyK','л'],['KeyK','k'],['KeyB','и'],['KeyS','ы']])
+    assert.ok(key(document,code,{key:keyName}));
+  assert.deepEqual([...ctx.actions],['find','find','batch','save']);
+});
+
+test('library copy adds one success check only after writing and clears it on a failed retry',async()=>{
+  const {ctx,get,run}=canvas();
+  run('state.clips=[{id:"a",name:"Test",type:"text",content:"hello"}]');
+  const copy=()=>run('handleLibraryAction({currentTarget:{dataset:{action:"copy",clipId:"a"}},stopPropagation(){}})');
+  ctx.navigator.clipboard.writeText=async()=>{};
+  await copy();
+  assert.ok(get('#wc-toast .wc-copy-check path'));
+  ctx.navigator.clipboard.writeText=async()=>{throw Error('blocked');};
+  await copy();
+  assert.equal(get('#wc-toast .wc-copy-check'),null);
+  assert.match(get('#wc-toast').textContent,/Copy failed/);
+});
+
 test('unchanged verified re-grab identifies saved parts and never writes an unverified payload',async()=>{
   const {ctx,C,run,get,db,capture,writes}=canvas();
   await capture(C.batchPlan(graph).parts);
@@ -211,4 +245,72 @@ test('a timed out clipboard read releases the lock and ignores late completion',
   assert.equal(run('clipboardBusy || savingClipboard'),false);
   assert.equal(writes.length,0);assert.equal(get('#wc-batch'),null);
   assert.match(get('#wc-toast').textContent,/timed out/);
+});
+
+test('capture releases its temporary listener on blur without waiting for the copy request',async()=>{
+  const {run,ctx,document}=canvas();let finish;
+  ctx.pending=new Promise(done=>{finish=done;});
+  const remove=document.removeEventListener.bind(document);
+  let releases=0;
+  document.removeEventListener=(type,...rest)=>{if(type==='copy')++releases;remove(type,...rest);};
+  const capture=run('tryCaptureMethod=()=>pending;captureClipboardData()');
+  await new Promise(done=>setImmediate(done));
+  assert.ok(run('activeCopyListener'));
+  run('onWindowBlur()');
+  assert.equal(releases,1);
+  finish({handled:true});
+  await assert.rejects(capture,/Focus changed/);
+  assert.equal(releases,1);
+});
+
+test('blur during a clipboard write cancels debugger paste, even after focus returns',async()=>{
+  const {run,ctx,get}=canvas();let finish;
+  ctx.navigator.clipboard.writeText=()=>new Promise(done=>{finish=done;});
+  const paste=run("globalThis.sent=0;requestDebuggerPaste=async()=>{sent++};pasteClip({type:'text',content:'hi'},'debugger_ctrlv')");
+  run('onWindowBlur()');finish();await paste;
+  assert.equal(ctx.sent,0);
+  assert.match(get('#wc-toast').textContent,/Focus changed/);
+});
+
+test('a late copy completion cannot remount notices on a hidden canvas',async()=>{
+  const {ctx,run,get}=canvas();let finish;
+  ctx.navigator.clipboard.writeText=()=>new Promise(done=>{finish=done;});
+  const paste=run("pasteClip({type:'text',content:'hi'},'copy_only')");
+  ctx.window.dispatchEvent(new ctx.window.Event('pagehide'));
+  finish();await paste;
+  assert.equal(!!get('#wc-toast'),false);
+  run("showUndoToast('Retry',()=>{})");
+  assert.equal(!!get('#wc-toast'),false);
+});
+
+test('direct-child observer repairs a replaced body, cancels drags and detaches on pagehide',()=>{
+  const {ctx,document,run}=canvas();
+  const instances=[];
+  ctx.MutationObserver=class{
+    constructor(cb){this.cb=cb;this.targets=[];instances.push(this);}
+    observe(target,opts){assert.deepEqual({...opts},{childList:true});this.targets.push(target);}
+    disconnect(){this.off=true;}
+  };
+  ctx.cancelAnimationFrame=()=>{};
+  run('globalThis.draws=0;renderDock=()=>{draws++};watchOverlay();state.isDragging=true;state.rafId=17');
+  const old=document.body;
+  assert.deepEqual(instances[0].targets,[document.documentElement,old]);
+  instances[0].cb([{removedNodes:[document.createElement('span')]}]);
+  assert.equal(ctx.draws,0);
+  old.replaceWith(document.createElement('body'));
+  instances[0].cb([{removedNodes:[old]}]);
+  assert.equal(instances[0].off,true);
+  assert.equal(instances[1].targets[1],document.body);
+  assert.equal(ctx.draws,1);
+  assert.equal(run('state.isDragging || !!state.rafId'),false);
+  ctx.window.dispatchEvent(new ctx.window.Event('pagehide'));
+  assert.equal(instances[1].off,true);
+});
+
+test('legacy migration cannot overwrite a racing setting saved by a newer tab',async()=>{
+  const {run,send,db}=canvas();
+  await send({action:'patchSettings',patch:{dockBlur:0}});
+  run('normalizeSettings({dockBlur:14,settingsSchemaVersion:5})');
+  await new Promise(done=>setImmediate(done));
+  assert.equal(db.settings.dockBlur,0);
 });

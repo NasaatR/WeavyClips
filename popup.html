@@ -10,6 +10,7 @@
     body{box-sizing:border-box}
   </style>
   <link rel="stylesheet" href="popup.css">
+  <link rel="stylesheet" href="ui.css">
   <script defer src="appearance.js"></script>
   <script defer src="factory.js"></script>
   <script defer src="clips.js"></script>
@@ -22,7 +23,7 @@
   <header>
     <div class="mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 5h10M4 5v10"/><rect x="8" y="9" width="12" height="11" rx="2"/><path d="m11 14 2 2 4-4"/></svg></div>
     <h1>Weavy Clips</h1>
-    <select id="theme" aria-label="Theme" title="Theme">
+    <select id="theme" class="wc-select" aria-label="Theme" title="Theme">
       <option value="system">System</option><option value="light">Light</option>
       <option value="dark">Dark</option><option value="custom">Custom</option>
     </select>
@@ -43,8 +44,8 @@
     </div>
     <div id="history-tools" hidden>
       <div class="history-head">
-        <select id="history-project" aria-label="Filter by project or tag" aria-controls="list" aria-keyshortcuts="Alt+G" title="Cycle projects and tags (Alt+G)"></select>
-        <select id="history-type" aria-label="Filter by type" aria-controls="list" aria-keyshortcuts="Alt+T" title="Cycle types (Alt+T)">
+        <select id="history-project" class="wc-select" aria-label="Filter by project or tag" aria-controls="list" aria-keyshortcuts="Alt+G" title="Cycle projects and tags (Alt+G)"></select>
+        <select id="history-type" class="wc-select" aria-label="Filter by type" aria-controls="list" aria-keyshortcuts="Alt+T" title="Cycle types (Alt+T)">
           <option value="">All types</option><option value="image">Images</option>
           <option value="json">JSON</option><option value="text">Text</option>
         </select>

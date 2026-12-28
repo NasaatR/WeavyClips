@@ -46,6 +46,46 @@ function page(initialText = '') {
   return {context,get,document,run,queued,input,clipboard,window,external(settings){onChanged({settings:{newValue:settings}},'local');}};
 }
 
+test('command search keeps text editing local, including IME, and protects nonempty queries from Alt+Delete',()=>{
+  const p=page();
+  const key=(el,code,props={})=>{
+    const event=Object.assign(new p.window.Event('keydown',{bubbles:true,cancelable:true}),{code,key:'л',...props});
+    el.dispatchEvent(event);
+    return !!event.defaultPrevented;
+  };
+  assert.equal(key(p.document.querySelector('input'),'KeyK',{altKey:true}),false);
+  p.run('state.clips=[{id:"a",name:"Clip",type:"text",content:"hello"}]');
+  assert.ok(key(p.document,'KeyK',{altKey:true}));
+  const query=p.get('wc-command-query');
+  query.value='Clip';
+  for(const opts of [{repeat:true},{keyCode:229},{isComposing:true}])assert.equal(key(query,'Enter',opts),false);
+  assert.equal(key(query,'Delete',{altKey:true}),false);
+  assert.equal(key(query,'Backspace',{altKey:true}),false);
+  assert.equal(p.run('state.clips.length'),1);
+  assert.ok(key(query,'KeyK',{altKey:true}));
+  assert.equal(p.get('wc-command-palette'),null);
+});
+
+test('literal groups named all and __ungrouped__ remain distinct from filter commands',()=>{
+  const p=page();
+  p.run('state.clips=["all","__ungrouped__",":all",""].map((group,i)=>({id:String(i),name:"Clip "+i,type:"text",content:"x",group})); updateGroupControls()');
+  const select=p.get('clips-group-filter');
+  const opts=[...select.querySelectorAll('option')];
+  assert.equal(new Set(opts.map(o=>o.value)).size,5);
+  for(const [name,id] of [['all','0'],['__ungrouped__','1'],[':all','2'],['Ungrouped','3']]){
+    const option=opts.find(o=>o.textContent===name);
+    p.context.filterChoice=option.value;
+    assert.deepEqual([...p.run('state.groupFilter=filterChoice;getFilteredClips().map(c=>c.id)')],[id]);
+  }
+  p.run('openQuickFind()');
+  const group=p.get('wc-command-group');
+  group.value=opts.find(o=>o.textContent==='all').value;
+  group.dispatchEvent(new p.window.Event('change'));
+  assert.equal(p.document.querySelectorAll('#wc-command-results [role=option]').length,1);
+  assert.match(p.get('wc-command-results').textContent,/Clip 0/);
+  assert.equal(p.run('state.clips[0].group'),'all');
+});
+
 test('Import previews the clipboard with no writes and applies checked changes including 0 and false',async()=>{
   const p=page(JSON.stringify({product:'WeavyClips',scope:'settings',schemaVersion:1,
     values:{dockBlur:0,toolbarPopup:false,borderRadius:20,unknownSecret:'SENTINEL'}}));
@@ -125,7 +165,159 @@ test('Template chips replace the selection, reflect active tokens and keep sampl
   p.input('sample-name','SENTINEL');
   assert.equal(p.queued.length,1);
   await p.get('copy-settings-btn').onclick();
+  assert.ok(p.document.querySelector('.toast .wc-copy-check path'));
+  p.run("notify('Copy failed')");
+  assert.equal(p.document.querySelector('.wc-copy-check'),null);
   assert.doesNotMatch(p.clipboard.text,/Мозаика|SENTINEL/);
+});
+
+test('portable settings keep zero and false, exclude paths and unrelated fields, and legacy clips keep empty strings',async()=>{
+  const p=page();
+  p.run('Object.assign(state.settings,{dockBlur:0,quickPasteEnabled:false,filenameTemplate:"private/path/file",token:"PRIVATE",dockLeft:"120px",_revision:71})');
+  await p.get('copy-settings-btn').onclick();
+  assert.doesNotMatch(p.clipboard.text,/PRIVATE|private|dockLeft|_revision|token/);
+  const D=p.context.WeavyDefaults;
+  const parsed=D.parseSnapshot(p.clipboard.text);
+  assert.equal(parsed.values.dockBlur,0);
+  assert.equal(parsed.values.quickPasteEnabled,false);
+  assert.equal(parsed.values.filenameTemplate,'{name}');
+  const legacy=p.context.WeavyClips.validateBackup({clips:[{id:'empty',content:'',type:'text',icon:'',group:'',pinned:false}]});
+  const clip=legacy.clips[0];
+  assert.deepEqual([clip.content,clip.icon,clip.group,clip.pinned],['','','',false]);
+});
+
+test('new clip keeps a newer edit, ignores late reads and drops completions after close',async()=>{
+  const p=page(),requests=[];
+  p.clipboard.readText=()=>new Promise((resolve,reject)=>requests.push({resolve,reject}));
+  p.get('new-clip-btn').click();
+  const paste=p.get('wc-new-clip-paste'),field=p.get('wc-new-clip-content'),status=p.get('wc-new-clip-status');
+  const early=paste.onclick();
+  p.input(field.id,'draft');
+  requests.shift().resolve('older');
+  await early;
+  assert.equal(field.value,'draft');
+  const first=paste.onclick(),second=paste.onclick();
+  requests[1].resolve('latest');await second;
+  requests[0].reject(Error('blocked'));await first;
+  assert.equal(field.value,'latest');assert.equal(status.dataset.error,'false');
+  const last=paste.onclick();p.get('wc-new-clip-cancel').click();
+  requests.at(-1).resolve('too late');await last;
+  assert.equal(field.value,'latest');assert.equal(p.queued.length,0);
+});
+
+test('closing settings hands the last change to the worker exactly once even if the earlier response arrives',async()=>{
+  const p=page(),writes=[];let release;
+  p.context.cancelAnimationFrame=()=>{};
+  p.context.chrome.runtime.sendMessage=msg=>{
+    writes.push(msg.patch.dockBlur);
+    if(writes.length===1)return new Promise(done=>{release=done;});
+    return Promise.resolve({success:true,revision:2});
+  };
+  p.input('dock-blur','10');p.input('dock-blur','0');
+  p.window.dispatchEvent(new p.window.Event('pagehide'));
+  assert.deepEqual(writes,[10,0]);
+  release({success:true,revision:1});await settle();
+  assert.deepEqual(writes,[10,0]);
+});
+
+test('factory defaults requested during file reading are applied after that import',async()=>{
+  const p=page();let release;
+  p.context.confirm=()=>true;
+  p.context.file={text:()=>new Promise(done=>{release=done;})};
+  const first=p.run('WeavyBackup.importFile(file)'),second=p.run('applyBundledDefaults()');
+  await settle();
+  assert.equal(p.queued.length,0);
+  release(JSON.stringify({clips:[],settings:{dockBlur:12}}));
+  await Promise.all([first,second]);
+  assert.deepEqual(p.queued.map(m=>m.action),['importBackup','applyFactoryDefaults']);
+});
+
+test('factory defaults and reset of open docks wait for queued slider writes, including the final frame',async()=>{
+  for(const [fn,action] of [['applyBundledDefaults','applyFactoryDefaults'],['resetOpenWeavyDocks','applyDefaultDockAll']]){
+    const p=page(),order=[];let release;
+    p.context.confirm=()=>true;
+    p.context.chrome.runtime.sendMessage=(msg,cb)=>{
+      order.push(msg.patch?.dockBlur??msg.action);
+      if(order.length===1)return new Promise(done=>{release=done;});
+      cb?.({success:true,tabs:1});return Promise.resolve({success:true,revision:2});
+    };
+    p.input('dock-blur','10');p.input('dock-blur','0');
+    const pending=p.run(fn+'()');await settle();
+    assert.deepEqual(order,[10]);release({success:true,revision:1});await pending;
+    assert.deepEqual(order,[10,0,action]);
+  }
+});
+
+test('current dock left position round-trips through the center default without adding half its width',async()=>{
+  const p=page();
+  p.run('messageWeavy=async()=>({rect:{left:430,top:720,width:300,height:50},viewport:{width:1000,height:800}})');
+  await p.run('useCurrentAsDefault()');
+  assert.equal(p.run('state.settings.defaultDockHorizontalOffset'),-70);
+  assert.equal(p.run('state.settings.defaultDockVerticalOffset'),30);
+});
+
+test('remote settings arriving before our older acknowledgement win over its in-flight patch',async()=>{
+  const p=page();let release;
+  p.context.chrome.runtime.sendMessage=()=>new Promise(done=>{release=done;});
+  p.input('dock-blur','10');
+  p.external({...p.run('state.settings'),dockBlur:0,_revision:3});
+  release({success:true,revision:2});
+  await p.run('drainSettings()');
+  assert.equal(p.run('state.settings.dockBlur'),0);
+  assert.equal(p.get('dock-blur-num').value,'0');
+});
+
+test('focus and Enter on a rounded shadow percentage do not rewrite the exact setting',()=>{
+  const p=page();
+  p.run("state.settings.dockShadow=41;syncSliderControl('dockShadow',true)");
+  const field=p.get('dock-shadow-num');
+  assert.equal(field.value,'85');
+  field.dispatchEvent(new p.window.Event('blur'));
+  field.dispatchEvent(Object.assign(new p.window.Event('keydown'),{code:'Enter'}));
+  assert.equal(p.run('state.settings.dockShadow'),41);
+  assert.equal(p.queued.length,0);
+  p.input('dock-shadow-num','50');
+  assert.equal(p.run('state.settings.dockShadow'),24);
+});
+
+test('confirmation of unchanged HSL values preserves the picked RGB color',()=>{
+  const p=page();
+  p.document.querySelector('[data-color-trigger="accentColor"]').click();
+  const pop=p.get('wc-color-popover'),field=pop.querySelector('.color-popover-input');
+  pop.querySelector('[data-swatch="#3b82f6"]').click();
+  const hsl=pop.querySelector('input[value="hsl"]');hsl.checked=true;
+  hsl.dispatchEvent(new p.window.Event('change'));
+  assert.match(field.value,/^hsl/);
+  field.dispatchEvent(Object.assign(new p.window.Event('keydown'),{code:'Enter'}));
+  assert.equal(p.run('state.settings.accentColor'),'#3b82f6');
+  field.value='hsl(0, 100%, 50%)';
+  field.dispatchEvent(Object.assign(new p.window.Event('keydown'),{code:'Enter'}));
+  assert.equal(p.run('state.settings.accentColor'),'#ff0000');
+  pop.querySelector('[data-pop-close]').click();
+});
+
+test('hue resets on double-click, dragging ignores other pointers and releases on blur or lost capture',()=>{
+  const p=page();
+  p.window.HTMLElement.prototype.getBoundingClientRect=()=>({left:0,top:0,right:100,bottom:100,width:100,height:100});
+  p.document.querySelector('[data-color-trigger="accentColor"]').click();
+  const pop=p.get('wc-color-popover'), pad=pop.querySelector('.color-sv-pad');
+  const hue=pop.querySelector('.color-hue-slider');
+  const pointer=(el,type,id,x)=>el.dispatchEvent(Object.assign(new p.window.Event(type),{pointerId:id,clientX:x,clientY:0,button:0}));
+  pop.querySelector('[data-swatch="#3b82f6"]').click();
+  hue.dispatchEvent(new p.window.Event('dblclick'));
+  assert.equal(p.run('state.settings.accentColor'),'#ffffff');
+  for(const [target,reason] of [[p.window,'blur'],[pad,'lostpointercapture'],[p.document,'pointercancel']]){
+    pointer(pad,'pointerdown',1,20);
+    pointer(p.document,'pointermove',2,45);
+    assert.equal(pad.getAttribute('aria-valuenow'),'20');
+    pointer(p.document,'pointerup',2,45);
+    pointer(p.document,'pointermove',1,80);
+    assert.equal(pad.getAttribute('aria-valuenow'),'80');
+    pointer(target,reason,1,80);
+    pointer(p.document,'pointermove',1,45);
+    assert.equal(pad.getAttribute('aria-valuenow'),'80');
+  }
+  pop.querySelector('[data-pop-close]').click();
 });
 
 test('Color popover keeps Hue on neutral defaults, s=0 drag, and unrelated storage syncs, while Reset restores Hue',async()=>{

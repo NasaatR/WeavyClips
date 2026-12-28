@@ -43,6 +43,8 @@ test('no forced icon grayscale, no left edge strips, and neutral default themes'
     assert.doesNotMatch(css,/[^{}]*(?:thumbnail|lightbox|#peek|preview-img|inspector-image|\bimg\b|\.wc-glyph|\.icon-option|\.clip-icon-btn)[^{}]*\{[^}]*filter\s*:[^}]*grayscale/i);
     if(['content.css','popup.css','options.css'].includes(file)){
       css=css.replace(/([^{}]+)\{([^{}]*)\}/g,(rule,selector,body)=>{
+        if(file==='popup.css' && selector.trim()==='.row .square[data-act=pin],.pin-spark')
+          return selector+'{'+body.replace(/color:\s*#F5B82E\b/,'color:currentColor')+'}';
         if(!/data-wc-status|\.status\b|\.toast\b|#status\b|\.color-hue-slider\b/.test(selector))return rule;
         return selector+'{'+body.replace(/--wc-status\s*:\s*#(?:4cb4ff|22c786|e8ab35|f05b61)\b/gi,'--wc-status:currentColor').replace(/background-image\s*:[^;]+;?/gi,'')+'}';
       });
@@ -53,6 +55,39 @@ test('no forced icon grayscale, no left edge strips, and neutral default themes'
     for(const [,r,g,b] of css.matchAll(/rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)/gi))assert.ok(r===g&&g===b,file);
     assert.doesNotMatch(css,/border-(?:left|inline-start)\b/i);
   }
+});
+test('icons scale in place, the favorite star is gold, pills and drop targets have neutral surfaces',()=>{
+  const popup=read('popup.css'),content=read('content.css'),ui=read('ui.css');
+  for(const name of ['appearance.css','content.css','options.css','ui.css','popup.css']){
+    const css=read(name).replace(/\/\*[\s\S]*?\*\//g,'');
+    assert.doesNotMatch(css,/[^{}]*:hover[^{}]*\{[^{}]*(?:translate[XY]?\(|rotate\(|\b(?:translate|rotate):)/i,name);
+    assert.match(css,/:hover[^{}]*\{[^{}]*scale\(1\.(?:0[6-9]|1[0-2]?)\)/,name);
+    assert.doesNotMatch(css,/font(?:-size)?:\s*(?:\d{3}\s+)?(?:9|10|11)px/i,name);
+  }
+  assert.match(popup,/\.row \.square\[data-act=pin\],\.pin-spark\s*\{[^}]*color:\s*#F5B82E/);
+  assert.match(popup,/\.square\[data-act=pin\]\s*\{[^}]*border-radius:50%/);
+  assert.match(popup,/\.square svg(?:,[^{}]+)?\s*\{[^}]*transform-origin:center/);
+  assert.doesNotMatch(popup+ui,/(?:background|box-shadow|border(?:-color)?):[^;{}]*var\(--(?:project|pill)\)/);
+  assert.doesNotMatch(content,/\.wc-drop-(?:before|after)[^{]*\{[^}]*inset 0 -?[1-9]\d*px/);
+  assert.match(content,/\.wc-drop-before[^{}]*::after\s*\{[^}]*content:/);
+  for (const file of ['options.html','help.html'])assert.match(read(file),/Made by Nasaat/);
+});
+test('select controls share an inset chevron and copy feedback reserves space without moving controls',()=>{
+  const ui=read('ui.css'),popup=read('popup.css');
+  for(const file of ['options.html','popup.html']){
+    const {document}=parseHTML(read(file));
+    assert.ok(document.querySelector('link[href="ui.css"]'));
+    for (const select of document.querySelectorAll('select'))assert.ok(select.matches('select.wc-select'),select.id);
+  }
+  assert.match(ui,/#wc-library-panel \.wc-lib-group-filter[^{]+#wc-command-palette \.wc-palette-group[^{]+select\.wc-select[^{]*\{[^}]*padding-inline:\s*9px 28px/);
+  assert.match(ui,/@media\s*\(forced-colors:\s*active\)[^@]+appearance:auto/);
+  assert.match(ui,/\.wc-copy-check path\s*\{[^}]*stroke-dasharray:1/);
+  assert.match(ui,/@keyframes wc-check[^@]+stroke-dashoffset:1/);
+  assert.match(popup,/#status,#light-status\s*\{[^}]*height:/);
+  assert.doesNotMatch(popup,/#light-status:empty\s*\{display:none/);
+  assert.doesNotMatch(read('options.css'),/dialog .toast\s*\{position:sticky/);
+  assert.match(read('options.css'),/\.toast:not\(:has\(button\)\)\s*\{\s*pointer-events:\s*none/);
+  assert.doesNotMatch(read('content.css'),/#wc-command-palette #wc-toast\s*\{position:static/);
 });
 test('light/dark/system themes stay neutral while Custom mode preserves full RGB/HSL/HEX colors',()=>{
   const {WeavyAppearance:A}=fixture();
@@ -139,6 +174,53 @@ test('plain text fallback keeps whitespace and reports a completely blocked clip
   api.read=async()=>{throw Error('denied')};api.readText=async()=>'  Привет\n';
   assert.equal((await c.WeavyTransfer.read()).content,'  Привет\n');
   api.readText=api.read;await assert.rejects(c.WeavyTransfer.read(),/blocked/);
+});
+test('only unavailable or denied foreground writes retry via MV3, never a stale copy, failed encode or debugger paste',async()=>{
+  const sent=[];
+  const c=fixture({document:{hasFocus:()=>true},chrome:{runtime:{sendMessage:async msg=>{
+    sent.push({...msg});return {success:true};
+  }}}});
+  const T=c.WeavyTransfer,api=c.navigator.clipboard,clip={type:'json',content:' {"n":0}\n',name:'Private name'};
+  delete c.navigator.clipboard;
+  assert.equal(await T.snapshot(),null);
+  await T.write(clip);
+  c.navigator.clipboard=api;
+  const denied=Object.assign(Error('denied'),{name:'NotAllowedError'});
+  api.writeText=async()=>{throw denied;};
+  await T.writeText('');
+  await assert.rejects(T.write(clip,{allowWorker:false}),/denied/);
+  c.document.hasFocus=()=>false;
+  await assert.rejects(T.write(clip),/denied/);
+  c.document.hasFocus=()=>true;
+  let release;
+  api.writeText=()=>new Promise((_,reject)=>{release=()=>reject(denied);});
+  const stale=T.write(clip);
+  api.writeText=async()=>{};
+  await T.writeText('new');
+  release();await assert.rejects(stale,/denied/);
+  await assert.rejects(T.write({type:'image',content:'invalid'}),/image/);
+  assert.deepEqual(sent,[{action:'writeClipboard',type:'json',content:clip.content},
+    {action:'writeClipboard',type:'text',content:''}]);
+  api.write=async()=>{throw denied;};
+  await T.write({type:'image',content:'data:image/png;base64,QQ=='});
+  assert.deepEqual(sent.at(-1),{action:'writeClipboard',type:'image',content:'data:image/png;base64,QQ=='});
+  c.chrome.runtime.sendMessage=async()=>({success:false,error:'Unavailable'});
+  api.writeText=async()=>{throw denied;};
+  await assert.rejects(T.writeText('blocked'),/Unavailable/);
+});
+test('a late image conversion cannot overwrite a more recent text copy',async()=>{
+  let finish,closed=0;
+  const c=fixture({createImageBitmap:async()=>({width:1,height:1,close(){++closed;}}),
+    OffscreenCanvas:class{getContext(){return {drawImage(){}}}convertToBlob(){return new Promise(done=>{finish=done;});}}});
+  const writes=[];
+  c.navigator.clipboard={write:async()=>writes.push('image'),writeText:async text=>writes.push(text)};
+  const pending=c.WeavyTransfer.write({type:'image',content:'data:image/jpeg;base64,QQ=='});
+  await new Promise(done=>setImmediate(done));
+  await c.WeavyTransfer.writeText('later');
+  finish(new Blob(['PNG']));
+  await assert.rejects(pending,/newer/i);
+  assert.deepEqual(writes,['later']);
+  assert.equal(closed,1);
 });
 test('restore preserves rich text only if the temporary clipboard still matches',async()=>{
   const c=fixture(),T=c.WeavyTransfer,api=c.navigator.clipboard;

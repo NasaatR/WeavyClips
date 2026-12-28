@@ -41,6 +41,46 @@ function worker(store=fresh()) {
   return {store,writes,reads,ctx,send,add,clear,reserve,fail:()=>{fail=true;},C:ctx.WeavyClips,D:ctx.WeavyDefaults,T:ctx.WeavyTransfer};
 }
 
+test('only explicit factory reset loads the seed, and clip-only imports leave settings and revisions alone',async()=>{
+  const w=worker();
+  await w.send({action:'initializeDefaults'});
+  const before=copy(w.store);
+  let fetches=0;
+  w.ctx.chrome.runtime.getURL=file=>file;
+  w.ctx.fetch=async()=>{++fetches;return {ok:true,json:async()=>({clips:[],settings:{dockOpacity:30}})};};
+  for(const data of [null,undefined])assert.equal((await w.send({action:'importBackup',data})).success,false);
+  assert.equal(fetches,0);
+  assert.deepEqual(w.store,before);
+  assert.ok((await w.send({action:'importBackup',data:{clips:[clip('legacy')]}})).success);
+  assert.deepEqual(w.store.settings,before.settings);
+  assert.ok(!Object.hasOwn(w.writes.at(-1),'settings'));
+  assert.ok((await w.send({action:'applyFactoryDefaults'})).success);
+  assert.equal(fetches,1);
+  assert.equal(w.store.settings.dockOpacity,30);
+});
+
+test('MV3 worker writes only requested clipboard formats from trusted top-level documents',async()=>{
+  const w=worker(),written=[];
+  const message={action:'writeClipboard',type:'text',content:'  Привет\n'};
+  const tab={active:true,url,id:12};
+  w.ctx.navigator={};
+  assert.equal((await w.send(message,{tab})).success,false);
+  w.ctx.navigator.clipboard={writeText:async text=>written.push(text),write:async items=>written.push(items[0].parts)};
+  w.ctx.ClipboardItem=class{constructor(parts){this.parts=parts;}};
+  for(const sender of [{frameId:2,tab},{url:'https://example.com'},{id:'other',tab},{tab:{...tab,active:false}},
+    {tab:{...tab,url:url+'/elsewhere'}},{url:'chrome-extension://other/popup.html'},{}])
+    assert.equal((await w.send(message,sender)).success,false);
+  for(const invalid of [{type:'html'},{content:{}},{type:'image',content:'https://example.org/a.png'}])
+    assert.equal((await w.send({...message,...invalid},{tab})).success,false);
+  assert.deepEqual(written,[]);
+  assert.ok((await w.send(message,{tab})).success);
+  assert.ok((await w.send({...message,type:'json',content:'{"n":0}'},{url:'chrome-extension://local/options.html'})).success);
+  assert.ok((await w.send({...message,type:'image',content:'data:image/png;base64,QQ=='},{url:'chrome-extension://local/popup.html'})).success);
+  assert.deepEqual(written.slice(0,2),[message.content,'{"n":0}']);
+  assert.equal(await written[2]['image/png'].text(),'A');
+  assert.equal(w.writes.length,0);
+});
+
 test('release metadata, zero runtime dependencies and exact 2.9 permission boundary',()=>{
   const [m,p,l]=['manifest.json','package.json','package-lock.json'].map(f=>JSON.parse(read(f)));
   for(const entry of [m,p,l,l.packages['']])assert.equal(entry.version,'2.12.0');
