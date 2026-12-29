@@ -60,3 +60,16 @@ test('help updates version badge from runtime manifest',async()=>{
  vm.runInContext(read('help.js'),c);await new Promise(r=>setTimeout(r,0));
  assert.equal(document.querySelector('[data-version]').textContent,'2.5.1');
 });
+test('help falls back to panel foreground when custom accent contrast is below 2:1',async()=>{
+ const {document}=parseHTML(read('help.html'));
+ let changed;
+ const c=vm.createContext({document,navigator:{languages:['en']},chrome:{storage:{local:{get:async()=>({settings:{themeMode:'custom',settingsBgColor:'#1e1e1e',settingsPanelColor:'#2b2b2b',settingsAccentColor:'#2b2b2b'}}),set:async()=>{}},onChanged:{addListener:fn=>{changed=fn;}}}}});
+ vm.runInContext(read('appearance.js'),c);vm.runInContext(read('help.js'),c);await new Promise(r=>setTimeout(r,0));
+ assert.equal(document.documentElement.style.getPropertyValue('--accent'),'#ffffff');
+ assert.equal(document.documentElement.style.getPropertyValue('--on-accent'),'#161616');
+ changed({settings:{newValue:{themeMode:'custom',settingsBgColor:'#ffffff',settingsPanelColor:'#ffffff',settingsAccentColor:'#e5e5e5'}}},'local');
+ assert.equal(document.documentElement.style.getPropertyValue('--accent'),'#161616');
+ assert.equal(document.documentElement.style.getPropertyValue('--on-accent'),'#ffffff');
+ changed({settings:{newValue:{themeMode:'custom',settingsBgColor:'#1e1e1e',settingsPanelColor:'#2b2b2b',settingsAccentColor:'#22c786'}}},'local');
+ assert.equal(document.documentElement.style.getPropertyValue('--accent'),'#22c786');
+});

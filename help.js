@@ -54,8 +54,10 @@
   function paint(){
     if(globalThis.WeavyAppearance){
       const A=WeavyAppearance,s=A.resolve(settings),style=document.documentElement.style;
-      const accent=s.settingsAccentColor,onAccent=A.foreground(accent);
-      for(const [key,value] of Object.entries({'--page-bg':s.settingsBgColor,'--panel-bg':s.settingsPanelColor,'--page-fg':A.foreground(s.settingsBgColor),'--panel-fg':A.foreground(s.settingsPanelColor),'--accent':accent,'--on-accent':onAccent,'--pattern-size':s.settingsPatternSpacing+'px','--pattern':s.settingsPatternEnabled?`rgba(${A.rgb(A.foreground(s.settingsBgColor)).join(',')},${Math.min(1,s.settingsPatternOpacity/100)})`:'transparent'}))style.setProperty(key,value);
+      const panelFg=A.foreground(s.settingsPanelColor);
+      const accent=A.contrastRatio(s.settingsAccentColor,s.settingsPanelColor)<2?panelFg:s.settingsAccentColor;
+      const onAccent=A.foreground(accent);
+      for(const [key,value] of Object.entries({'--page-bg':s.settingsBgColor,'--panel-bg':s.settingsPanelColor,'--page-fg':A.foreground(s.settingsBgColor),'--panel-fg':panelFg,'--accent':accent,'--on-accent':onAccent,'--pattern-size':s.settingsPatternSpacing+'px','--pattern':s.settingsPatternEnabled?`rgba(${A.rgb(A.foreground(s.settingsBgColor)).join(',')},${Math.min(1,s.settingsPatternOpacity/100)})`:'transparent'}))style.setProperty(key,value);
       style.colorScheme=A.foreground(s.settingsBgColor)==='#ffffff'?'dark':'light';
     }
   }
